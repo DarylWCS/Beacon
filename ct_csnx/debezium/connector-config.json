@@ -1,0 +1,35 @@
+{
+  "name": "csnx-db2-connector",
+  "config": {
+    "connector.class": "io.debezium.connector.db2.Db2Connector",
+    "tasks.max": "1",
+
+    "database.hostname": "${DB2_HOST}",
+    "database.port": "${DB2_PORT:-50000}",
+    "database.user": "${DB2_USER}",
+    "database.password": "${DB2_PASSWORD}",
+    "database.dbname": "${DB2_DATABASE}",
+
+    "topic.prefix": "cdc.csnx",
+
+    "schema.include.list": "CSNX",
+    "table.include.list": "CSNX.SHIPMENT_HEADER,CSNX.EXCEPTION_LOG,CSNX.DISPATCH_RECORD",
+
+    "database.history.kafka.bootstrap.servers": "${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}",
+    "database.history.kafka.topic": "cdc.csnx.schema-history",
+
+    "key.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "key.converter.schemas.enable": false,
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": false,
+
+    "snapshot.mode": "initial",
+    "poll.interval.ms": "1000",
+
+    "include.schema.changes": false,
+
+    "signal.data.collection": "CSNX.DEBEZIUM_SIGNAL",
+
+    "heartbeat.interval.ms": "10000"
+  }
+}

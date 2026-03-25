@@ -1,0 +1,47 @@
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { AppShell } from './components/layout/AppShell';
+import { Dashboard } from './pages/Dashboard';
+import { EventListPage } from './pages/events/EventListPage';
+import { EventCreatePage } from './pages/events/EventCreatePage';
+import { EventEditPage } from './pages/events/EventEditPage';
+import { AccumulatorListPage } from './pages/accumulators/AccumulatorListPage';
+import { AccumulatorCreatePage } from './pages/accumulators/AccumulatorCreatePage';
+import { AccumulatorEditPage } from './pages/accumulators/AccumulatorEditPage';
+import { MetricListPage } from './pages/metrics/MetricListPage';
+import { MetricCreatePage } from './pages/metrics/MetricCreatePage';
+import { MetricEditPage } from './pages/metrics/MetricEditPage';
+import { TagListPage } from './pages/tags/TagListPage';
+import { TagCreatePage } from './pages/tags/TagCreatePage';
+import { TagEditPage } from './pages/tags/TagEditPage';
+import { CDCMappingListPage } from './pages/cdcMappings/CDCMappingListPage';
+import { CDCMappingCreatePage } from './pages/cdcMappings/CDCMappingCreatePage';
+import { CDCMappingEditPage } from './pages/cdcMappings/CDCMappingEditPage';
+import { PipelineOverviewPage } from './pages/PipelineOverviewPage';
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<AppShell />}>
+          <Route index element={<Dashboard />} />
+          <Route path="events" element={<EventListPage />} />
+          <Route path="events/new" element={<EventCreatePage />} />
+          <Route path="events/:id" element={<EventEditPage />} />
+          <Route path="accumulators" element={<AccumulatorListPage />} />
+          <Route path="accumulators/new" element={<AccumulatorCreatePage />} />
+          <Route path="accumulators/:id" element={<AccumulatorEditPage />} />
+          <Route path="metrics" element={<MetricListPage />} />
+          <Route path="metrics/new" element={<MetricCreatePage />} />
+          <Route path="metrics/:id" element={<MetricEditPage />} />
+          <Route path="tags" element={<TagListPage />} />
+          <Route path="tags/new" element={<TagCreatePage />} />
+          <Route path="tags/:id" element={<TagEditPage />} />
+          <Route path="cdc-mappings" element={<CDCMappingListPage />} />
+          <Route path="cdc-mappings/new" element={<CDCMappingCreatePage />} />
+          <Route path="cdc-mappings/:id" element={<CDCMappingEditPage />} />
+          <Route path="pipeline" element={<PipelineOverviewPage />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
+}

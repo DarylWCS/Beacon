@@ -1,0 +1,160 @@
+import { useForm, useFieldArray } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { accumulatorSchema, type AccumulatorFormValues } from '../../lib/schemas/accumulator';
+import { Input } from '../common/Input';
+import { TextArea } from '../common/TextArea';
+import { Select } from '../common/Select';
+import { Button } from '../common/Button';
+import { Plus, X } from 'lucide-react';
+import { ACCUMULATOR_TYPES, SOURCE_FIELD_REQUIRED_TYPES } from '../../lib/constants';
+import type { Accumulator } from '../../types/accumulator';
+
+interface AccumulatorFormProps {
+  defaultValues?: Accumulator;
+  isEditing?: boolean;
+  onSubmit: (data: AccumulatorFormValues) => void;
+  loading?: boolean;
+}
+
+const typeOptions = ACCUMULATOR_TYPES.map((t) => ({ value: t, label: t }));
+
+export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }: AccumulatorFormProps) {
+  const { register, control, handleSubmit, watch, formState: { errors } } = useForm<AccumulatorFormValues>({
+    resolver: zodResolver(accumulatorSchema),
+    defaultValues: defaultValues
+      ? {
+          id: defaultValues.id,
+          display_name: defaultValues.display_name,
+          type: defaultValues.type,
+          source_field: defaultValues.source_field || '',
+          filter: defaultValues.filter,
+          group_by: defaultValues.group_by.length > 0
+            ? defaultValues.group_by
+            : [],
+        }
+      : { id: '', display_name: '', type: 'COUNT', source_field: '', filter: '', group_by: [] },
+  });
+
+  const { fields: groupByFields, append: appendGroupBy, remove: removeGroupBy } = useFieldArray({
+    control,
+    // @ts-expect-error -- useFieldArray expects objects but we need string array; we use a workaround
+    name: 'group_by',
+  });
+
+  const selectedType = watch('type');
+  const showSourceField = SOURCE_FIELD_REQUIRED_TYPES.includes(selectedType);
+
+  return (
+    <form onSubmit={handleSubmit(onSubmit)}>
+      {/* Accumulator Details */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+          marginBottom: 16,
+        }}
+      >
+        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 16 }}>
+          Accumulator Details
+        </h3>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <Input
+            label="ID"
+            error={errors.id?.message}
+            {...register('id')}
+            placeholder="e.g., total_deliveries"
+            disabled={isEditing}
+            style={isEditing ? { opacity: 0.6 } : undefined}
+          />
+          <Input label="Display Name" error={errors.display_name?.message} {...register('display_name')} placeholder="e.g., Total Deliveries" />
+          <Select label="Type" options={typeOptions} error={errors.type?.message} {...register('type')} />
+          {showSourceField && (
+            <Input
+              label="Source Field"
+              error={errors.source_field?.message}
+              {...register('source_field')}
+              placeholder="e.g., cost"
+            />
+          )}
+          <TextArea
+            label="Filter"
+            error={errors.filter?.message}
+            {...register('filter')}
+            placeholder="e.g., event_type == 'delivery' AND on_time == false"
+            rows={2}
+          />
+        </div>
+      </div>
+
+      {/* Dimensions */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+        }}
+      >
+        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 16 }}>
+          Dimensions (Group By)
+        </h3>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
+          Define the fields to break down this accumulator by. Rollup combinations are generated automatically.
+        </p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {groupByFields.map((field, index) => (
+            <div key={field.id} className="flex items-center" style={{ gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <Input
+                  placeholder="e.g., carrier"
+                  {...register(`group_by.${index}`)}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => removeGroupBy(index)}
+                style={{
+                  padding: 8,
+                  borderRadius: 8,
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  color: 'var(--c-text-label)',
+                }}
+              >
+                <X style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => appendGroupBy('' as never)}
+          style={{ marginTop: 12 }}
+        >
+          <Plus style={{ width: 14, height: 14 }} />
+          Add Dimension
+        </Button>
+      </div>
+
+      {/* Submit */}
+      <div
+        style={{
+          position: 'sticky',
+          bottom: 0,
+          background: 'var(--c-bg)',
+          paddingTop: 16,
+          marginTop: 16,
+        }}
+      >
+        <Button type="submit" loading={loading} style={{ width: '100%' }}>
+          {isEditing ? 'Update Accumulator' : 'Create Accumulator'}
+        </Button>
+      </div>
+    </form>
+  );
+}

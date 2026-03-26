@@ -204,8 +204,13 @@ interface CDCMappingsState {
 export const useCDCMappingsStore = create<CDCMappingsState>((set, get) => ({
   items: [...seedCDCMappings],
   getAll: () => get().items,
-  getById: (id) => get().items.find((i) => i.id === id),
+  getById: (id) => {
+    const item = get().items.find((i) => i.id === id);
+    console.log('[CDC STORE getById]', id, 'computed_fields:', JSON.stringify(item?.computed_fields), 'lookups:', JSON.stringify(item?.lookups));
+    return item;
+  },
   add: (data) => {
+    console.log('[CDC STORE add] computed_fields:', JSON.stringify(data.computed_fields), 'lookups:', JSON.stringify(data.lookups));
     const item: CDCMapping = {
       id: generateId('cdc'),
       name: data.name,
@@ -227,11 +232,20 @@ export const useCDCMappingsStore = create<CDCMappingsState>((set, get) => ({
     return item;
   },
   update: (id, data) => {
+    console.log('[CDC STORE update]', id, 'computed_fields:', JSON.stringify(data.computed_fields), 'lookups:', JSON.stringify(data.lookups));
     let updated: CDCMapping | undefined;
     set((s) => ({
       items: s.items.map((i) => {
         if (i.id !== id) return i;
-        updated = { ...i, ...data, updated_at: now() };
+        updated = {
+          ...i,
+          ...data,
+          computed_fields: data.computed_fields ?? i.computed_fields ?? [],
+          lookups: data.lookups ?? i.lookups ?? [],
+          change_columns: data.change_columns ?? i.change_columns ?? [],
+          row_filter: data.row_filter ?? i.row_filter ?? '',
+          updated_at: now(),
+        };
         return updated;
       }),
     }));

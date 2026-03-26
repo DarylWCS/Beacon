@@ -42,6 +42,7 @@ def _to_response(m: CDCMapping) -> CDCMappingResponse:
             for lk in (m.lookups or [])
         ],
         change_columns=m.change_columns or [],
+        row_filter=m.row_filter or '',
         active=m.active,
         description=m.description,
         created_at=m.created_at,

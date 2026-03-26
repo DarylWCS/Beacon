@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
+from sqlalchemy.exc import IntegrityError
 from app.db import get_db
 from app.models.event_type import EventType, EventField
 from app.schemas.event_type import EventTypeCreate, EventTypeUpdate, EventTypeResponse
@@ -44,7 +45,11 @@ async def create_event_type(data: EventTypeCreate, db: AsyncSession = Depends(ge
     et = EventType(name=data.name, description=data.description)
     et.fields = [EventField(name=f.name, type=f.type) for f in data.fields]
     db.add(et)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(409, f'Event type "{data.name}" already exists')
     await db.refresh(et, ["fields"])
     return _to_response(et)
 

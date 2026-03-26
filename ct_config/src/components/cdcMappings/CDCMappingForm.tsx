@@ -18,7 +18,16 @@ interface CDCMappingFormProps {
 
 const ALL_OPERATIONS: CDCOperation[] = ['INSERT', 'UPDATE', 'DELETE'];
 
-export function CDCMappingForm({ defaultValues, isEditing, onSubmit, loading }: CDCMappingFormProps) {
+export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit, loading }: CDCMappingFormProps) {
+  // Normalize defaultValues -- ensure all array fields exist (handles data from before these fields were added)
+  const defaultValues = rawDefaults ? {
+    ...rawDefaults,
+    computed_fields: rawDefaults.computed_fields ?? [],
+    lookups: rawDefaults.lookups ?? [],
+    change_columns: rawDefaults.change_columns ?? [],
+    row_filter: rawDefaults.row_filter ?? '',
+  } : undefined;
+
   const { data: eventsData } = useEvents();
   const eventTypes = eventsData?.data ?? [];
   const eventTypeOptions = eventTypes.map((e) => ({ value: e.name, label: e.name }));

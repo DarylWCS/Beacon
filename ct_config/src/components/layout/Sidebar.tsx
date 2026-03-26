@@ -7,6 +7,7 @@ import {
   BarChart3,
   Tag,
   Cable,
+  Timer,
   GitBranch,
   ChevronLeft,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ const navigation = [
   { name: 'Metrics', to: '/metrics', icon: BarChart3 },
   { name: 'Tags', to: '/tags', icon: Tag },
   { name: 'CDC Mappings', to: '/cdc-mappings', icon: Cable },
+  { name: 'Entity Trackers', to: '/entity-trackers', icon: Timer },
   { name: 'Pipeline', to: '/pipeline', icon: GitBranch },
 ];
 

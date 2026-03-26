@@ -1,4 +1,7 @@
-const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const BASE_URL = import.meta.env.VITE_API_URL || '';
+
+/** True when a real API backend URL is configured via VITE_API_URL */
+export const USE_REAL_API = !!import.meta.env.VITE_API_URL;
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const url = `${BASE_URL}${path}`;

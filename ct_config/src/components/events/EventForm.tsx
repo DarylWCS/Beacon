@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { eventTypeSchema, type EventTypeFormValues } from '../../lib/schemas/event';
@@ -5,8 +6,10 @@ import { Input } from '../common/Input';
 import { TextArea } from '../common/TextArea';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
-import { Plus, X } from 'lucide-react';
+import { Plus, X, Upload } from 'lucide-react';
 import { EVENT_FIELD_TYPES } from '../../lib/constants';
+import { useNotificationStore } from '../../store/notifications';
+import * as XLSX from 'xlsx';
 import type { EventType } from '../../types/event';
 
 interface EventFormProps {
@@ -18,7 +21,26 @@ interface EventFormProps {
 
 const fieldTypeOptions = EVENT_FIELD_TYPES.map((t) => ({ value: t, label: t }));
 
+const VALID_TYPES = new Set(EVENT_FIELD_TYPES);
+
+/** Normalize a type string from the spreadsheet to a valid EventField type. */
+function normalizeType(raw: string): 'string' | 'number' | 'boolean' | 'date' {
+  const lower = raw.trim().toLowerCase();
+  if (VALID_TYPES.has(lower as typeof EVENT_FIELD_TYPES[number])) {
+    return lower as 'string' | 'number' | 'boolean' | 'date';
+  }
+  // Common aliases
+  if (['int', 'integer', 'float', 'double', 'decimal', 'numeric', 'bigint', 'smallint'].includes(lower)) return 'number';
+  if (['bool', 'bit', 'flag', 'yn'].includes(lower)) return 'boolean';
+  if (['datetime', 'timestamp', 'time', 'dateonly'].includes(lower)) return 'date';
+  if (['varchar', 'char', 'text', 'nvarchar', 'clob', 'nchar'].includes(lower)) return 'string';
+  return 'string';
+}
+
 export function EventForm({ defaultValues, isEditing, onSubmit, loading }: EventFormProps) {
+  const addNotification = useNotificationStore((s) => s.addNotification);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
   const { register, control, handleSubmit, formState: { errors } } = useForm<EventTypeFormValues>({
     resolver: zodResolver(eventTypeSchema),
     defaultValues: defaultValues
@@ -26,7 +48,71 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
       : { name: '', description: '', fields: [{ name: '', type: 'string' }] },
   });
 
-  const { fields, append, remove } = useFieldArray({ control, name: 'fields' });
+  const { fields, append, remove, replace } = useFieldArray({ control, name: 'fields' });
+
+  function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (evt) => {
+      try {
+        const data = new Uint8Array(evt.target?.result as ArrayBuffer);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const rows: unknown[][] = XLSX.utils.sheet_to_json(sheet, { header: 1 });
+
+        if (rows.length === 0) {
+          addNotification({ type: 'error', message: 'Spreadsheet is empty.' });
+          return;
+        }
+
+        // Detect header row -- look for columns named "name"/"field" and "type"
+        let startRow = 0;
+        let nameCol = 0;
+        let typeCol = 1;
+
+        const firstRow = rows[0].map((c) => String(c ?? '').toLowerCase().trim());
+        const nameIdx = firstRow.findIndex((c) => ['name', 'field', 'field_name', 'field name', 'column', 'column_name'].includes(c));
+        const typeIdx = firstRow.findIndex((c) => ['type', 'data_type', 'data type', 'datatype', 'field_type', 'field type'].includes(c));
+
+        if (nameIdx >= 0 && typeIdx >= 0) {
+          nameCol = nameIdx;
+          typeCol = typeIdx;
+          startRow = 1; // skip header
+        }
+
+        const imported: { name: string; type: 'string' | 'number' | 'boolean' | 'date' }[] = [];
+
+        for (let i = startRow; i < rows.length; i++) {
+          const row = rows[i];
+          const name = String(row[nameCol] ?? '').trim();
+          const rawType = String(row[typeCol] ?? '').trim();
+
+          if (!name) continue;
+
+          imported.push({
+            name,
+            type: rawType ? normalizeType(rawType) : 'string',
+          });
+        }
+
+        if (imported.length === 0) {
+          addNotification({ type: 'error', message: 'No valid fields found in spreadsheet.' });
+          return;
+        }
+
+        replace(imported);
+        addNotification({ type: 'success', message: `Imported ${imported.length} fields from spreadsheet.` });
+      } catch {
+        addNotification({ type: 'error', message: 'Failed to read spreadsheet. Ensure it is a valid .xlsx or .xls file.' });
+      }
+    };
+    reader.readAsArrayBuffer(file);
+
+    // Reset input so the same file can be selected again
+    e.target.value = '';
+  }
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
@@ -58,9 +144,32 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
           padding: 24,
         }}
       >
-        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 16 }}>
-          Fields
-        </h3>
+        <div className="flex items-center justify-between" style={{ marginBottom: 16 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', margin: 0 }}>
+            Fields
+          </h3>
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              onChange={handleImport}
+              style={{ display: 'none' }}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <Upload style={{ width: 14, height: 14 }} />
+              Import from Spreadsheet
+            </Button>
+          </div>
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
+          Add fields manually or import from an Excel/CSV file with columns: <strong>name</strong> and <strong>type</strong>.
+        </p>
         {errors.fields?.root && (
           <p style={{ marginBottom: 12, fontSize: 12, color: '#ef4444' }}>{errors.fields.root.message}</p>
         )}

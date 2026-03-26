@@ -9,7 +9,7 @@ from confluent_kafka import Consumer, Producer, KafkaError, KafkaException
 
 from config import Config
 from mapping_loader import MappingLoader
-from transformer import transform_debezium_message, DEBEZIUM_OPS
+from transformer import transform_debezium_message, DEBEZIUM_OPS, LookupExecutor
 
 logger = logging.getLogger(__name__)
 
@@ -17,9 +17,10 @@ logger = logging.getLogger(__name__)
 class CDCTransformerService:
     """Consumes from Debezium CDC topics, transforms to CT events, produces to output topic."""
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, lookup_executor: LookupExecutor | None = None):
         self._config = config
         self._running = False
+        self._lookup_executor = lookup_executor
 
         self._loader = MappingLoader(
             api_url=config.ct_api_url,
@@ -122,7 +123,7 @@ class CDCTransformerService:
                     self._total_skipped += 1
                     continue
 
-                ct_events = transform_debezium_message(value, mappings)
+                ct_events = transform_debezium_message(value, mappings, self._lookup_executor)
 
                 for ct_event in ct_events:
                     self._producer.produce(
@@ -164,7 +165,22 @@ def main():
     )
 
     config = Config()
-    service = CDCTransformerService(config)
+
+    # Set up DB lookup executor if DB2 connection is configured
+    lookup_executor = None
+    if config.db2_dsn:
+        try:
+            import ibm_db_dbi
+            conn = ibm_db_dbi.connect(config.db2_dsn)
+            from lookup_executor import DbLookupExecutor
+            lookup_executor = DbLookupExecutor(lambda: conn)
+            logger.info("DB2 lookup executor initialized")
+        except ImportError:
+            logger.warning("ibm_db_dbi not installed -- lookups will be skipped")
+        except Exception:
+            logger.warning("Failed to connect to DB2 for lookups -- lookups will be skipped", exc_info=True)
+
+    service = CDCTransformerService(config, lookup_executor=lookup_executor)
 
     def handle_signal(sig, frame):
         logger.info("Received signal %s, stopping...", sig)

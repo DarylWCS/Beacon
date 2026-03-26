@@ -16,6 +16,9 @@ venv/
 node_modules/
 dist/
 
+# Existing repos (managed separately)
+ct_consume/
+
 # IDE
 .idea/
 .vscode/

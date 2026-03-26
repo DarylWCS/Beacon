@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.db import get_db
 from app.models.cdc_mapping import CDCMapping, FieldMapping
-from app.schemas.cdc_mapping import CDCMappingCreate, CDCMappingUpdate, CDCMappingResponse, FieldMappingSchema
+from app.schemas.cdc_mapping import CDCMappingCreate, CDCMappingUpdate, CDCMappingResponse, FieldMappingSchema, ComputedFieldSchema, EventLookupSchema, LookupJoinColumnSchema, LookupFieldMappingSchema
 
 router = APIRouter(prefix="/cdc-mappings", tags=["cdc-mappings"])
 
@@ -25,6 +25,23 @@ def _to_response(m: CDCMapping) -> CDCMappingResponse:
             )
             for fm in m.field_mappings
         ],
+        computed_fields=[
+            ComputedFieldSchema(
+                target_field=cf["target_field"],
+                expression=cf["expression"],
+            )
+            for cf in (m.computed_fields or [])
+        ],
+        lookups=[
+            EventLookupSchema(
+                lookup_schema=lk["lookup_schema"],
+                lookup_table=lk["lookup_table"],
+                join_columns=[LookupJoinColumnSchema(**jc) for jc in lk.get("join_columns", [])],
+                field_mappings=[LookupFieldMappingSchema(**fm) for fm in lk.get("field_mappings", [])],
+            )
+            for lk in (m.lookups or [])
+        ],
+        change_columns=m.change_columns or [],
         active=m.active,
         description=m.description,
         created_at=m.created_at,
@@ -63,6 +80,9 @@ async def create_cdc_mapping(data: CDCMappingCreate, db: AsyncSession = Depends(
         source_schema=data.source_schema,
         operations=data.operations,
         event_type=data.event_type,
+        computed_fields=[cf.model_dump() for cf in data.computed_fields],
+        lookups=[lk.model_dump() for lk in data.lookups],
+        change_columns=data.change_columns,
         active=data.active,
         description=data.description,
     )

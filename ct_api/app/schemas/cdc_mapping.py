@@ -8,6 +8,29 @@ class FieldMappingSchema(BaseModel):
     transform: str | None = None
 
 
+class ComputedFieldSchema(BaseModel):
+    target_field: str
+    expression: str
+
+
+class LookupJoinColumnSchema(BaseModel):
+    source_column: str
+    lookup_column: str
+
+
+class LookupFieldMappingSchema(BaseModel):
+    lookup_column: str
+    target_field: str
+    transform: str | None = None
+
+
+class EventLookupSchema(BaseModel):
+    lookup_schema: str
+    lookup_table: str
+    join_columns: list[LookupJoinColumnSchema]
+    field_mappings: list[LookupFieldMappingSchema]
+
+
 class CDCMappingBase(BaseModel):
     name: str
     source_table: str
@@ -15,6 +38,10 @@ class CDCMappingBase(BaseModel):
     operations: list[str]  # INSERT, UPDATE, DELETE
     event_type: str
     field_mappings: list[FieldMappingSchema]
+    computed_fields: list[ComputedFieldSchema] = []
+    lookups: list[EventLookupSchema] = []
+    change_columns: list[str] = []
+    row_filter: str = ""
     active: bool = True
     description: str = ""
 
@@ -30,6 +57,10 @@ class CDCMappingUpdate(BaseModel):
     operations: list[str] | None = None
     event_type: str | None = None
     field_mappings: list[FieldMappingSchema] | None = None
+    computed_fields: list[ComputedFieldSchema] | None = None
+    lookups: list[EventLookupSchema] | None = None
+    change_columns: list[str] | None = None
+    row_filter: str | None = None
     active: bool | None = None
     description: str | None = None
 

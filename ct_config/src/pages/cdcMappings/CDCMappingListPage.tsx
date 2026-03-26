@@ -56,6 +56,15 @@ export function CDCMappingListPage() {
       ),
     },
     {
+      key: 'row_filter',
+      header: 'Row Filter',
+      render: (m) => (
+        <span style={{ color: 'var(--c-text-muted)', fontSize: 12, fontFamily: m.row_filter ? 'monospace' : undefined }}>
+          {m.row_filter || '--'}
+        </span>
+      ),
+    },
+    {
       key: 'active',
       header: 'Status',
       render: (m) => (
@@ -70,7 +79,7 @@ export function CDCMappingListPage() {
     <div>
       <PageHeader
         title="CDC Mappings"
-        description="Map DB2 table changes to Control Tower events via Debezium."
+        description="Map CSnx table changes to Control Tower via Debezium."
         actions={
           <Button onClick={() => navigate('/cdc-mappings/new')}>
             <Plus style={{ width: 15, height: 15 }} />

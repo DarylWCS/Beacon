@@ -6,6 +6,29 @@ export interface FieldMapping {
   transform: string | null;
 }
 
+export interface ComputedField {
+  target_field: string;
+  expression: string;
+}
+
+export interface LookupJoinColumn {
+  source_column: string;
+  lookup_column: string;
+}
+
+export interface LookupFieldMapping {
+  lookup_column: string;
+  target_field: string;
+  transform: string | null;
+}
+
+export interface EventLookup {
+  lookup_schema: string;
+  lookup_table: string;
+  join_columns: LookupJoinColumn[];
+  field_mappings: LookupFieldMapping[];
+}
+
 export interface CDCMapping {
   id: string;
   name: string;
@@ -14,6 +37,10 @@ export interface CDCMapping {
   operations: CDCOperation[];
   event_type: string;
   field_mappings: FieldMapping[];
+  computed_fields: ComputedField[];
+  lookups: EventLookup[];
+  change_columns: string[];
+  row_filter: string;
   active: boolean;
   description: string;
   created_at: string;
@@ -27,6 +54,10 @@ export interface CDCMappingCreate {
   operations: CDCOperation[];
   event_type: string;
   field_mappings: FieldMapping[];
+  computed_fields?: ComputedField[];
+  lookups?: EventLookup[];
+  change_columns?: string[];
+  row_filter?: string;
   active?: boolean;
   description?: string;
 }
@@ -38,6 +69,10 @@ export interface CDCMappingUpdate {
   operations?: CDCOperation[];
   event_type?: string;
   field_mappings?: FieldMapping[];
+  computed_fields?: ComputedField[];
+  lookups?: EventLookup[];
+  change_columns?: string[];
+  row_filter?: string;
   active?: boolean;
   description?: string;
 }

@@ -4,8 +4,8 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from transformer import transform_event, transform_debezium_message, _apply_transform
-from mapping_loader import CDCMapping, FieldMapping
+from transformer import transform_event, transform_debezium_message, _apply_transform, _evaluate_computed_field
+from mapping_loader import CDCMapping, FieldMapping, ComputedField, EventLookup, LookupJoinColumn, LookupFieldMapping
 
 
 def _make_mapping() -> CDCMapping:
@@ -156,3 +156,334 @@ class TestTransformDebeziumMessage:
         event = _make_debezium_event(op="c", after={"FOO": "bar"})
         results = transform_debezium_message(event, [])
         assert results == []
+
+
+class TestChangeColumnFilter:
+    def _make_mapping_with_change_cols(self, change_columns: list[str]) -> CDCMapping:
+        m = _make_mapping()
+        m.change_columns = change_columns
+        return m
+
+    def test_update_emits_when_watched_column_changed(self):
+        mapping = self._make_mapping_with_change_cols(["ON_TIME_FLG"])
+        event = _make_debezium_event(
+            op="u",
+            before={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "N"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+        assert result["on_time"] is False
+
+    def test_update_skipped_when_watched_column_unchanged(self):
+        mapping = self._make_mapping_with_change_cols(["ON_TIME_FLG"])
+        event = _make_debezium_event(
+            op="u",
+            before={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "NA", "SHIP_COST": "50", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is None  # skipped because ON_TIME_FLG didn't change
+
+    def test_update_emits_when_any_watched_column_changed(self):
+        mapping = self._make_mapping_with_change_cols(["SHIP_COST", "ON_TIME_FLG"])
+        event = _make_debezium_event(
+            op="u",
+            before={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "50", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None  # SHIP_COST changed
+
+    def test_insert_not_affected_by_change_columns(self):
+        mapping = self._make_mapping_with_change_cols(["ON_TIME_FLG"])
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None  # INSERT always emits
+
+    def test_delete_not_affected_by_change_columns(self):
+        mapping = self._make_mapping_with_change_cols(["ON_TIME_FLG"])
+        event = _make_debezium_event(
+            op="d",
+            before={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None  # DELETE always emits
+
+    def test_empty_change_columns_emits_on_any_update(self):
+        mapping = self._make_mapping_with_change_cols([])
+        event = _make_debezium_event(
+            op="u",
+            before={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "NA", "SHIP_COST": "45", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None  # no filter, any change emits
+
+
+class TestComputedFields:
+    def test_concatenation(self):
+        mapping = _make_mapping()
+        mapping.computed_fields = [
+            ComputedField(target_field="route", expression="ORIGIN_LOC + ' -> ' + DEST_LOC"),
+        ]
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y",
+                   "ORIGIN_LOC": "Sydney", "DEST_LOC": "London"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+        assert result["route"] == "Sydney -> London"
+
+    def test_numeric_expression(self):
+        mapping = _make_mapping()
+        mapping.computed_fields = [
+            ComputedField(target_field="cost_with_tax", expression="float(SHIP_COST) * 1.1"),
+        ]
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "100", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+        assert abs(result["cost_with_tax"] - 110.0) < 0.01
+
+    def test_bad_expression_returns_none(self):
+        mapping = _make_mapping()
+        mapping.computed_fields = [
+            ComputedField(target_field="bad", expression="NONEXISTENT_COL + ' test'"),
+        ]
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+        assert result["bad"] is None  # failed expression returns None
+
+    def test_empty_computed_fields(self):
+        mapping = _make_mapping()
+        mapping.computed_fields = []
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+        assert "route" not in result  # no computed fields added
+
+    def test_evaluate_computed_field_directly(self):
+        row = {"FIRST": "John", "LAST": "Doe"}
+        cf = ComputedField(target_field="full_name", expression="FIRST + ' ' + LAST")
+        assert _evaluate_computed_field(row, cf) == "John Doe"
+
+
+class MockLookupExecutor:
+    """Mock lookup executor for testing."""
+
+    def __init__(self, data: dict[str, dict]):
+        """data: { 'SCHEMA.TABLE': { (key_vals...): {col: val, ...} } }"""
+        self._data = data
+
+    def execute_lookup(self, lookup: EventLookup, row: dict) -> dict | None:
+        table_key = f"{lookup.lookup_schema}.{lookup.lookup_table}"
+        table_data = self._data.get(table_key, {})
+        key_vals = tuple(row.get(jc.source_column) for jc in lookup.join_columns)
+        return table_data.get(key_vals)
+
+
+class TestEventLookups:
+    def _make_mapping_with_lookup(self) -> CDCMapping:
+        m = _make_mapping()
+        m.lookups = [
+            EventLookup(
+                lookup_schema="CSNX",
+                lookup_table="SHIPMENT_HEADER",
+                join_columns=[
+                    LookupJoinColumn(source_column="HEADER_ID", lookup_column="HEADER_ID"),
+                ],
+                field_mappings=[
+                    LookupFieldMapping(lookup_column="CARRIER_NAME", target_field="carrier_name"),
+                    LookupFieldMapping(lookup_column="CUSTOMER_CODE", target_field="customer"),
+                ],
+            ),
+        ]
+        return m
+
+    def test_lookup_enriches_event(self):
+        mapping = self._make_mapping_with_lookup()
+        executor = MockLookupExecutor({
+            "CSNX.SHIPMENT_HEADER": {
+                ("H001",): {"CARRIER_NAME": "FedEx Express", "CUSTOMER_CODE": "CUST-42"},
+            },
+        })
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "HEADER_ID": "H001"},
+        )
+        result = transform_event(event, mapping, lookup_executor=executor)
+        assert result is not None
+        assert result["carrier_name"] == "FedEx Express"
+        assert result["customer"] == "CUST-42"
+
+    def test_lookup_not_found_skips_fields(self):
+        mapping = self._make_mapping_with_lookup()
+        executor = MockLookupExecutor({"CSNX.SHIPMENT_HEADER": {}})
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "HEADER_ID": "MISSING"},
+        )
+        result = transform_event(event, mapping, lookup_executor=executor)
+        assert result is not None
+        assert "carrier_name" not in result
+        assert "customer" not in result
+
+    def test_no_executor_skips_lookups(self):
+        mapping = self._make_mapping_with_lookup()
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "HEADER_ID": "H001"},
+        )
+        result = transform_event(event, mapping, lookup_executor=None)
+        assert result is not None
+        assert "carrier_name" not in result  # no executor, no lookups
+
+    def test_multi_column_join(self):
+        mapping = _make_mapping()
+        mapping.lookups = [
+            EventLookup(
+                lookup_schema="CSNX",
+                lookup_table="ORDER_DETAIL",
+                join_columns=[
+                    LookupJoinColumn(source_column="ORDER_ID", lookup_column="ORDER_ID"),
+                    LookupJoinColumn(source_column="LINE_NUM", lookup_column="LINE_NUM"),
+                ],
+                field_mappings=[
+                    LookupFieldMapping(lookup_column="PRODUCT_NAME", target_field="product"),
+                ],
+            ),
+        ]
+        executor = MockLookupExecutor({
+            "CSNX.ORDER_DETAIL": {
+                ("ORD-1", "10"): {"PRODUCT_NAME": "Widget A"},
+            },
+        })
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y",
+                   "ORDER_ID": "ORD-1", "LINE_NUM": "10"},
+        )
+        result = transform_event(event, mapping, lookup_executor=executor)
+        assert result is not None
+        assert result["product"] == "Widget A"
+
+    def test_lookup_with_transform(self):
+        mapping = _make_mapping()
+        mapping.lookups = [
+            EventLookup(
+                lookup_schema="CSNX",
+                lookup_table="HEADER",
+                join_columns=[LookupJoinColumn(source_column="HDR_ID", lookup_column="ID")],
+                field_mappings=[
+                    LookupFieldMapping(lookup_column="PRIORITY", target_field="priority", transform="value.lower()"),
+                ],
+            ),
+        ]
+        executor = MockLookupExecutor({
+            "CSNX.HEADER": {
+                ("H1",): {"PRIORITY": "HIGH"},
+            },
+        })
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "HDR_ID": "H1"},
+        )
+        result = transform_event(event, mapping, lookup_executor=executor)
+        assert result is not None
+        assert result["priority"] == "high"
+
+
+class TestRowFilter:
+    def test_matching_filter_emits(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "STATUS == 'COMPLETED'"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "STATUS": "COMPLETED"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+
+    def test_non_matching_filter_skips(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "STATUS == 'COMPLETED'"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "STATUS": "PENDING"},
+        )
+        result = transform_event(event, mapping)
+        assert result is None
+
+    def test_in_operator(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "REGION in ('EU', 'NA')"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "REGION": "EU"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+
+    def test_in_operator_excludes(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "REGION in ('EU', 'NA')"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y", "REGION": "APAC"},
+        )
+        result = transform_event(event, mapping)
+        assert result is None
+
+    def test_numeric_filter(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "float(SHIP_COST) > 100"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "150", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+
+    def test_numeric_filter_excludes(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "float(SHIP_COST) > 100"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "50", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is None
+
+    def test_empty_filter_emits(self):
+        mapping = _make_mapping()
+        mapping.row_filter = ""
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is not None
+
+    def test_bad_filter_skips(self):
+        mapping = _make_mapping()
+        mapping.row_filter = "NONEXISTENT > 5"
+        event = _make_debezium_event(
+            op="c",
+            after={"CARRIER_CODE": "FedEx", "DEST_REGION": "EU", "SHIP_COST": "10", "ON_TIME_FLG": "Y"},
+        )
+        result = transform_event(event, mapping)
+        assert result is None  # bad filter = skip for safety

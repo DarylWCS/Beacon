@@ -12,6 +12,10 @@ class CDCMapping(Base, TimestampMixin):
     source_schema: Mapped[str] = mapped_column(String(100), nullable=False)
     operations: Mapped[list] = mapped_column(JSON, nullable=False)  # ["INSERT", "UPDATE", "DELETE"]
     event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    computed_fields: Mapped[list] = mapped_column(JSON, default=list)  # [{target_field, expression}]
+    lookups: Mapped[list] = mapped_column(JSON, default=list)  # [{lookup_schema, lookup_table, join_columns, field_mappings}]
+    change_columns: Mapped[list] = mapped_column(JSON, default=list)  # columns that must change for UPDATE to fire
+    row_filter: Mapped[str] = mapped_column(String(500), default="")  # expression evaluated against row data
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     description: Mapped[str] = mapped_column(String(500), default="")
 

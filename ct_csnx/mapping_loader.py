@@ -18,6 +18,33 @@ class FieldMapping:
 
 
 @dataclass
+class ComputedField:
+    target_field: str
+    expression: str
+
+
+@dataclass
+class LookupJoinColumn:
+    source_column: str
+    lookup_column: str
+
+
+@dataclass
+class LookupFieldMapping:
+    lookup_column: str
+    target_field: str
+    transform: str | None = None
+
+
+@dataclass
+class EventLookup:
+    lookup_schema: str
+    lookup_table: str
+    join_columns: list[LookupJoinColumn]
+    field_mappings: list[LookupFieldMapping]
+
+
+@dataclass
 class CDCMapping:
     id: str
     name: str
@@ -26,6 +53,10 @@ class CDCMapping:
     operations: list[str]
     event_type: str
     field_mappings: list[FieldMapping]
+    computed_fields: list[ComputedField] = field(default_factory=list)
+    lookups: list[EventLookup] = field(default_factory=list)
+    change_columns: list[str] = field(default_factory=list)
+    row_filter: str = ""
     active: bool = True
 
 
@@ -63,6 +94,34 @@ def _parse_mappings(data: list[dict]) -> list[CDCMapping]:
             operations=item["operations"],
             event_type=item["event_type"],
             field_mappings=fms,
+            computed_fields=[
+                ComputedField(
+                    target_field=cf["target_field"],
+                    expression=cf["expression"],
+                )
+                for cf in item.get("computed_fields", [])
+            ],
+            lookups=[
+                EventLookup(
+                    lookup_schema=lk["lookup_schema"],
+                    lookup_table=lk["lookup_table"],
+                    join_columns=[
+                        LookupJoinColumn(source_column=jc["source_column"], lookup_column=jc["lookup_column"])
+                        for jc in lk.get("join_columns", [])
+                    ],
+                    field_mappings=[
+                        LookupFieldMapping(
+                            lookup_column=fm["lookup_column"],
+                            target_field=fm["target_field"],
+                            transform=fm.get("transform"),
+                        )
+                        for fm in lk.get("field_mappings", [])
+                    ],
+                )
+                for lk in item.get("lookups", [])
+            ],
+            change_columns=item.get("change_columns", []),
+            row_filter=item.get("row_filter", ""),
             active=item.get("active", True),
         ))
     return mappings

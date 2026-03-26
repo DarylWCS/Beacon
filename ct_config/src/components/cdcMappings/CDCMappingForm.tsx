@@ -5,7 +5,7 @@ import { Input } from '../common/Input';
 import { TextArea } from '../common/TextArea';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
-import { Plus, X } from 'lucide-react';
+import { Plus, X, Wand2, Trash2 } from 'lucide-react';
 import { useEvents } from '../../hooks/useEvents';
 import type { CDCMapping, CDCOperation } from '../../types/cdcMapping';
 
@@ -37,23 +37,60 @@ export function CDCMappingForm({ defaultValues, isEditing, onSubmit, loading }: 
             target_field: fm.target_field,
             transform: fm.transform,
           })),
+          computed_fields: defaultValues.computed_fields || [],
+          lookups: defaultValues.lookups || [],
+          change_columns: defaultValues.change_columns || [],
+          row_filter: defaultValues.row_filter || '',
           active: defaultValues.active,
           description: defaultValues.description,
         }
       : {
           name: '', source_table: '', source_schema: 'CSNX', operations: [],
           event_type: '', field_mappings: [{ source_column: '', target_field: '', transform: null }],
+          computed_fields: [],
+          lookups: [],
+          change_columns: [],
+          row_filter: '',
           active: true, description: '',
         },
   });
 
-  const { fields: fieldMappings, append: addFieldMapping, remove: removeFieldMapping } = useFieldArray({
+  const { fields: fieldMappings, append: addFieldMapping, remove: removeFieldMapping, replace: replaceFieldMappings } = useFieldArray({
     control,
     name: 'field_mappings',
   });
 
+  const { fields: computedFields, append: addComputedField, remove: removeComputedField } = useFieldArray({
+    control,
+    name: 'computed_fields',
+  });
+
+  const { fields: lookupFields, append: addLookup, remove: removeLookup } = useFieldArray({
+    control,
+    name: 'lookups',
+  });
+
+  const { fields: changeColumnFields, append: addChangeColumn, remove: removeChangeColumn } = useFieldArray({
+    control,
+    // @ts-expect-error -- useFieldArray expects objects but we use string array workaround
+    name: 'change_columns',
+  });
+
   const selectedOps = watch('operations') || [];
+  const selectedEventType = watch('event_type');
   const isActive = watch('active');
+
+  const selectedEvent = eventTypes.find((e) => e.name === selectedEventType);
+
+  function populateFromEvent() {
+    if (!selectedEvent) return;
+    const mappings = selectedEvent.fields.map((f) => ({
+      source_column: '',
+      target_field: f.name,
+      transform: null,
+    }));
+    replaceFieldMappings(mappings);
+  }
 
   function toggleOperation(op: CDCOperation) {
     const current = selectedOps;
@@ -195,11 +232,27 @@ export function CDCMappingForm({ defaultValues, isEditing, onSubmit, loading }: 
           padding: 24,
         }}
       >
-        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 4 }}>
-          Field Mappings
-        </h3>
+        <div className="flex items-center justify-between" style={{ marginBottom: 4 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', margin: 0 }}>
+            Field Mappings
+          </h3>
+          {selectedEvent && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={populateFromEvent}
+            >
+              <Wand2 style={{ width: 14, height: 14 }} />
+              Populate from Event
+            </Button>
+          )}
+        </div>
         <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
           Map DB2 columns to CT event fields. Transforms are optional expressions applied to the column value.
+          {selectedEvent && (
+            <span style={{ color: 'var(--c-accent)' }}> Click "Populate from Event" to pre-fill target fields from the {selectedEvent.name} event type.</span>
+          )}
         </p>
         {errors.field_mappings?.root && (
           <p style={{ marginBottom: 12, fontSize: 12, color: '#ef4444' }}>{errors.field_mappings.root.message}</p>
@@ -264,6 +317,336 @@ export function CDCMappingForm({ defaultValues, isEditing, onSubmit, loading }: 
         >
           <Plus style={{ width: 14, height: 14 }} />
           Add Field Mapping
+        </Button>
+      </div>
+
+      {/* Event Lookups */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+          marginTop: 16,
+        }}
+      >
+        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 4 }}>
+          Event Lookups
+        </h3>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
+          Enrich the event with fields from related tables. For each lookup, define the join condition and which columns to include.
+        </p>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {lookupFields.map((lookup, lookupIdx) => (
+            <div
+              key={lookup.id}
+              style={{
+                background: 'var(--c-bg-subtle)',
+                borderRadius: 10,
+                border: '1px solid var(--c-border-light)',
+                padding: 16,
+              }}
+            >
+              <div className="flex items-center justify-between" style={{ marginBottom: 12 }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--c-text)' }}>
+                  Lookup {lookupIdx + 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeLookup(lookupIdx)}
+                  style={{
+                    padding: 4,
+                    borderRadius: 6,
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    color: 'var(--c-text-label)',
+                  }}
+                >
+                  <Trash2 style={{ width: 14, height: 14 }} />
+                </button>
+              </div>
+
+              {/* Schema + Table */}
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 12 }}>
+                <Input
+                  label="Lookup Schema"
+                  placeholder="e.g., CSNX"
+                  error={errors.lookups?.[lookupIdx]?.lookup_schema?.message}
+                  {...register(`lookups.${lookupIdx}.lookup_schema`)}
+                />
+                <Input
+                  label="Lookup Table"
+                  placeholder="e.g., SHIPMENT_HEADER"
+                  error={errors.lookups?.[lookupIdx]?.lookup_table?.message}
+                  {...register(`lookups.${lookupIdx}.lookup_table`)}
+                />
+              </div>
+
+              {/* Join Columns */}
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
+                  Join Columns
+                </label>
+                {errors.lookups?.[lookupIdx]?.join_columns?.root && (
+                  <p style={{ marginBottom: 6, fontSize: 12, color: '#ef4444' }}>{errors.lookups[lookupIdx].join_columns.root?.message}</p>
+                )}
+                {(watch(`lookups.${lookupIdx}.join_columns`) || []).map((_: unknown, joinIdx: number) => (
+                  <div key={joinIdx} className="flex items-start" style={{ gap: 6, marginBottom: 6 }}>
+                    <Input
+                      placeholder="Source column"
+                      error={errors.lookups?.[lookupIdx]?.join_columns?.[joinIdx]?.source_column?.message}
+                      {...register(`lookups.${lookupIdx}.join_columns.${joinIdx}.source_column`)}
+                    />
+                    <span style={{ color: 'var(--c-text-label)', fontSize: 12, paddingTop: 8, flexShrink: 0 }}>=</span>
+                    <Input
+                      placeholder="Lookup column"
+                      error={errors.lookups?.[lookupIdx]?.join_columns?.[joinIdx]?.lookup_column?.message}
+                      {...register(`lookups.${lookupIdx}.join_columns.${joinIdx}.lookup_column`)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = watch(`lookups.${lookupIdx}.join_columns`) || [];
+                        if (current.length > 1) {
+                          setValue(`lookups.${lookupIdx}.join_columns`, current.filter((_: unknown, i: number) => i !== joinIdx));
+                        }
+                      }}
+                      disabled={(watch(`lookups.${lookupIdx}.join_columns`) || []).length <= 1}
+                      style={{ padding: 6, borderRadius: 6, border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--c-text-label)', marginTop: 2 }}
+                    >
+                      <X style={{ width: 14, height: 14 }} />
+                    </button>
+                  </div>
+                ))}
+                <Button
+                  type="button" variant="ghost" size="sm"
+                  onClick={() => {
+                    const current = watch(`lookups.${lookupIdx}.join_columns`) || [];
+                    setValue(`lookups.${lookupIdx}.join_columns`, [...current, { source_column: '', lookup_column: '' }]);
+                  }}
+                >
+                  <Plus style={{ width: 12, height: 12 }} /> Add Join Column
+                </Button>
+              </div>
+
+              {/* Lookup Field Mappings */}
+              <div>
+                <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
+                  Fields to Include
+                </label>
+                {errors.lookups?.[lookupIdx]?.field_mappings?.root && (
+                  <p style={{ marginBottom: 6, fontSize: 12, color: '#ef4444' }}>{errors.lookups[lookupIdx].field_mappings.root?.message}</p>
+                )}
+                {(watch(`lookups.${lookupIdx}.field_mappings`) || []).map((_: unknown, fmIdx: number) => (
+                  <div key={fmIdx} className="flex items-start" style={{ gap: 6, marginBottom: 6 }}>
+                    <Input
+                      placeholder="Lookup column"
+                      error={errors.lookups?.[lookupIdx]?.field_mappings?.[fmIdx]?.lookup_column?.message}
+                      {...register(`lookups.${lookupIdx}.field_mappings.${fmIdx}.lookup_column`)}
+                    />
+                    <Input
+                      placeholder="Target field"
+                      error={errors.lookups?.[lookupIdx]?.field_mappings?.[fmIdx]?.target_field?.message}
+                      {...register(`lookups.${lookupIdx}.field_mappings.${fmIdx}.target_field`)}
+                    />
+                    <Input
+                      placeholder="Transform (optional)"
+                      {...register(`lookups.${lookupIdx}.field_mappings.${fmIdx}.transform`)}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const current = watch(`lookups.${lookupIdx}.field_mappings`) || [];
+                        if (current.length > 1) {
+                          setValue(`lookups.${lookupIdx}.field_mappings`, current.filter((_: unknown, i: number) => i !== fmIdx));
+                        }
+                      }}
+                      disabled={(watch(`lookups.${lookupIdx}.field_mappings`) || []).length <= 1}
+                      style={{ padding: 6, borderRadius: 6, border: 'none', background: 'transparent', cursor: 'pointer', color: 'var(--c-text-label)', marginTop: 2 }}
+                    >
+                      <X style={{ width: 14, height: 14 }} />
+                    </button>
+                  </div>
+                ))}
+                <Button
+                  type="button" variant="ghost" size="sm"
+                  onClick={() => {
+                    const current = watch(`lookups.${lookupIdx}.field_mappings`) || [];
+                    setValue(`lookups.${lookupIdx}.field_mappings`, [...current, { lookup_column: '', target_field: '', transform: null }]);
+                  }}
+                >
+                  <Plus style={{ width: 12, height: 12 }} /> Add Field
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => addLookup({
+            lookup_schema: 'CSNX',
+            lookup_table: '',
+            join_columns: [{ source_column: '', lookup_column: '' }],
+            field_mappings: [{ lookup_column: '', target_field: '', transform: null }],
+          })}
+          style={{ marginTop: 12 }}
+        >
+          <Plus style={{ width: 14, height: 14 }} />
+          Add Lookup
+        </Button>
+      </div>
+
+      {/* Computed Fields */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+          marginTop: 16,
+        }}
+      >
+        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 4 }}>
+          Computed Fields
+        </h3>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
+          Derive event fields from expressions over multiple source columns. Reference columns by name
+          (e.g., <code style={{ fontSize: 11, background: 'var(--c-bg-subtle)', padding: '1px 4px', borderRadius: 4 }}>ORIGIN_LOC + {"' -> '"} + DEST_LOC</code>).
+        </p>
+
+        {computedFields.length > 0 && (
+          <div className="flex" style={{ gap: 8, marginBottom: 8 }}>
+            <div style={{ flex: 1, fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Target Field</div>
+            <div style={{ flex: 2, fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Expression</div>
+            <div style={{ width: 32 }} />
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {computedFields.map((field, index) => (
+            <div key={field.id} className="flex items-start" style={{ gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <Input
+                  placeholder="e.g., route"
+                  error={errors.computed_fields?.[index]?.target_field?.message}
+                  {...register(`computed_fields.${index}.target_field`)}
+                />
+              </div>
+              <div style={{ flex: 2 }}>
+                <Input
+                  placeholder="e.g., ORIGIN_LOC + ' -> ' + DEST_LOC"
+                  error={errors.computed_fields?.[index]?.expression?.message}
+                  {...register(`computed_fields.${index}.expression`)}
+                  style={{ fontFamily: 'monospace', fontSize: 12 }}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => removeComputedField(index)}
+                style={{
+                  padding: 8,
+                  borderRadius: 8,
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  color: 'var(--c-text-label)',
+                  marginTop: 1,
+                }}
+              >
+                <X style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => addComputedField({ target_field: '', expression: '' })}
+          style={{ marginTop: 12 }}
+        >
+          <Plus style={{ width: 14, height: 14 }} />
+          Add Computed Field
+        </Button>
+      </div>
+
+      {/* Event Filters */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+          marginTop: 16,
+        }}
+      >
+        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 4 }}>
+          Event Filters
+        </h3>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
+          Control when events are emitted. The row filter is an expression evaluated against the row data -- only
+          rows where it evaluates to true will produce an event. Change columns restrict UPDATE events to only fire
+          when specific columns changed.
+        </p>
+
+        {/* Row Filter */}
+        <div style={{ marginBottom: 16 }}>
+          <Input
+            label="Row Filter"
+            placeholder="e.g., STATUS == 'COMPLETED' or REGION in ('EU', 'NA')"
+            error={errors.row_filter?.message}
+            {...register('row_filter')}
+            style={{ fontFamily: 'monospace', fontSize: 12 }}
+          />
+          <p style={{ marginTop: 4, fontSize: 11, color: 'var(--c-text-label)' }}>
+            Leave empty to include all rows. Reference column names directly in the expression.
+          </p>
+        </div>
+
+        {/* Change Columns */}
+        <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 8 }}>
+          Change Columns (UPDATE only)
+        </label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {changeColumnFields.map((field, index) => (
+            <div key={field.id} className="flex items-center" style={{ gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <Input
+                  placeholder="e.g., SHIPMENT_STATUS"
+                  {...register(`change_columns.${index}`)}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => removeChangeColumn(index)}
+                style={{
+                  padding: 8,
+                  borderRadius: 8,
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  color: 'var(--c-text-label)',
+                }}
+              >
+                <X style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => addChangeColumn('' as never)}
+          style={{ marginTop: 12 }}
+        >
+          <Plus style={{ width: 14, height: 14 }} />
+          Add Column
         </Button>
       </div>
 

@@ -41,7 +41,7 @@ services:
       KAFKA_OUTPUT_TOPIC: ct.events
       KAFKA_GROUP_ID: ct-csnx-transformer
       MAPPING_REFRESH_INTERVAL_S: "30"
-      DB2_DSN: ""
+      DB2_DSN: "DATABASE=CSNXCQA;HOSTNAME=104.154.47.193;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=password1"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

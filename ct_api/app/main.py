@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.db import engine
+from app.db import engine, close_connector
 from app.models import Base
 from app.api.routes import event_types, accumulators, metrics, tags, cdc_mappings, entity_trackers
 
@@ -13,6 +13,7 @@ async def lifespan(app: FastAPI):
         await conn.run_sync(Base.metadata.create_all)
     yield
     await engine.dispose()
+    await close_connector()
 
 
 app = FastAPI(

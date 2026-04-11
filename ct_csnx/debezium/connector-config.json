@@ -4,26 +4,32 @@
     "connector.class": "io.debezium.connector.db2.Db2Connector",
     "tasks.max": "1",
 
-    "database.hostname": "${DB2_HOST}",
-    "database.port": "${DB2_PORT:-50000}",
-    "database.user": "${DB2_USER}",
-    "database.password": "${DB2_PASSWORD}",
-    "database.dbname": "${DB2_DATABASE}",
+    "database.hostname": "34.60.17.146",
+    "database.port": "50000",
+    "database.user": "db2inst1",
+    "database.password": "WC55pwd1",
+    "database.dbname": "CSNXCQA",
 
     "topic.prefix": "cdc.csnx",
 
     "schema.include.list": "CSNX",
-    "table.include.list": "CSNX.SHIPMENT_HEADER,CSNX.EXCEPTION_LOG,CSNX.DISPATCH_RECORD",
+    "table.include.list": "CSNX.SCWT_ITEM_MOVEMENT,CSNX.SCWT_TASK,CSNX.SCWT_ADJUSTMENT,CSNX.SCWT_ASSIGN_DETAIL,CSNX.SCWT_ASSIGN_HEADER",
 
-    "database.history.kafka.bootstrap.servers": "${KAFKA_BOOTSTRAP_SERVERS:-localhost:9092}",
-    "database.history.kafka.topic": "cdc.csnx.schema-history",
+    "schema.history.internal.kafka.bootstrap.servers": "kafka:29092",
+    "schema.history.internal.kafka.topic": "cdc.csnx.schema-history",
 
     "key.converter": "org.apache.kafka.connect.json.JsonConverter",
     "key.converter.schemas.enable": false,
     "value.converter": "org.apache.kafka.connect.json.JsonConverter",
     "value.converter.schemas.enable": false,
 
-    "snapshot.mode": "initial",
+    "cdc.control.schema": "ASN",
+    "cdc.change.tables.schema": "CSNX_CDC",
+
+    "snapshot.mode": "schema_only",
+    "snapshot.locking.mode": "none",
+    "snapshot.isolation.mode": "read_uncommitted",
+    "driver.defaultIsolationLevel": "1",
     "poll.interval.ms": "1000",
 
     "include.schema.changes": false,

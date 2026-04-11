@@ -6,27 +6,30 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                          DB2 on AIX (CSNX)                              │
+│                          DB2 (CSNXCQA)                                  │
 │                                                                         │
-│  Tables: SHIPMENT_HEADER, EXCEPTION_LOG, DISPATCH_RECORD, ...          │
-│  ASN Capture enabled for CDC                                            │
+│  Source Tables: SCWT_TASK, SCWT_ITEM_MOVEMENT, SCWT_ADJUSTMENT,        │
+│                 SCWT_ASSIGN_DETAIL, SCWT_ASSIGN_HEADER                 │
+│  ASN Capture enabled -> CD tables in CSNX_CDC schema                   │
 └───────────────────────────────┬─────────────────────────────────────────┘
                                 │
-                                │ JDBC (via Debezium DB2 Connector)
+                                │ SQL polling (ibm_db, isolation=UR)
                                 │
 ┌───────────────────────────────▼─────────────────────────────────────────┐
-│                      Kafka Connect (Debezium)                           │
+│                      CDC Poller (cdc_poller.py)                         │
 │                                                                         │
-│  Debezium DB2 Connector captures row-level changes and publishes       │
-│  them as JSON change events to Kafka topics.                            │
+│  Custom Python service that polls DB2 SQL Replication CD tables         │
+│  and publishes Debezium-format JSON events to Kafka topics.            │
 │                                                                         │
 │  Topics created:                                                        │
-│    cdc.csnx.CSNX.SHIPMENT_HEADER                                      │
-│    cdc.csnx.CSNX.EXCEPTION_LOG                                        │
-│    cdc.csnx.CSNX.DISPATCH_RECORD                                      │
+│    cdc.csnx.CSNX.SCWT_TASK                                            │
+│    cdc.csnx.CSNX.SCWT_ITEM_MOVEMENT                                   │
+│    cdc.csnx.CSNX.SCWT_ADJUSTMENT                                      │
+│    cdc.csnx.CSNX.SCWT_ASSIGN_DETAIL                                   │
+│    cdc.csnx.CSNX.SCWT_ASSIGN_HEADER                                   │
 └───────────────────────────────┬─────────────────────────────────────────┘
                                 │
-                                │ Debezium change events (JSON)
+                                │ Debezium-format change events (JSON)
                                 │
 ┌───────────────────────────────▼─────────────────────────────────────────┐
 │                                                                         │
@@ -152,6 +155,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 |---|---|---|---|
 | **zookeeper** | confluentinc/cp-zookeeper:7.6.0 | 2181 | Kafka coordination |
 | **kafka** | confluentinc/cp-kafka:7.6.0 | 9092 (host), 29092 (internal) | Message broker for CDC and normalized events |
+| **cdc-poller** | python:3.12-slim (built from ct_csnx/) | none (internal only) | Polls DB2 CD tables, publishes CDC events to Kafka |
 | **transformer** | python:3.12-slim (built from ct_csnx/) | none (internal only) | CDC event transformation service |
 
 ## Host Services (Local Development)
@@ -166,8 +170,8 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 ### CDC Event Processing
 
-1. **DB2 change** occurs on a watched table (e.g., SHIPMENT_HEADER)
-2. **Debezium** captures the change via ASN and publishes a JSON envelope to Kafka (`cdc.csnx.CSNX.SHIPMENT_HEADER`)
+1. **DB2 change** occurs on a watched table (e.g., SCWT_TASK)
+2. **CDC Poller** detects the change in the CD table (`CSNX_CDC.CD_TASK`) and publishes a Debezium-format JSON envelope to Kafka (`cdc.csnx.CSNX.SCWT_TASK`)
 3. **Transformer** consumes the event, looks up the CDC mapping configuration from the API:
    - Applies **row filter** (e.g., `STATUS == 'COMPLETED'`) -- skip if false
    - Checks **change columns** (UPDATE only) -- skip if none of the watched columns changed
@@ -222,7 +226,7 @@ CDC Mapping: "Shipment Header to Delivery"
 | API | FastAPI, SQLAlchemy (async), Pydantic, asyncpg, Alembic |
 | Database | PostgreSQL (Cloud SQL) |
 | Messaging | Apache Kafka (Confluent Platform) |
-| CDC | Debezium DB2 Connector |
+| CDC | Custom CDC Poller (DB2 SQL Replication CD tables) |
 | Transformer | Python, confluent-kafka |
 | Pipeline | Python, custom expression engine with bytecode compiler |
 | Containers | Docker, Docker Compose |

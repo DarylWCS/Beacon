@@ -2,7 +2,7 @@
 
 This guide covers the DB2 configuration required to enable Change Data Capture (CDC) via Debezium for the Control Tower pipeline.
 
-**Target Database:** CSNXCQA on 104.154.47.193:50000
+**Target Database:** CSNXCQA on 34.60.17.146:50000
 
 ---
 
@@ -30,14 +30,11 @@ CALL ASNCDC.ASNCDCSETUP('CSNX');
 Register each table that needs change capture:
 
 ```sql
--- Shipment header (delivery events)
-CALL ASNCDC.ADDTABLE('CSNX', 'SHIPMENT_HEADER');
-
--- Exception log (exception events)
-CALL ASNCDC.ADDTABLE('CSNX', 'EXCEPTION_LOG');
-
--- Dispatch record (shipment events -- currently inactive mapping)
-CALL ASNCDC.ADDTABLE('CSNX', 'DISPATCH_RECORD');
+CALL ASNCDC.ADDTABLE('CSNX', 'SCWT_ITEM_MOVEMENT');
+CALL ASNCDC.ADDTABLE('CSNX', 'SCWT_TASK');
+CALL ASNCDC.ADDTABLE('CSNX', 'SCWT_ADJUSTMENT');
+CALL ASNCDC.ADDTABLE('CSNX', 'SCWT_ASSIGN_DETAIL');
+CALL ASNCDC.ADDTABLE('CSNX', 'SCWT_ASSIGN_HEADER');
 ```
 
 Reinitialize the capture agent after adding tables:
@@ -71,8 +68,8 @@ FETCH FIRST 1 ROW ONLY;
 Test by making a change and checking the CD table:
 
 ```sql
--- Insert or update a row in SHIPMENT_HEADER, then:
-SELECT * FROM ASNCDC.CDC_CSNX_SHIPMENT_HEADER
+-- Insert or update a row in SCWT_ITEM_MOVEMENT, then:
+SELECT * FROM ASNCDC.CDC_CSNX_SCWT_ITEM_MOVEMENT
 ORDER BY IBMSNAP_COMMITSEQ DESC
 FETCH FIRST 5 ROWS ONLY;
 ```
@@ -110,7 +107,7 @@ Test connectivity from the Kafka Connect host:
 
 ```bash
 # From the machine running Kafka Connect:
-nc -zv 104.154.47.193 50000
+nc -zv 34.60.17.146 50000
 ```
 
 ---
@@ -138,10 +135,10 @@ The connector configuration template is at `ct_csnx/debezium/connector-config.js
 Set environment variables and submit:
 
 ```bash
-export DB2_HOST=104.154.47.193
+export DB2_HOST=34.60.17.146
 export DB2_PORT=50000
 export DB2_USER=db2inst1
-export DB2_PASSWORD=password1
+export DB2_PASSWORD=WC55pwd1
 export DB2_DATABASE=CSNXCQA
 export KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 
@@ -175,9 +172,11 @@ kafka-topics --bootstrap-server localhost:9092 --list | grep cdc.csnx
 ```
 
 Expected topics:
-- `cdc.csnx.CSNX.SHIPMENT_HEADER`
-- `cdc.csnx.CSNX.EXCEPTION_LOG`
-- `cdc.csnx.CSNX.DISPATCH_RECORD`
+- `cdc.csnx.CSNX.SCWT_ITEM_MOVEMENT`
+- `cdc.csnx.CSNX.SCWT_TASK`
+- `cdc.csnx.CSNX.SCWT_ADJUSTMENT`
+- `cdc.csnx.CSNX.SCWT_ASSIGN_DETAIL`
+- `cdc.csnx.CSNX.SCWT_ASSIGN_HEADER`
 - `cdc.csnx.schema-history`
 
 ### Consume Raw CDC Events
@@ -185,7 +184,7 @@ Expected topics:
 ```bash
 kafka-console-consumer \
   --bootstrap-server localhost:9092 \
-  --topic cdc.csnx.CSNX.SHIPMENT_HEADER \
+  --topic cdc.csnx.CSNX.SCWT_ITEM_MOVEMENT \
   --from-beginning \
   --max-messages 5
 ```
@@ -216,7 +215,7 @@ WHERE SHIPMENT_ID = 'TEST001';
 ```
 
 Then verify:
-1. Raw CDC event appears in `cdc.csnx.CSNX.SHIPMENT_HEADER` topic
+1. Raw CDC event appears in `cdc.csnx.CSNX.SCWT_ITEM_MOVEMENT` topic
 2. Transformer logs show the event being processed
 3. Normalized event appears in `ct.events` topic
 

@@ -13,78 +13,46 @@ DB2 (CSNXCQA)                         Host Services
        │                                        │ GET /api/v1/cdc-mappings
        ▼                                        │
 ┌─────────────┐    ┌──────────┐    ┌────────────▼────────┐
-│ cdc-poller  │──▶│  kafka   │──▶│    transformer      │
+│ cdc-poller  │──▶│  redis   │──▶│    transformer      │
 │             │    │          │    │                      │
 │ CD tables   │    │ cdc.csnx │    │ Applies mappings,   │
 │ → Debezium  │    │  .*      │    │ filters, lookups    │
-│   format    │    │          │    │                      │
+│   format    │    │ streams  │    │                      │
 └─────────────┘    │          │    └──────────┬───────────┘
                    │          │               │
   ┌────────────────│          │◀──────────────┘
   │                │ ct.events│
-  ▼                │          │
+  ▼                │ stream   │
 Pipeline Worker    └──────────┘
-(ct_consume)            │
-                        │
-                   ┌────▼─────┐
-                   │zookeeper │
-                   └──────────┘
+(ct_consume)
 ```
 
 ---
 
 ## Services
 
-### 1. zookeeper
+### 1. redis
 
-**Role:** Coordination service for the Kafka broker. Manages broker metadata, topic configuration, and leader election.
+**Role:** Message broker and stream store. Hosts Redis Streams used as the event transport between services. Replaces Kafka + Zookeeper with a single lightweight container.
+
+Two categories of streams:
+
+- **CDC streams** (`cdc.csnx.CSNX.*`) -- raw change events from the CDC poller, one stream per source table.
+- **Output stream** (`ct.events`) -- normalized events produced by the transformer and consumed by the pipeline worker.
 
 | Setting | Value |
 |---------|-------|
-| Image | `confluentinc/cp-zookeeper:7.6.0` |
-| Port | `2181` |
+| Image | `redis:7-alpine` |
+| Port | `6379` |
 | Depends on | nothing |
+| Persistence | AOF (append-only file) via `--appendonly yes` |
+| Volume | `redis-data` (persists across restarts) |
+| Health check | `redis-cli ping` |
 
-**Environment Variables:**
+**Streams Created Automatically:**
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `ZOOKEEPER_CLIENT_PORT` | Port for client connections | `2181` |
-
-**Notes:**
-- No persistent data volume is configured -- state is lost on container removal (acceptable for local dev).
-- In production, Kafka 3.x+ supports KRaft mode which eliminates the Zookeeper dependency.
-
----
-
-### 2. kafka
-
-**Role:** Message broker. Hosts two categories of Kafka topics:
-
-- **CDC topics** (`cdc.csnx.CSNX.*`) -- raw change events from the CDC poller, one topic per source table.
-- **Output topic** (`ct.events`) -- normalized events produced by the transformer and consumed by the pipeline worker.
-
-| Setting | Value |
-|---------|-------|
-| Image | `confluentinc/cp-kafka:7.6.0` |
-| Ports | `9092` (host access), `29092` (inter-container) |
-| Depends on | `zookeeper` |
-| Health check | Lists topics via `kafka-topics` CLI |
-
-**Environment Variables:**
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `KAFKA_BROKER_ID` | Unique broker identifier | `1` |
-| `KAFKA_ZOOKEEPER_CONNECT` | Zookeeper connection string | `zookeeper:2181` |
-| `KAFKA_ADVERTISED_LISTENERS` | Listener addresses for internal and host access | `PLAINTEXT://kafka:29092,HOST://localhost:9092` |
-| `KAFKA_AUTO_CREATE_TOPICS_ENABLE` | Allow topics to be created on first produce | `true` |
-| `KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR` | Replication factor (1 for single-broker dev) | `1` |
-
-**Topics Created Automatically:**
-
-| Topic | Producer | Consumer |
-|-------|----------|----------|
+| Stream | Producer | Consumer |
+|--------|----------|----------|
 | `cdc.csnx.CSNX.SCWT_TASK` | cdc-poller | transformer |
 | `cdc.csnx.CSNX.SCWT_ITEM_MOVEMENT` | cdc-poller | transformer |
 | `cdc.csnx.CSNX.SCWT_ADJUSTMENT` | cdc-poller | transformer |
@@ -95,27 +63,33 @@ Pipeline Worker    └──────────┘
 **Useful Commands:**
 
 ```bash
-# List all topics
-docker compose exec kafka kafka-topics --bootstrap-server localhost:9092 --list
+# List all streams
+docker compose exec redis redis-cli KEYS 'cdc.csnx.*'
 
-# Consume raw events from a topic
-docker compose exec kafka kafka-console-consumer \
-  --bootstrap-server localhost:9092 \
-  --topic cdc.csnx.CSNX.SCWT_TASK \
-  --from-beginning --max-messages 5
+# Check stream length
+docker compose exec redis redis-cli XLEN cdc.csnx.CSNX.SCWT_TASK
+
+# Read last 5 entries from a stream
+docker compose exec redis redis-cli XREVRANGE cdc.csnx.CSNX.SCWT_TASK + - COUNT 5
+
+# Check consumer group status
+docker compose exec redis redis-cli XINFO GROUPS cdc.csnx.CSNX.SCWT_TASK
+
+# Monitor all commands in real time
+docker compose exec redis redis-cli MONITOR
 ```
 
 ---
 
-### 3. cdc-poller
+### 2. cdc-poller
 
-**Role:** Reads change data from DB2 SQL Replication CD tables and publishes Debezium-format JSON events to Kafka. This replaces a traditional Debezium Connect deployment because the DB2 environment uses SQL Replication (ASN) with before/after image CD tables, which is not compatible with Debezium's built-in DB2 connector.
+**Role:** Reads change data from DB2 SQL Replication CD tables and publishes Debezium-format JSON events to Redis Streams. This replaces a traditional Debezium Connect deployment because the DB2 environment uses SQL Replication (ASN) with before/after image CD tables, which is not compatible with Debezium's built-in DB2 connector.
 
 | Setting | Value |
 |---------|-------|
 | Build context | `ct_csnx/Dockerfile.poller` |
 | Entrypoint | `python cdc_poller.py` |
-| Depends on | `kafka` (healthy) |
+| Depends on | `redis` (healthy) |
 | Source code | `ct_csnx/cdc_poller.py` |
 
 **How It Works:**
@@ -125,22 +99,22 @@ docker compose exec kafka kafka-console-consumer \
 3. Introspects column metadata from `SYSCAT.COLUMNS` to identify before-image (`X`-prefixed) and after-image columns.
 4. Initializes offsets to the latest `IBMSNAP_COMMITSEQ` in each CD table so only new changes are captured.
 5. Polls each CD table every `CDC_POLL_INTERVAL_S` seconds for rows with a `COMMITSEQ` greater than the last processed.
-6. Converts each CD row into a Debezium-format envelope (`op`, `before`, `after`, `source`) and publishes to the corresponding Kafka topic.
+6. Converts each CD row into a Debezium-format envelope (`op`, `before`, `after`, `source`) and publishes to the corresponding Redis Stream via `XADD`.
 
 **Environment Variables:**
 
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `DB2_DSN` | IBM DB2 connection string | `DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=WC55pwd1` |
-| `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address (use internal Docker address) | `kafka:29092` |
-| `KAFKA_TOPIC_PREFIX` | Prefix for CDC Kafka topics | `cdc.csnx` |
+| `REDIS_URL` | Redis connection URL | `redis://redis:6379` |
+| `STREAM_PREFIX` | Prefix for CDC Redis Streams | `cdc.csnx` |
 | `CDC_CONTROL_SCHEMA` | DB2 schema containing ASN control tables (`IBMSNAP_REGISTER`, etc.) | `ASN` |
 | `CDC_SOURCE_TABLES` | Comma-separated `SCHEMA.TABLE` list of tables to capture | `CSNX.SCWT_TASK,...` |
 | `CDC_POLL_INTERVAL_S` | Seconds between polling cycles | `1.0` |
 
 **Output Event Format:**
 
-Each event is a JSON object matching the Debezium envelope structure:
+Each event is stored as a single `data` field in the Redis Stream entry, containing a JSON object matching the Debezium envelope structure:
 
 ```json
 {
@@ -163,22 +137,23 @@ Operation codes: `c` = insert, `u` = update, `d` = delete.
 
 ---
 
-### 4. transformer
+### 3. transformer
 
-**Role:** Consumes raw CDC events from the `cdc.csnx.*` Kafka topics, applies configurable mapping rules (field mappings, transforms, computed fields, row filters, lookups), and produces normalized CT events to the `ct.events` topic.
+**Role:** Consumes raw CDC events from the `cdc.csnx.*` Redis Streams, applies configurable mapping rules (field mappings, transforms, computed fields, row filters, lookups), and produces normalized CT events to the `ct.events` stream.
 
 | Setting | Value |
 |---------|-------|
 | Build context | `ct_csnx/Dockerfile` |
 | Entrypoint | `python service.py` |
-| Depends on | `kafka` (healthy) |
+| Depends on | `redis` (healthy) |
 | Source code | `ct_csnx/service.py`, `ct_csnx/transformer.py`, `ct_csnx/mapping_loader.py`, `ct_csnx/lookup_executor.py` |
 
 **How It Works:**
 
 1. On startup, fetches active CDC mapping configurations from the Config API (`GET /api/v1/cdc-mappings?active=true`).
-2. Subscribes to all `cdc.csnx.*` Kafka topics via pattern matching.
-3. For each incoming CDC event:
+2. Discovers all `cdc.csnx.*` Redis Streams and creates a consumer group on each.
+3. Re-discovers streams every 30 seconds to pick up new tables without restart.
+4. For each incoming CDC event (via `XREADGROUP`):
    - Extracts the source schema, table, and operation from the Debezium envelope.
    - Looks up matching CDC mapping(s) by (schema, table, operation).
    - Applies **row filter** -- evaluates a Python expression against the row data; skips the event if false.
@@ -186,18 +161,19 @@ Operation codes: `c` = insert, `u` = update, `d` = delete.
    - Maps **source columns to target fields** with optional transforms (e.g., `float(value)`, `value == 'Y'`).
    - Evaluates **computed fields** -- expressions that combine multiple columns (e.g., `ORIGIN + ' -> ' + DEST`).
    - Executes **lookups** -- queries related DB2 tables to enrich the event with additional fields.
-4. Produces the normalized event to the `ct.events` topic.
-5. Refreshes CDC mappings from the API every `MAPPING_REFRESH_INTERVAL_S` seconds to pick up configuration changes without restart.
+5. Produces the normalized event to the `ct.events` stream via `XADD`.
+6. Acknowledges the source message via `XACK`.
+7. Refreshes CDC mappings from the API every `MAPPING_REFRESH_INTERVAL_S` seconds.
 
 **Environment Variables:**
 
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `CT_API_URL` | Config API base URL | `http://host.docker.internal:8001/api/v1` |
-| `KAFKA_BOOTSTRAP_SERVERS` | Kafka broker address | `kafka:29092` |
-| `KAFKA_CDC_TOPICS` | Topic pattern to subscribe to | `cdc.csnx.*` |
-| `KAFKA_OUTPUT_TOPIC` | Topic to produce normalized events to | `ct.events` |
-| `KAFKA_GROUP_ID` | Kafka consumer group ID | `ct-csnx-transformer` |
+| `REDIS_URL` | Redis connection URL | `redis://redis:6379` |
+| `STREAM_PREFIX` | Prefix for CDC streams to consume | `cdc.csnx` |
+| `OUTPUT_STREAM` | Stream to produce normalized events to | `ct.events` |
+| `CONSUMER_GROUP` | Redis consumer group name | `ct-csnx-transformer` |
 | `MAPPING_REFRESH_INTERVAL_S` | How often to reload mappings from the API (seconds) | `30` |
 | `DB2_DSN` | DB2 connection string for lookup queries (optional) | `DATABASE=CSNXCQA;HOSTNAME=...` |
 
@@ -205,6 +181,7 @@ Operation codes: `c` = insert, `u` = update, `d` = delete.
 - The `extra_hosts` entry maps `host.docker.internal` to the Docker host, allowing the container to reach the Config API running on the host machine.
 - CDC mappings are managed through the Config UI at `http://localhost:5173/cdc-mappings`.
 - If `DB2_DSN` is not set, lookup-based enrichment is skipped silently.
+- Consumer groups ensure at-least-once delivery -- if the transformer crashes, unacknowledged messages are redelivered on restart.
 
 ---
 
@@ -260,8 +237,8 @@ cd ct_consume && python main.py
 The Docker Compose dependency chain ensures correct startup:
 
 ```
-zookeeper  ->  kafka (waits for healthy)  ->  cdc-poller
-                                          ->  transformer
+redis (waits for healthy)  ->  cdc-poller
+                           ->  transformer
 ```
 
 ---
@@ -279,7 +256,7 @@ docker compose ps
 ```bash
 docker compose logs -f cdc-poller      # CDC polling activity
 docker compose logs -f transformer     # Event transformation
-docker compose logs -f kafka           # Broker activity
+docker compose logs -f redis           # Redis activity
 ```
 
 ### Watch raw CDC events
@@ -294,10 +271,24 @@ python scripts/consume_cdc_raw.py
 python scripts/consume_ct_events.py
 ```
 
+### Inspect Redis Streams directly
+
+```bash
+# Stream lengths
+docker compose exec redis redis-cli XLEN cdc.csnx.CSNX.SCWT_TASK
+docker compose exec redis redis-cli XLEN ct.events
+
+# Consumer group lag (pending messages)
+docker compose exec redis redis-cli XINFO GROUPS cdc.csnx.CSNX.SCWT_TASK
+
+# Read recent entries
+docker compose exec redis redis-cli XREVRANGE cdc.csnx.CSNX.SCWT_TASK + - COUNT 3
+```
+
 ### Adding New Tables
 
 1. Enable ASN capture on the DB2 table and verify the CD table exists in `CSNX_CDC`.
 2. Add the table to the `CDC_SOURCE_TABLES` environment variable in the `cdc-poller` service.
 3. Restart the cdc-poller: `docker compose restart cdc-poller`.
 4. Create a CDC Mapping in the Config UI (`/cdc-mappings/new`) to define how the table's changes map to CT events.
-5. The transformer automatically picks up new mappings on its next refresh cycle.
+5. The transformer automatically discovers new streams every 30 seconds and creates consumer groups on them.

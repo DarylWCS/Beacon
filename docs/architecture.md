@@ -33,21 +33,20 @@ The Control Tower is an event-driven system that ingests data changes from the C
                                 │
 ┌───────────────────────────────▼─────────────────────────────────────────┐
 │                                                                         │
-│                        Apache Kafka                                     │
+│                        Redis Streams                                    │
 │                                                                         │
-│  Message broker. Two categories of topics:                              │
+│  Message broker. Two categories of streams:                             │
 │                                                                         │
-│  CDC Topics (input):          ct.events (output):                       │
+│  CDC Streams (input):         ct.events (output):                       │
 │    cdc.csnx.CSNX.*              Normalized events consumed by          │
 │    Raw Debezium envelopes        the CT pipeline worker                │
 │                                                                         │
-│  Docker: confluentinc/cp-kafka:7.6.0                                   │
-│  Ports: 9092 (host), 29092 (internal)                                  │
-│  Depends on: Zookeeper (port 2181)                                     │
+│  Docker: redis:7-alpine                                                │
+│  Port: 6379                                                            │
 │                                                                         │
 └──────────┬──────────────────────────────────────┬───────────────────────┘
            │                                      │
-           │ cdc.csnx.* topics                    │ ct.events topic
+           │ cdc.csnx.* streams                    │ ct.events stream
            │                                      │
 ┌──────────▼──────────────────────┐  ┌────────────▼──────────────────────┐
 │                                  │  │                                    │
@@ -55,7 +54,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │                                  │  │                                    │
 │   Python service that:           │  │   Python service that:             │
 │                                  │  │                                    │
-│   1. Subscribes to cdc.csnx.*    │  │   1. Consumes from ct.events      │
+│   1. Reads from cdc.csnx.*       │  │   1. Consumes from ct.events      │
 │   2. Fetches CDC mappings from   │  │   2. Updates accumulators          │
 │      the Config API every 30s    │  │      (COUNT, SUM, AVG, etc.)      │
 │   3. For each change event:      │  │   3. Evaluates metric formulae    │
@@ -153,9 +152,8 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 | Service | Image | Ports | Purpose |
 |---|---|---|---|
-| **zookeeper** | confluentinc/cp-zookeeper:7.6.0 | 2181 | Kafka coordination |
-| **kafka** | confluentinc/cp-kafka:7.6.0 | 9092 (host), 29092 (internal) | Message broker for CDC and normalized events |
-| **cdc-poller** | python:3.12-slim (built from ct_csnx/) | none (internal only) | Polls DB2 CD tables, publishes CDC events to Kafka |
+| **redis** | redis:7-alpine | 6379 | Stream broker for CDC and normalized events |
+| **cdc-poller** | python:3.12-slim (built from ct_csnx/) | none (internal only) | Polls DB2 CD tables, publishes CDC events to Redis Streams |
 | **transformer** | python:3.12-slim (built from ct_csnx/) | none (internal only) | CDC event transformation service |
 
 ## Host Services (Local Development)
@@ -225,8 +223,8 @@ CDC Mapping: "Shipment Header to Delivery"
 | UI | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query, Zustand, react-hook-form, Zod |
 | API | FastAPI, SQLAlchemy (async), Pydantic, asyncpg, Alembic |
 | Database | PostgreSQL (Cloud SQL) |
-| Messaging | Apache Kafka (Confluent Platform) |
+| Messaging | Redis Streams |
 | CDC | Custom CDC Poller (DB2 SQL Replication CD tables) |
-| Transformer | Python, confluent-kafka |
+| Transformer | Python, redis |
 | Pipeline | Python, custom expression engine with bytecode compiler |
 | Containers | Docker, Docker Compose |

@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Consume and display normalized CT events from the output Kafka topic."""
+"""Consume and display normalized CT events from the ct.events Redis Stream."""
 
 import json
+import os
 import signal
 import sys
-from confluent_kafka import Consumer, KafkaError
 
-KAFKA_BOOTSTRAP = "localhost:9092"
-TOPIC = "ct.events"
-GROUP_ID = "ct-events-viewer"
+import redis
+
+REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
+STREAM = os.getenv("OUTPUT_STREAM", "ct.events")
 
 running = True
 
@@ -21,39 +22,33 @@ def signal_handler(sig, frame):
 def main():
     signal.signal(signal.SIGINT, signal_handler)
 
-    print(f"Consuming from '{TOPIC}' on {KAFKA_BOOTSTRAP}...")
+    r = redis.from_url(REDIS_URL, decode_responses=True)
+
+    print(f"Consuming from '{STREAM}' on {REDIS_URL}...")
     print("Press Ctrl+C to stop.\n")
 
-    consumer = Consumer({
-        "bootstrap.servers": KAFKA_BOOTSTRAP,
-        "group.id": GROUP_ID,
-        "auto.offset.reset": "earliest",
-    })
-    consumer.subscribe([TOPIC])
-
+    last_id = "0-0"
     count = 0
-    try:
-        while running:
-            msg = consumer.poll(timeout=1.0)
-            if msg is None:
-                continue
-            if msg.error():
-                if msg.error().code() == KafkaError._PARTITION_EOF:
-                    continue
-                print(f"ERROR: {msg.error()}")
-                continue
 
-            count += 1
-            value = json.loads(msg.value().decode("utf-8"))
-            key = msg.key().decode("utf-8") if msg.key() else ""
+    while running:
+        results = r.xread({STREAM: last_id}, count=100, block=1000)
+        if not results:
+            continue
 
-            print(f"--- Event #{count} (key={key}) ---")
-            print(json.dumps(value, indent=2))
-            print()
+        for stream_name, messages in results:
+            for msg_id, fields in messages:
+                count += 1
+                last_id = msg_id
 
-    finally:
-        consumer.close()
-        print(f"\nConsumed {count} events total.")
+                raw = fields.get("data", "{}")
+                value = json.loads(raw)
+
+                event_type = value.get("event_type", "")
+                print(f"--- Event #{count} (type={event_type}, id={msg_id}) ---")
+                print(json.dumps(value, indent=2))
+                print()
+
+    print(f"\nConsumed {count} events total.")
 
 
 if __name__ == "__main__":

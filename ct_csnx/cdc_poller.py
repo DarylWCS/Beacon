@@ -1,4 +1,4 @@
-"""CDC Poller -- reads DB2 SQL Replication CD tables and publishes Debezium-format events to Kafka.
+"""CDC Poller -- reads DB2 SQL Replication CD tables and publishes Debezium-format events to Redis Streams.
 
 Replaces the Debezium Connect service for DB2 environments using traditional
 SQL Replication (ASN) instead of the ASNCDC utilities.
@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 
 import ibm_db
-from confluent_kafka import Producer
+import redis
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class CDTable:
     cd_table: str
     data_columns: list[str]       # after-image column names (without X prefix)
     before_columns: list[str]     # before-image column names (X-prefixed)
-    topic: str
+    stream: str
     last_commitseq: bytes | None = None
     last_intentseq: bytes | None = None
 
@@ -43,14 +43,14 @@ class CDCPoller:
     def __init__(
         self,
         db2_dsn: str,
-        kafka_bootstrap: str,
-        topic_prefix: str,
+        redis_url: str,
+        stream_prefix: str,
         source_tables: list[str],
         control_schema: str = "ASN",
         poll_interval_s: float = 1.0,
     ):
         self._dsn = db2_dsn
-        self._topic_prefix = topic_prefix
+        self._stream_prefix = stream_prefix
         self._source_tables = source_tables
         self._control_schema = control_schema
         self._poll_interval_s = poll_interval_s
@@ -59,7 +59,7 @@ class CDCPoller:
         self._conn = None
         self._cd_tables: list[CDTable] = []
 
-        self._producer = Producer({"bootstrap.servers": kafka_bootstrap})
+        self._redis = redis.from_url(redis_url, decode_responses=True)
         self._total_produced = 0
         self._total_errors = 0
 
@@ -127,7 +127,7 @@ class CDCPoller:
                     # Column starts with X but no matching non-X column -- treat as data
                     data_cols.append(col)
 
-            topic = f"{self._topic_prefix}.{source_schema}.{source_table}"
+            stream = f"{self._stream_prefix}.{source_schema}.{source_table}"
 
             cdt = CDTable(
                 source_schema=source_schema,
@@ -136,13 +136,13 @@ class CDCPoller:
                 cd_table=cd_table,
                 data_columns=data_cols,
                 before_columns=before_cols,
-                topic=topic,
+                stream=stream,
             )
             self._cd_tables.append(cdt)
 
             logger.info(
                 "Discovered CD table %s.%s -> %s (%d data cols, %d before cols)",
-                cd_schema, cd_table, topic, len(data_cols), len(before_cols),
+                cd_schema, cd_table, stream, len(data_cols), len(before_cols),
             )
 
         if not self._cd_tables:
@@ -176,7 +176,6 @@ class CDCPoller:
     def _poll_cd_table(self, cdt: CDTable) -> int:
         """Poll a single CD table for new changes. Returns number of events published."""
         if cdt.last_commitseq is not None:
-            # Fetch rows newer than our last position
             sql = (
                 f"SELECT * FROM {cdt.cd_schema}.{cdt.cd_table} "
                 f"WHERE (IBMSNAP_COMMITSEQ > ? ) "
@@ -257,24 +256,13 @@ class CDCPoller:
         return envelope
 
     def _publish(self, event: dict, cdt: CDTable):
-        """Publish a Debezium-format event to Kafka."""
+        """Publish a Debezium-format event to a Redis Stream."""
         try:
-            self._producer.produce(
-                cdt.topic,
-                value=json.dumps(event).encode("utf-8"),
-                callback=self._on_delivery,
-            )
-            self._producer.poll(0)
-        except Exception:
-            logger.error("Failed to produce to %s", cdt.topic, exc_info=True)
-            self._total_errors += 1
-
-    def _on_delivery(self, err, msg):
-        if err:
-            logger.error("Delivery failed for %s: %s", msg.topic(), err)
-            self._total_errors += 1
-        else:
+            self._redis.xadd(cdt.stream, {"data": json.dumps(event)})
             self._total_produced += 1
+        except Exception:
+            logger.error("Failed to publish to %s", cdt.stream, exc_info=True)
+            self._total_errors += 1
 
     def run(self):
         self._running = True
@@ -283,7 +271,7 @@ class CDCPoller:
         self._init_offsets()
 
         logger.info(
-            "CDC Poller started -- polling %d CD tables every %.1fs",
+            "CDC Poller started -- polling %d CD tables every %.1fs, publishing to Redis Streams",
             len(self._cd_tables), self._poll_interval_s,
         )
 
@@ -303,7 +291,6 @@ class CDCPoller:
                             logger.error("DB2 reconnect failed", exc_info=True)
 
                 if total > 0:
-                    self._producer.flush(timeout=5)
                     logger.info("Published %d CDC events (total=%d)", total, self._total_produced)
 
                 time.sleep(self._poll_interval_s)
@@ -316,7 +303,6 @@ class CDCPoller:
     def stop(self):
         self._running = False
         logger.info("Shutting down -- produced=%d errors=%d", self._total_produced, self._total_errors)
-        self._producer.flush(timeout=5)
         if self._conn:
             try:
                 ibm_db.close(self._conn)
@@ -346,12 +332,11 @@ def main():
         logger.error("DB2_DSN environment variable is required")
         sys.exit(1)
 
-    kafka_bootstrap = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-    topic_prefix = os.getenv("KAFKA_TOPIC_PREFIX", "cdc.csnx")
+    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379")
+    stream_prefix = os.getenv("STREAM_PREFIX", "cdc.csnx")
     control_schema = os.getenv("CDC_CONTROL_SCHEMA", "ASN")
     poll_interval = float(os.getenv("CDC_POLL_INTERVAL_S", "1.0"))
 
-    # Comma-separated list of SCHEMA.TABLE
     tables_str = os.getenv(
         "CDC_SOURCE_TABLES",
         "CSNX.SCWT_ITEM_MOVEMENT,CSNX.SCWT_TASK,CSNX.SCWT_ADJUSTMENT,CSNX.SCWT_ASSIGN_DETAIL,CSNX.SCWT_ASSIGN_HEADER",
@@ -360,8 +345,8 @@ def main():
 
     poller = CDCPoller(
         db2_dsn=dsn,
-        kafka_bootstrap=kafka_bootstrap,
-        topic_prefix=topic_prefix,
+        redis_url=redis_url,
+        stream_prefix=stream_prefix,
         source_tables=source_tables,
         control_schema=control_schema,
         poll_interval_s=poll_interval,

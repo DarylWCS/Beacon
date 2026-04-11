@@ -1,11 +1,12 @@
-"""CDC Transformer service -- consumes Debezium topics and produces CT events."""
+"""CDC Transformer service -- consumes CDC streams from Redis and produces CT events."""
 
 import json
 import logging
 import signal
 import sys
+import time
 
-from confluent_kafka import Consumer, Producer, KafkaError, KafkaException
+import redis
 
 from config import Config
 from mapping_loader import MappingLoader
@@ -13,9 +14,12 @@ from transformer import transform_debezium_message, DEBEZIUM_OPS, LookupExecutor
 
 logger = logging.getLogger(__name__)
 
+# How long to block on XREADGROUP when no messages are available
+READ_BLOCK_MS = 1000
+
 
 class CDCTransformerService:
-    """Consumes from Debezium CDC topics, transforms to CT events, produces to output topic."""
+    """Consumes from CDC Redis Streams, transforms to CT events, produces to output stream."""
 
     def __init__(self, config: Config, lookup_executor: LookupExecutor | None = None):
         self._config = config
@@ -27,21 +31,43 @@ class CDCTransformerService:
             refresh_interval_s=config.mapping_refresh_interval_s,
         )
 
-        self._consumer = Consumer({
-            "bootstrap.servers": config.kafka_bootstrap_servers,
-            "group.id": config.kafka_group_id,
-            "auto.offset.reset": "earliest",
-            "enable.auto.commit": False,
-        })
-
-        self._producer = Producer({
-            "bootstrap.servers": config.kafka_bootstrap_servers,
-        })
+        self._redis = redis.from_url(config.redis_url, decode_responses=True)
+        self._consumer_group = config.consumer_group
+        self._consumer_name = f"{config.consumer_group}-1"
+        self._stream_prefix = config.stream_prefix
+        self._output_stream = config.output_stream
 
         self._total_consumed = 0
         self._total_produced = 0
         self._total_skipped = 0
         self._total_errors = 0
+
+        self._streams: list[str] = []
+
+    def _discover_streams(self):
+        """Find all Redis streams matching the CDC prefix."""
+        cursor = 0
+        pattern = f"{self._stream_prefix}.*"
+        found = set()
+        while True:
+            cursor, keys = self._redis.scan(cursor, match=pattern, count=100, _type="stream")
+            found.update(keys)
+            if cursor == 0:
+                break
+        self._streams = sorted(found)
+        logger.info("Discovered %d CDC streams: %s", len(self._streams), self._streams)
+
+    def _ensure_consumer_groups(self):
+        """Create consumer groups on all CDC streams (idempotent)."""
+        for stream in self._streams:
+            try:
+                self._redis.xgroup_create(stream, self._consumer_group, id="0", mkstream=True)
+                logger.info("Created consumer group '%s' on %s", self._consumer_group, stream)
+            except redis.exceptions.ResponseError as e:
+                if "BUSYGROUP" in str(e):
+                    pass  # group already exists
+                else:
+                    raise
 
     def _extract_source_info(self, debezium_event: dict) -> tuple[str, str, str] | None:
         """Extract (schema, table, operation) from a Debezium event."""
@@ -55,14 +81,6 @@ class CDCTransformerService:
             return None
         return (schema, table, operation)
 
-    def _on_delivery(self, err, msg):
-        """Producer delivery callback."""
-        if err:
-            logger.error("Delivery failed for %s: %s", msg.topic(), err)
-            self._total_errors += 1
-        else:
-            self._total_produced += 1
-
     def run(self) -> None:
         """Start consuming and transforming events."""
         self._running = True
@@ -72,72 +90,90 @@ class CDCTransformerService:
         if not self._loader.mappings:
             logger.warning("No active CDC mappings found -- will retry on next refresh")
 
-        # Subscribe to CDC topics
-        topic_pattern = self._config.kafka_cdc_topics
-        if "*" in topic_pattern or "?" in topic_pattern:
-            # Pattern subscription
-            self._consumer.subscribe([f"^{topic_pattern.replace('.', '\\.').replace('*', '.*')}"])
-        else:
-            self._consumer.subscribe(topic_pattern.split(","))
+        # Discover CDC streams and set up consumer groups
+        self._discover_streams()
+        self._ensure_consumer_groups()
 
         logger.info(
-            "CDC Transformer started -- consuming from %s, producing to %s",
-            topic_pattern,
-            self._config.kafka_output_topic,
+            "CDC Transformer started -- consuming from %s.*, producing to %s",
+            self._stream_prefix,
+            self._output_stream,
         )
+
+        last_discover = time.time()
 
         try:
             while self._running:
-                msg = self._consumer.poll(timeout=1.0)
-                if msg is None:
+                # Re-discover streams periodically (new tables may appear)
+                if time.time() - last_discover > 30:
+                    old_count = len(self._streams)
+                    self._discover_streams()
+                    if len(self._streams) != old_count:
+                        self._ensure_consumer_groups()
+                    last_discover = time.time()
+
+                if not self._streams:
+                    time.sleep(1)
                     continue
 
-                if msg.error():
-                    if msg.error().code() in (KafkaError._PARTITION_EOF, KafkaError.UNKNOWN_TOPIC_OR_PART):
-                        continue
-                    raise KafkaException(msg.error())
-
-                self._total_consumed += 1
-
+                # Read from all streams
+                stream_ids = {s: ">" for s in self._streams}
                 try:
-                    value = json.loads(msg.value().decode("utf-8"))
-                except (json.JSONDecodeError, UnicodeDecodeError):
-                    logger.warning("Failed to decode message from %s", msg.topic())
-                    self._total_errors += 1
-                    continue
-
-                # The Debezium message value may be the envelope directly,
-                # or wrapped in a payload key (depending on converter config)
-                if "payload" in value and "source" in value.get("payload", {}):
-                    value = value["payload"]
-
-                source_info = self._extract_source_info(value)
-                if not source_info:
-                    self._total_skipped += 1
-                    continue
-
-                schema, table, operation = source_info
-                mappings = self._loader.lookup(schema, table, operation)
-
-                if not mappings:
-                    self._total_skipped += 1
-                    continue
-
-                ct_events = transform_debezium_message(value, mappings, self._lookup_executor)
-
-                for ct_event in ct_events:
-                    self._producer.produce(
-                        self._config.kafka_output_topic,
-                        key=ct_event.get("event_type", "").encode("utf-8"),
-                        value=json.dumps(ct_event).encode("utf-8"),
-                        callback=self._on_delivery,
+                    results = self._redis.xreadgroup(
+                        self._consumer_group,
+                        self._consumer_name,
+                        stream_ids,
+                        count=100,
+                        block=READ_BLOCK_MS,
                     )
+                except redis.exceptions.ResponseError as e:
+                    if "NOGROUP" in str(e):
+                        # A new stream appeared without a group -- re-setup
+                        self._ensure_consumer_groups()
+                        continue
+                    raise
 
-                # Flush periodically
-                self._producer.poll(0)
+                if not results:
+                    continue
 
-                # Commit offset
-                self._consumer.commit(asynchronous=True)
+                for stream_name, messages in results:
+                    for msg_id, fields in messages:
+                        self._total_consumed += 1
+
+                        try:
+                            raw = fields.get("data", "{}")
+                            value = json.loads(raw)
+                        except (json.JSONDecodeError, AttributeError):
+                            logger.warning("Failed to decode message %s from %s", msg_id, stream_name)
+                            self._total_errors += 1
+                            self._redis.xack(stream_name, self._consumer_group, msg_id)
+                            continue
+
+                        source_info = self._extract_source_info(value)
+                        if not source_info:
+                            self._total_skipped += 1
+                            self._redis.xack(stream_name, self._consumer_group, msg_id)
+                            continue
+
+                        schema, table, operation = source_info
+                        mappings = self._loader.lookup(schema, table, operation)
+
+                        if not mappings:
+                            self._total_skipped += 1
+                            self._redis.xack(stream_name, self._consumer_group, msg_id)
+                            continue
+
+                        ct_events = transform_debezium_message(value, mappings, self._lookup_executor)
+
+                        for ct_event in ct_events:
+                            self._redis.xadd(
+                                self._output_stream,
+                                {"data": json.dumps(ct_event)},
+                            )
+                            self._total_produced += 1
+
+                        # Acknowledge the message
+                        self._redis.xack(stream_name, self._consumer_group, msg_id)
 
         except KeyboardInterrupt:
             logger.info("Interrupted")
@@ -154,8 +190,6 @@ class CDCTransformerService:
             self._total_skipped,
             self._total_errors,
         )
-        self._producer.flush(timeout=5)
-        self._consumer.close()
 
 
 def main():

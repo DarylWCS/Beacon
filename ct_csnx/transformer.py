@@ -39,11 +39,14 @@ def _map_field(row: dict, fm: FieldMapping) -> object:
     return _apply_transform(value, fm.transform)
 
 
-def _evaluate_computed_field(row: dict, cf: ComputedField) -> object:
-    """Evaluate a computed field expression with all row columns available."""
+def _evaluate_computed_field(row: dict, cf: ComputedField, before: dict, after: dict) -> object:
+    """Evaluate a computed field expression with row columns, before, and after available."""
     try:
         safe_builtins = {"float": float, "int": int, "str": str, "bool": bool, "len": len, "abs": abs, "round": round}
-        result = eval(cf.expression, {"__builtins__": safe_builtins}, row)  # noqa: S307
+        context = dict(row)
+        context["before"] = before
+        context["after"] = after
+        result = eval(cf.expression, {"__builtins__": safe_builtins}, context)  # noqa: S307
         return result
     except Exception:
         logger.warning("Computed field %r failed: %r with row keys %s", cf.target_field, cf.expression, list(row.keys()))
@@ -207,7 +210,7 @@ def transform_event(
 
     # Apply computed fields (expressions over row columns)
     for cf in mapping.computed_fields:
-        data[cf.target_field] = _evaluate_computed_field(row, cf)
+        data[cf.target_field] = _evaluate_computed_field(row, cf, before_row, after_row)
 
     # Execute lookups to enrich from related tables
     _apply_lookups(row, mapping.lookups, data, lookup_executor)

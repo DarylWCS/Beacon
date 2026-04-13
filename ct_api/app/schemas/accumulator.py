@@ -2,11 +2,16 @@ from pydantic import BaseModel
 from datetime import datetime
 
 
+class EventSource(BaseModel):
+    event_type: str
+    field: str
+
+
 class AccumulatorBase(BaseModel):
     id: str
     display_name: str
     type: str
-    source_field: str | None = None
+    event_sources: list[EventSource] = []
     filter: str = ""
     group_by: list[str] = []
 
@@ -18,7 +23,7 @@ class AccumulatorCreate(AccumulatorBase):
 class AccumulatorUpdate(BaseModel):
     display_name: str | None = None
     type: str | None = None
-    source_field: str | None = None
+    event_sources: list[EventSource] | None = None
     filter: str | None = None
     group_by: list[str] | None = None
 

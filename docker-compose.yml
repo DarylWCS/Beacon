@@ -65,5 +65,47 @@ services:
       MAPPING_REFRESH_INTERVAL_S: "30"
     restart: unless-stopped
 
+  ct-event-store:
+    build:
+      context: ./ct_event_store
+      dockerfile: Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379
+      INPUT_STREAM: ct.events
+      CLOUD_SQL_INSTANCE: csnx-test:us-central1:prodbox
+      DB_NAME: ct_events
+      DB_USER: csnx
+      DB_PASSWORD: ${DB_PASSWORD}
+      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
+    volumes:
+      - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
+    restart: unless-stopped
+
+  ct-accumulator:
+    build:
+      context: ./ct_accumulator
+      dockerfile: Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+      ct-api:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379
+      INPUT_STREAM: ct.events
+      CT_API_URL: http://ct-api:8001/api/v1
+      MAPPING_REFRESH_INTERVAL_S: "30"
+      CLOUD_SQL_INSTANCE: csnx-test:us-central1:prodbox
+      DB_NAME: ct_data
+      DB_USER: csnx
+      DB_PASSWORD: ${DB_PASSWORD}
+      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
+    volumes:
+      - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
+    restart: unless-stopped
+
 volumes:
   redis-data:

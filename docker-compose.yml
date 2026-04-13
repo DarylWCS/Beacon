@@ -12,6 +12,39 @@ services:
       timeout: 3s
       retries: 5
 
+  ct-api:
+    build:
+      context: ./ct_api
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      CLOUD_SQL_INSTANCE: csnx-test:us-central1:prodbox
+      DB_NAME: ct_config
+      DB_USER: csnx
+      DB_PASSWORD: ${DB_PASSWORD}
+      GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
+    volumes:
+      - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
+  ct-config:
+    build:
+      context: ./ct_config
+      dockerfile: Dockerfile
+    ports:
+      - "5173:5173"
+    depends_on:
+      ct-api:
+        condition: service_healthy
+    restart: unless-stopped
+
   cdc-service:
     build:
       context: ./ct_csnx
@@ -19,17 +52,17 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      ct-api:
+        condition: service_healthy
     environment:
       DB2_DSN: "DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=WC55pwd1"
       REDIS_URL: redis://redis:6379
       OUTPUT_STREAM: ct.events
-      CT_API_URL: http://host.docker.internal:8001/api/v1
+      CT_API_URL: http://ct-api:8001/api/v1
       CDC_CONTROL_SCHEMA: ASN
       CDC_SOURCE_TABLES: "CSNX.SCWT_ITEM_MOVEMENT,CSNX.SCWT_TASK,CSNX.SCWT_ADJUSTMENT,CSNX.SCWT_ASSIGN_DETAIL,CSNX.SCWT_ASSIGN_HEADER"
       CDC_POLL_INTERVAL_S: "1.0"
       MAPPING_REFRESH_INTERVAL_S: "30"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
 volumes:

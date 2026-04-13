@@ -3,6 +3,12 @@
 .env.*
 !.env.example
 
+# Service account keys
+*.json
+!package.json
+!package-lock.json
+!tsconfig*.json
+
 # Python
 __pycache__/
 *.py[cod]

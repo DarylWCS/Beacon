@@ -65,7 +65,7 @@ export function CDCMappingCreatePage() {
           </Button>
         }
       />
-      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+      <div style={{ maxWidth: 1200, margin: '0 auto' }}>
         <CDCMappingForm onSubmit={handleSubmit} loading={createMutation.isPending} />
       </div>
     </div>

@@ -113,7 +113,7 @@ export function CDCMappingEditPage() {
           </div>
         }
       />
-      <div style={{ maxWidth: 900, margin: '0 auto' }}>
+      <div style={{ maxWidth: 1200, margin: '0 auto' }}>
         <CDCMappingForm key={mapping.id} defaultValues={mapping} isEditing onSubmit={handleSubmit} loading={updateMutation.isPending} />
       </div>
       <ConfirmDialog

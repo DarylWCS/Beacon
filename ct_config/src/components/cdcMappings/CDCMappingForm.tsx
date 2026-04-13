@@ -546,12 +546,26 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
                   {...register(`computed_fields.${index}.target_field`)}
                 />
               </div>
-              <div style={{ flex: 2 }}>
-                <Input
+              <div style={{ flex: 2, minWidth: 0 }}>
+                <TextArea
                   placeholder="e.g., ORIGIN_LOC + ' -> ' + DEST_LOC"
                   error={errors.computed_fields?.[index]?.expression?.message}
-                  {...register(`computed_fields.${index}.expression`)}
-                  style={{ fontFamily: 'monospace', fontSize: 12 }}
+                  {...register(`computed_fields.${index}.expression`, {
+                    onChange: (e) => {
+                      const target = e.target;
+                      target.style.height = 'auto';
+                      target.style.height = target.scrollHeight + 'px';
+                    },
+                  })}
+                  rows={1}
+                  ref={(el) => {
+                    register(`computed_fields.${index}.expression`).ref(el);
+                    if (el) {
+                      el.style.height = 'auto';
+                      el.style.height = el.scrollHeight + 'px';
+                    }
+                  }}
+                  style={{ display: 'block', width: '100%', padding: '8px 12px', borderRadius: 8, border: '1.5px solid var(--c-border)', background: 'var(--c-bg-input)', color: 'var(--c-text)', outline: 'none', transition: 'border-color 0.15s', fontFamily: 'monospace', fontSize: 12, resize: 'none', overflow: 'hidden', wordBreak: 'break-all' }}
                 />
               </div>
               <button

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Consume and display normalized CT events from the ct.events Redis Stream."""
+"""Consume and display business events from the ct.events Redis Stream."""
 
 import json
 import os
@@ -24,7 +24,7 @@ def main():
 
     r = redis.from_url(REDIS_URL, decode_responses=True)
 
-    print(f"Consuming from '{STREAM}' on {REDIS_URL}...")
+    print(f"Consuming business events from '{STREAM}'...")
     print("Press Ctrl+C to stop.\n")
 
     last_id = "0-0"
@@ -41,14 +41,17 @@ def main():
                 last_id = msg_id
 
                 raw = fields.get("data", "{}")
-                value = json.loads(raw)
+                event = json.loads(raw)
 
-                event_type = value.get("event_type", "")
-                print(f"--- Event #{count} (type={event_type}, id={msg_id}) ---")
-                print(json.dumps(value, indent=2))
+                event_type = event.get("event_type", "?")
+                source = event.get("source", "?")
+                data = event.get("data", {})
+
+                print(f"--- #{count} [{event_type}] from {source} (id={msg_id}) ---")
+                print(json.dumps(data, indent=2))
                 print()
 
-    print(f"\nConsumed {count} events total.")
+    print(f"\nConsumed {count} business events total.")
 
 
 if __name__ == "__main__":

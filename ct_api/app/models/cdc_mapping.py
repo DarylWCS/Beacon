@@ -16,6 +16,9 @@ class CDCMapping(Base, TimestampMixin):
     lookups: Mapped[list] = mapped_column(JSON, default=list)  # [{lookup_schema, lookup_table, join_columns, field_mappings}]
     change_columns: Mapped[list] = mapped_column(JSON, default=list)  # columns that must change for UPDATE to fire
     row_filter: Mapped[str] = mapped_column(String(500), default="")  # expression evaluated against row data
+    trigger_field: Mapped[str | None] = mapped_column(String(100), nullable=True, default=None)
+    trigger_from: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
+    trigger_to: Mapped[str | None] = mapped_column(String(200), nullable=True, default=None)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     description: Mapped[str] = mapped_column(String(500), default="")
 

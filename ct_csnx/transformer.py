@@ -1,4 +1,4 @@
-"""Transforms Debezium CDC change events into normalized CT events."""
+"""Transforms Debezium CDC change events into normalized business events."""
 
 import logging
 import uuid
@@ -20,21 +20,11 @@ DEBEZIUM_OPS = {
 
 
 def _apply_transform(value: object, transform: str | None) -> object:
-    """Apply a simple field-level transform expression.
-
-    Supported transforms:
-      - float(value), int(value)
-      - value == 'Y', value == 'N'
-      - value.lower(), value.upper(), value.strip()
-      - value or 'default'
-
-    Uses a restricted eval with only 'value' in scope.
-    """
+    """Apply a simple field-level transform expression."""
     if transform is None or value is None:
         return value
 
     try:
-        # Restricted evaluation -- only 'value' and safe builtins are accessible
         safe_builtins = {"float": float, "int": int, "str": str, "bool": bool, "len": len, "abs": abs, "round": round}
         result = eval(transform, {"__builtins__": safe_builtins}, {"value": value})  # noqa: S307
         return result
@@ -50,12 +40,7 @@ def _map_field(row: dict, fm: FieldMapping) -> object:
 
 
 def _evaluate_computed_field(row: dict, cf: ComputedField) -> object:
-    """Evaluate a computed field expression with all row columns available.
-
-    The expression can reference any column name directly, e.g.:
-      ORIGIN_LOC + ' -> ' + DEST_LOC
-      str(WEIGHT_KG) + ' kg'
-    """
+    """Evaluate a computed field expression with all row columns available."""
     try:
         safe_builtins = {"float": float, "int": int, "str": str, "bool": bool, "len": len, "abs": abs, "round": round}
         result = eval(cf.expression, {"__builtins__": safe_builtins}, row)  # noqa: S307
@@ -69,25 +54,16 @@ class LookupExecutor(Protocol):
     """Interface for executing lookup queries against the source database."""
 
     def execute_lookup(self, lookup: EventLookup, row: dict) -> dict | None:
-        """Query the lookup table using join column values from the CDC row.
-
-        Args:
-            lookup: The lookup definition (schema, table, join_columns, field_mappings).
-            row: The CDC row data (after or before) to extract join key values from.
-
-        Returns:
-            A dict of the lookup row, or None if not found.
-        """
         ...
 
 
 def _apply_lookups(
     row: dict,
     lookups: list[EventLookup],
-    ct_event: dict,
+    data: dict,
     lookup_executor: LookupExecutor | None,
 ) -> None:
-    """Execute lookups and merge results into the CT event."""
+    """Execute lookups and merge results into the data dict."""
     if not lookups or not lookup_executor:
         return
 
@@ -100,7 +76,7 @@ def _apply_lookups(
 
             for fm in lookup.field_mappings:
                 value = lookup_row.get(fm.lookup_column)
-                ct_event[fm.target_field] = _apply_transform(value, fm.transform)
+                data[fm.target_field] = _apply_transform(value, fm.transform)
 
         except Exception:
             logger.warning(
@@ -110,19 +86,60 @@ def _apply_lookups(
             )
 
 
+def _check_trigger(
+    mapping: CDCMapping,
+    operation: str,
+    before: dict | None,
+    after: dict | None,
+) -> bool:
+    """Check whether the mapping's trigger condition is satisfied.
+
+    Returns True if the event should fire, False to skip.
+    Mappings without a trigger_field always pass (backward compatible).
+    """
+    if not mapping.trigger_field:
+        return True
+
+    field = mapping.trigger_field
+
+    if operation == "INSERT":
+        # For INSERTs, only trigger_to matters (there is no before value)
+        new_val = (after or {}).get(field)
+        if mapping.trigger_to is not None and str(new_val) != mapping.trigger_to:
+            return False
+        return True
+
+    if operation == "DELETE":
+        # For DELETEs, only trigger_from matters (there is no after value)
+        old_val = (before or {}).get(field)
+        if mapping.trigger_from is not None and str(old_val) != mapping.trigger_from:
+            return False
+        return True
+
+    # UPDATE: check both from and to
+    old_val = (before or {}).get(field)
+    new_val = (after or {}).get(field)
+
+    # Verify the field actually changed (avoid firing on no-op updates)
+    if str(old_val) == str(new_val):
+        return False
+
+    if mapping.trigger_from is not None and str(old_val) != mapping.trigger_from:
+        return False
+    if mapping.trigger_to is not None and str(new_val) != mapping.trigger_to:
+        return False
+
+    return True
+
+
 def transform_event(
     debezium_event: dict,
     mapping: CDCMapping,
     lookup_executor: LookupExecutor | None = None,
 ) -> dict | None:
-    """Transform a single Debezium change event into a CT event.
+    """Transform a single Debezium change event into a business event.
 
-    Args:
-        debezium_event: The full Debezium envelope (with before, after, source, op, etc.)
-        mapping: The CDC mapping to apply.
-
-    Returns:
-        A normalized CT event dict, or None if the event should be skipped.
+    Returns a normalized business event dict, or None if the event should be skipped.
     """
     op_code = debezium_event.get("op", "")
     operation = DEBEZIUM_OPS.get(op_code)
@@ -138,6 +155,12 @@ def transform_event(
 
     if not row:
         logger.debug("No row data for op=%s", operation)
+        return None
+
+    # Check trigger condition
+    before_row = debezium_event.get("before") or {}
+    after_row = debezium_event.get("after") or {}
+    if not _check_trigger(mapping, operation, before_row, after_row):
         return None
 
     # For UPDATE: check if any of the required change_columns actually changed
@@ -167,37 +190,37 @@ def transform_event(
             logger.warning("Row filter evaluation failed: %r (mapping=%s), skipping event", mapping.row_filter, mapping.id)
             return None
 
-    # Build the normalized event
-    ct_event: dict = {
+    # Build the business event
+    event: dict = {
         "event_type": mapping.event_type,
         "event_id": str(uuid.uuid4()),
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "source": {
-            "schema": mapping.source_schema,
-            "table": mapping.source_table,
-            "operation": operation,
-            "cdc_mapping_id": mapping.id,
-        },
+        "source": f"{mapping.source_schema.lower()}.{mapping.source_table.lower()}",
     }
+
+    # Build data payload
+    data: dict = {}
 
     # Apply field mappings
     for fm in mapping.field_mappings:
-        ct_event[fm.target_field] = _map_field(row, fm)
+        data[fm.target_field] = _map_field(row, fm)
 
     # Apply computed fields (expressions over row columns)
     for cf in mapping.computed_fields:
-        ct_event[cf.target_field] = _evaluate_computed_field(row, cf)
+        data[cf.target_field] = _evaluate_computed_field(row, cf)
 
     # Execute lookups to enrich from related tables
-    _apply_lookups(row, mapping.lookups, ct_event, lookup_executor)
+    _apply_lookups(row, mapping.lookups, data, lookup_executor)
 
-    # Carry over Debezium timestamp if available
+    event["data"] = data
+
+    # Use Debezium timestamp if available
     source_meta = debezium_event.get("source", {})
     ts_ms = debezium_event.get("ts_ms") or source_meta.get("ts_ms")
     if ts_ms:
-        ct_event["timestamp"] = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat()
+        event["timestamp"] = datetime.fromtimestamp(ts_ms / 1000, tz=timezone.utc).isoformat()
 
-    return ct_event
+    return event
 
 
 def transform_debezium_message(
@@ -207,11 +230,11 @@ def transform_debezium_message(
 ) -> list[dict]:
     """Transform a Debezium event using all matching mappings.
 
-    Returns a list of CT events (one per matching mapping; usually one).
+    Returns a list of business events (one per matching mapping that fires).
     """
     results = []
     for mapping in mappings:
-        ct_event = transform_event(debezium_event, mapping, lookup_executor)
-        if ct_event is not None:
-            results.append(ct_event)
+        event = transform_event(debezium_event, mapping, lookup_executor)
+        if event is not None:
+            results.append(event)
     return results

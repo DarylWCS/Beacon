@@ -12,23 +12,7 @@ services:
       timeout: 3s
       retries: 5
 
-  cdc-poller:
-    build:
-      context: ./ct_csnx
-      dockerfile: Dockerfile.poller
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      DB2_DSN: "DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=WC55pwd1"
-      REDIS_URL: redis://redis:6379
-      STREAM_PREFIX: cdc.csnx
-      CDC_CONTROL_SCHEMA: ASN
-      CDC_SOURCE_TABLES: "CSNX.SCWT_ITEM_MOVEMENT,CSNX.SCWT_TASK,CSNX.SCWT_ADJUSTMENT,CSNX.SCWT_ASSIGN_DETAIL,CSNX.SCWT_ASSIGN_HEADER"
-      CDC_POLL_INTERVAL_S: "1.0"
-    restart: unless-stopped
-
-  transformer:
+  cdc-service:
     build:
       context: ./ct_csnx
       dockerfile: Dockerfile
@@ -36,13 +20,14 @@ services:
       redis:
         condition: service_healthy
     environment:
-      CT_API_URL: http://host.docker.internal:8001/api/v1
-      REDIS_URL: redis://redis:6379
-      STREAM_PREFIX: cdc.csnx
-      OUTPUT_STREAM: ct.events
-      CONSUMER_GROUP: ct-csnx-transformer
-      MAPPING_REFRESH_INTERVAL_S: "30"
       DB2_DSN: "DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=WC55pwd1"
+      REDIS_URL: redis://redis:6379
+      OUTPUT_STREAM: ct.events
+      CT_API_URL: http://host.docker.internal:8001/api/v1
+      CDC_CONTROL_SCHEMA: ASN
+      CDC_SOURCE_TABLES: "CSNX.SCWT_ITEM_MOVEMENT,CSNX.SCWT_TASK,CSNX.SCWT_ADJUSTMENT,CSNX.SCWT_ASSIGN_DETAIL,CSNX.SCWT_ASSIGN_HEADER"
+      CDC_POLL_INTERVAL_S: "1.0"
+      MAPPING_REFRESH_INTERVAL_S: "30"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

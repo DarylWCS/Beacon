@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Consume and display raw CDC events from all cdc.csnx.* Redis Streams."""
+"""Inspect all Redis Streams in the CT system."""
 
 import json
 import os
@@ -9,7 +9,6 @@ import sys
 import redis
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
-STREAM_PREFIX = os.getenv("STREAM_PREFIX", "cdc.csnx")
 
 running = True
 
@@ -24,30 +23,27 @@ def main():
 
     r = redis.from_url(REDIS_URL, decode_responses=True)
 
-    # Discover CDC streams
+    # Discover all streams
     streams = set()
     cursor = 0
     while True:
-        cursor, keys = r.scan(cursor, match=f"{STREAM_PREFIX}.*", count=100, _type="stream")
+        cursor, keys = r.scan(cursor, match="*", count=100, _type="stream")
         streams.update(keys)
         if cursor == 0:
             break
 
-    # Filter out the output stream
-    streams = sorted(s for s in streams if not s.endswith(".events"))
-
     if not streams:
-        print(f"No {STREAM_PREFIX}.* streams found yet.")
-        print("Streams will appear after the first change on a monitored table.")
+        print("No streams found.")
         return
 
-    print(f"Reading from {len(streams)} CDC streams:")
-    for s in streams:
-        print(f"  - {s}")
-    print("Press Ctrl+C to stop.\n")
+    print(f"Found {len(streams)} stream(s):")
+    for s in sorted(streams):
+        length = r.xlen(s)
+        print(f"  - {s} ({length} entries)")
 
-    # Start reading from the beginning
-    last_ids = {s: "0-0" for s in streams}
+    print(f"\nReading from all streams... Press Ctrl+C to stop.\n")
+
+    last_ids = {s: "0-0" for s in sorted(streams)}
     count = 0
 
     while running:
@@ -63,19 +59,12 @@ def main():
                 raw = fields.get("data", "{}")
                 value = json.loads(raw)
 
-                table = stream_name.replace(f"{STREAM_PREFIX}.", "")
-                op = value.get("op", "?")
-                op_name = {"c": "INSERT", "u": "UPDATE", "d": "DELETE", "r": "READ"}.get(op, op)
-
-                print(f"--- #{count} [{table}] {op_name} (id={msg_id}) ---")
-                payload = value
-                if op in ("c", "u", "r"):
-                    print(json.dumps(payload.get("after", payload), indent=2, default=str))
-                elif op == "d":
-                    print(json.dumps(payload.get("before", payload), indent=2, default=str))
+                event_type = value.get("event_type", value.get("op", "?"))
+                print(f"--- #{count} [{stream_name}] {event_type} (id={msg_id}) ---")
+                print(json.dumps(value, indent=2, default=str))
                 print()
 
-    print(f"\nRead {count} raw CDC events total.")
+    print(f"\nRead {count} entries total.")
 
 
 if __name__ == "__main__":

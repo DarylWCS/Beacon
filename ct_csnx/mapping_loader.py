@@ -57,6 +57,9 @@ class CDCMapping:
     lookups: list[EventLookup] = field(default_factory=list)
     change_columns: list[str] = field(default_factory=list)
     row_filter: str = ""
+    trigger_field: str | None = None
+    trigger_from: str | None = None
+    trigger_to: str | None = None
     active: bool = True
 
 
@@ -122,6 +125,9 @@ def _parse_mappings(data: list[dict]) -> list[CDCMapping]:
             ],
             change_columns=item.get("change_columns", []),
             row_filter=item.get("row_filter", ""),
+            trigger_field=item.get("trigger_field"),
+            trigger_from=item.get("trigger_from"),
+            trigger_to=item.get("trigger_to"),
             active=item.get("active", True),
         ))
     return mappings

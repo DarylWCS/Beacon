@@ -42,6 +42,9 @@ class CDCMappingBase(BaseModel):
     lookups: list[EventLookupSchema] = []
     change_columns: list[str] = []
     row_filter: str = ""
+    trigger_field: str | None = None
+    trigger_from: str | None = None
+    trigger_to: str | None = None
     active: bool = True
     description: str = ""
 
@@ -61,6 +64,9 @@ class CDCMappingUpdate(BaseModel):
     lookups: list[EventLookupSchema] | None = None
     change_columns: list[str] | None = None
     row_filter: str | None = None
+    trigger_field: str | None = None
+    trigger_from: str | None = None
+    trigger_to: str | None = None
     active: bool | None = None
     description: str | None = None
 

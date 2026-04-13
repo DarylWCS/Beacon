@@ -33,47 +33,43 @@ The Control Tower is an event-driven system that ingests data changes from the C
                                 │
 ┌───────────────────────────────▼─────────────────────────────────────────┐
 │                                                                         │
-│                        Redis Streams                                    │
+│                   Redis (redis:7-alpine, port 6379)                     │
 │                                                                         │
-│  Message broker. Two categories of streams:                             │
+│  ct.events stream:                                                      │
+│    Business events consumed by the CT pipeline worker                  │
+│    and any other downstream systems                                    │
 │                                                                         │
-│  CDC Streams (input):         ct.events (output):                       │
-│    cdc.csnx.CSNX.*              Normalized events consumed by          │
-│    Raw Debezium envelopes        the CT pipeline worker                │
-│                                                                         │
-│  Docker: redis:7-alpine                                                │
-│  Port: 6379                                                            │
-│                                                                         │
-└──────────┬──────────────────────────────────────┬───────────────────────┘
-           │                                      │
-           │ cdc.csnx.* streams                    │ ct.events stream
-           │                                      │
-┌──────────▼──────────────────────┐  ┌────────────▼──────────────────────┐
-│                                  │  │                                    │
-│   CDC Transformer (ct_csnx)      │  │   Pipeline Worker (ct_consume)     │
-│                                  │  │                                    │
-│   Python service that:           │  │   Python service that:             │
-│                                  │  │                                    │
-│   1. Reads from cdc.csnx.*       │  │   1. Consumes from ct.events      │
-│   2. Fetches CDC mappings from   │  │   2. Updates accumulators          │
-│      the Config API every 30s    │  │      (COUNT, SUM, AVG, etc.)      │
-│   3. For each change event:      │  │   3. Evaluates metric formulae    │
-│      - Applies row filter        │  │      via the expression engine    │
-│      - Checks change columns     │  │   4. Pushes KPI updates to UI    │
-│      - Maps fields + transforms  │  │   5. Writes to ClickHouse        │
-│      - Evaluates computed fields │  │                                    │
-│      - Executes DB lookups       │  │   Also handles:                   │
-│      - Emits normalized event    │  │   - Entity lifecycle tracking     │
-│   4. Produces to ct.events       │  │   - Timing metric computation     │
-│                                  │  │   - Config hot-reload             │
-│   Docker: python:3.12-slim       │  │   - ClickHouse backfill           │
-│   Source: ct_csnx/               │  │                                    │
-│   Entry: python service.py       │  │   Source: ct_consume/              │
-│                                  │  │                                    │
-└──────────┬───────────────────────┘  └────────────────────────────────────┘
-           │
-           │ GET /api/v1/cdc-mappings?active=true
-           │ GET /api/v1/entity-trackers?active=true
+└──────────────────────────────────┬──────────────────────────────────────┘
+                                   │
+                                   │ ct.events stream
+                                   │
+                    ┌──────────────▼──────────────────────┐
+                    │                                      │
+                    │   Pipeline Worker (ct_consume)        │
+                    │                                      │
+                    │   Python service that:                │
+                    │                                      │
+                    │   1. Consumes from ct.events         │
+                    │   2. Updates accumulators             │
+                    │      (COUNT, SUM, AVG, etc.)         │
+                    │   3. Evaluates metric formulae       │
+                    │      via the expression engine       │
+                    │   4. Pushes KPI updates to UI        │
+                    │   5. Writes to ClickHouse            │
+                    │                                      │
+                    │   Also handles:                      │
+                    │   - Entity lifecycle tracking         │
+                    │   - Timing metric computation         │
+                    │   - Config hot-reload                │
+                    │   - ClickHouse backfill              │
+                    │                                      │
+                    │   Source: ct_consume/                 │
+                    │                                      │
+                    └──────────────────────────────────────┘
+
+  CDC Service fetches mappings from the Config API:
+    GET /api/v1/cdc-mappings?active=true
+    GET /api/v1/entity-trackers?active=true
            │
 ┌──────────▼──────────────────────────────────────────────────────────────┐
 │                                                                         │
@@ -152,9 +148,8 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 | Service | Image | Ports | Purpose |
 |---|---|---|---|
-| **redis** | redis:7-alpine | 6379 | Stream broker for CDC and normalized events |
-| **cdc-poller** | python:3.12-slim (built from ct_csnx/) | none (internal only) | Polls DB2 CD tables, publishes CDC events to Redis Streams |
-| **transformer** | python:3.12-slim (built from ct_csnx/) | none (internal only) | CDC event transformation service |
+| **redis** | redis:7-alpine | 6379 | Stream broker for business events |
+| **cdc-service** | python:3.12-slim (built from ct_csnx/) | none (internal only) | Polls DB2, maps to business events, publishes to Redis |
 
 ## Host Services (Local Development)
 
@@ -169,15 +164,15 @@ The Control Tower is an event-driven system that ingests data changes from the C
 ### CDC Event Processing
 
 1. **DB2 change** occurs on a watched table (e.g., SCWT_TASK)
-2. **CDC Poller** detects the change in the CD table (`CSNX_CDC.CD_TASK`) and publishes a Debezium-format JSON envelope to Kafka (`cdc.csnx.CSNX.SCWT_TASK`)
-3. **Transformer** consumes the event, looks up the CDC mapping configuration from the API:
+2. **CDC Service** detects the change in the CD table (`CSNX_CDC.CD_TASK`) and looks up the CDC mapping configuration from the API:
    - Applies **row filter** (e.g., `STATUS == 'COMPLETED'`) -- skip if false
    - Checks **change columns** (UPDATE only) -- skip if none of the watched columns changed
    - Maps **source columns to target fields** with optional transforms (e.g., `float(value)`, `value == 'Y'`)
    - Evaluates **computed fields** from expressions over multiple columns (e.g., `ORIGIN_LOC + ' -> ' + DEST_LOC`)
+   - Evaluates **trigger conditions** (e.g., TASK_STATUS changed to 'C' → emit `task_completed`)
    - Executes **lookups** against related tables to enrich the event (e.g., join to header for customer info)
-4. **Normalized event** is produced to `ct.events` with a standard structure
-5. **Pipeline Worker** consumes the normalized event and:
+3. **Business event** is published to `ct.events` Redis Stream
+4. **Pipeline Worker** consumes the business event and:
    - Updates accumulators (running totals, counts, averages)
    - Evaluates metric formulae via the expression engine DAG
    - Pushes changed KPI values to the UI
@@ -225,6 +220,6 @@ CDC Mapping: "Shipment Header to Delivery"
 | Database | PostgreSQL (Cloud SQL) |
 | Messaging | Redis Streams |
 | CDC | Custom CDC Poller (DB2 SQL Replication CD tables) |
-| Transformer | Python, redis |
+| CDC Service | Python, redis, ibm_db |
 | Pipeline | Python, custom expression engine with bytecode compiler |
 | Containers | Docker, Docker Compose |

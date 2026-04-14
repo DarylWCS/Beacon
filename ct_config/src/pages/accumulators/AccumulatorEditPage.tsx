@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Trash2 } from 'lucide-react';
+import { ArrowLeft, Copy, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
@@ -79,6 +79,10 @@ export function AccumulatorEditPage() {
             <Button variant="ghost" onClick={() => navigate('/accumulators')}>
               <ArrowLeft style={{ width: 15, height: 15 }} />
               Back
+            </Button>
+            <Button variant="secondary" onClick={() => navigate('/accumulators/new', { state: { copyFrom: accumulator } })}>
+              <Copy style={{ width: 15, height: 15 }} />
+              Copy
             </Button>
             <Button variant="danger" onClick={() => setShowDeleteDialog(true)}>
               <Trash2 style={{ width: 15, height: 15 }} />

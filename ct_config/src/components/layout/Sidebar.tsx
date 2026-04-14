@@ -48,14 +48,14 @@ export function Sidebar() {
       >
         <img
           src="/ct_config.png"
-          alt="Control Tower"
+          alt="CTconfig"
           className="shrink-0"
           style={{ width: 38, height: 34, borderRadius: 8, objectFit: 'contain' }}
         />
         {!collapsed && (
           <span className="whitespace-nowrap" style={{ color: 'var(--c-text)' }}>
-            <span style={{ fontSize: 15, fontWeight: 700 }}>Control</span>
-            <span style={{ fontSize: 15, fontWeight: 400 }}> Tower</span>
+            <span style={{ fontSize: 15, fontWeight: 700 }}>CT</span>
+            <span style={{ fontSize: 15, fontWeight: 400 }}>config</span>
           </span>
         )}
       </div>

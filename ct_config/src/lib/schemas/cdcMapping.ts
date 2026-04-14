@@ -40,6 +40,9 @@ export const cdcMappingSchema = z.object({
   lookups: z.array(eventLookupSchema).optional().default([]),
   change_columns: z.array(z.string().min(1)).optional().default([]),
   row_filter: z.string().optional().default(''),
+  trigger_field: z.string().optional().default(''),
+  trigger_from: z.string().optional().default(''),
+  trigger_to: z.string().optional().default(''),
   active: z.boolean().optional().default(true),
   description: z.string().max(500).optional().default(''),
 });

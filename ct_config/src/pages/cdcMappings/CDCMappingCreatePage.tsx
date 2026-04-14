@@ -44,6 +44,9 @@ export function CDCMappingCreatePage() {
         })),
         change_columns: (data.change_columns || []).filter(Boolean),
         row_filter: data.row_filter || '',
+        trigger_field: data.trigger_field || null,
+        trigger_from: data.trigger_from || null,
+        trigger_to: data.trigger_to || null,
         active: data.active,
         description: data.description || '',
       });

@@ -41,6 +41,9 @@ export interface CDCMapping {
   lookups: EventLookup[];
   change_columns: string[];
   row_filter: string;
+  trigger_field: string | null;
+  trigger_from: string | null;
+  trigger_to: string | null;
   active: boolean;
   description: string;
   created_at: string;
@@ -58,6 +61,9 @@ export interface CDCMappingCreate {
   lookups?: EventLookup[];
   change_columns?: string[];
   row_filter?: string;
+  trigger_field?: string | null;
+  trigger_from?: string | null;
+  trigger_to?: string | null;
   active?: boolean;
   description?: string;
 }
@@ -73,6 +79,9 @@ export interface CDCMappingUpdate {
   lookups?: EventLookup[];
   change_columns?: string[];
   row_filter?: string;
+  trigger_field?: string | null;
+  trigger_from?: string | null;
+  trigger_to?: string | null;
   active?: boolean;
   description?: string;
 }

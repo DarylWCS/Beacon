@@ -26,6 +26,9 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
     lookups: rawDefaults.lookups ?? [],
     change_columns: rawDefaults.change_columns ?? [],
     row_filter: rawDefaults.row_filter ?? '',
+    trigger_field: rawDefaults.trigger_field ?? '',
+    trigger_from: rawDefaults.trigger_from ?? '',
+    trigger_to: rawDefaults.trigger_to ?? '',
   } : undefined;
 
   const { data: eventsData } = useEvents();
@@ -50,6 +53,9 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
           lookups: defaultValues.lookups || [],
           change_columns: defaultValues.change_columns || [],
           row_filter: defaultValues.row_filter || '',
+          trigger_field: defaultValues.trigger_field || '',
+          trigger_from: defaultValues.trigger_from || '',
+          trigger_to: defaultValues.trigger_to || '',
           active: defaultValues.active,
           description: defaultValues.description,
         }
@@ -60,6 +66,7 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
           lookups: [],
           change_columns: [],
           row_filter: '',
+          trigger_field: '', trigger_from: '', trigger_to: '',
           active: true, description: '',
         },
   });
@@ -612,23 +619,55 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
           Event Filters
         </h3>
         <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
-          Control when events are emitted. The row filter is an expression evaluated against the row data -- only
-          rows where it evaluates to true will produce an event. Change columns restrict UPDATE events to only fire
-          when specific columns changed.
+          Control when events are emitted. Both filters are optional.
         </p>
 
         {/* Row Filter */}
         <div style={{ marginBottom: 16 }}>
-          <Input
+          <TextArea
             label="Row Filter"
             placeholder="e.g., STATUS == 'COMPLETED' or REGION in ('EU', 'NA')"
             error={errors.row_filter?.message}
             {...register('row_filter')}
+            rows={2}
             style={{ fontFamily: 'monospace', fontSize: 12 }}
           />
           <p style={{ marginTop: 4, fontSize: 11, color: 'var(--c-text-label)' }}>
             Leave empty to include all rows. Reference column names directly in the expression.
           </p>
+        </div>
+
+        {/* Trigger Condition */}
+        <div style={{ marginBottom: 16 }}>
+          <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 8 }}>
+            Trigger Condition
+          </label>
+          <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
+            Only fire when a specific column transitions between values. Leave all empty to fire on every matching change.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+            <Input
+              label="Trigger Field"
+              placeholder="e.g., STATUS"
+              error={errors.trigger_field?.message}
+              {...register('trigger_field')}
+              style={{ fontFamily: 'monospace', fontSize: 12 }}
+            />
+            <Input
+              label="From Value"
+              placeholder="e.g., Open"
+              error={errors.trigger_from?.message}
+              {...register('trigger_from')}
+              style={{ fontFamily: 'monospace', fontSize: 12 }}
+            />
+            <Input
+              label="To Value"
+              placeholder="e.g., Closed"
+              error={errors.trigger_to?.message}
+              {...register('trigger_to')}
+              style={{ fontFamily: 'monospace', fontSize: 12 }}
+            />
+          </div>
         </div>
 
         {/* Change Columns */}

@@ -1,10 +1,15 @@
 export type AccumulatorType = 'COUNT' | 'SUM' | 'AVG' | 'MIN' | 'MAX' | 'LAST' | 'RATE' | 'DISTINCT';
 
+export interface EventSource {
+  event_type: string;
+  field: string;
+}
+
 export interface Accumulator {
   id: string;
   display_name: string;
   type: AccumulatorType;
-  source_field: string | null;
+  event_sources: EventSource[];
   filter: string;
   group_by: string[];
   created_at: string;
@@ -15,7 +20,7 @@ export interface AccumulatorCreate {
   id: string;
   display_name: string;
   type: AccumulatorType;
-  source_field?: string;
+  event_sources?: EventSource[];
   filter?: string;
   group_by?: string[];
 }
@@ -23,7 +28,7 @@ export interface AccumulatorCreate {
 export interface AccumulatorUpdate {
   display_name?: string;
   type?: AccumulatorType;
-  source_field?: string;
+  event_sources?: EventSource[];
   filter?: string;
   group_by?: string[];
 }

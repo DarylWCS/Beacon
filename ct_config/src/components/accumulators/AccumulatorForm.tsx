@@ -6,7 +6,7 @@ import { TextArea } from '../common/TextArea';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
 import { Plus, X } from 'lucide-react';
-import { ACCUMULATOR_TYPES, SOURCE_FIELD_REQUIRED_TYPES } from '../../lib/constants';
+import { ACCUMULATOR_TYPES } from '../../lib/constants';
 import type { Accumulator } from '../../types/accumulator';
 
 interface AccumulatorFormProps {
@@ -19,20 +19,27 @@ interface AccumulatorFormProps {
 const typeOptions = ACCUMULATOR_TYPES.map((t) => ({ value: t, label: t }));
 
 export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }: AccumulatorFormProps) {
-  const { register, control, handleSubmit, watch, formState: { errors } } = useForm<AccumulatorFormValues>({
+  const { register, control, handleSubmit, formState: { errors } } = useForm<AccumulatorFormValues>({
     resolver: zodResolver(accumulatorSchema),
     defaultValues: defaultValues
       ? {
           id: defaultValues.id,
           display_name: defaultValues.display_name,
           type: defaultValues.type,
-          source_field: defaultValues.source_field || '',
+          event_sources: defaultValues.event_sources.length > 0
+            ? defaultValues.event_sources
+            : [],
           filter: defaultValues.filter,
           group_by: defaultValues.group_by.length > 0
             ? defaultValues.group_by
             : [],
         }
-      : { id: '', display_name: '', type: 'COUNT', source_field: '', filter: '', group_by: [] },
+      : { id: '', display_name: '', type: 'COUNT', event_sources: [], filter: '', group_by: [] },
+  });
+
+  const { fields: eventSourceFields, append: appendEventSource, remove: removeEventSource } = useFieldArray({
+    control,
+    name: 'event_sources',
   });
 
   const { fields: groupByFields, append: appendGroupBy, remove: removeGroupBy } = useFieldArray({
@@ -40,9 +47,6 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
     // @ts-expect-error -- useFieldArray expects objects but we need string array; we use a workaround
     name: 'group_by',
   });
-
-  const selectedType = watch('type');
-  const showSourceField = SOURCE_FIELD_REQUIRED_TYPES.includes(selectedType);
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
@@ -70,14 +74,6 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
           />
           <Input label="Display Name" error={errors.display_name?.message} {...register('display_name')} placeholder="e.g., Total Deliveries" />
           <Select label="Type" options={typeOptions} error={errors.type?.message} {...register('type')} />
-          {showSourceField && (
-            <Input
-              label="Source Field"
-              error={errors.source_field?.message}
-              {...register('source_field')}
-              placeholder="e.g., cost"
-            />
-          )}
           <TextArea
             label="Filter"
             error={errors.filter?.message}
@@ -86,6 +82,77 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
             rows={2}
           />
         </div>
+      </div>
+
+      {/* Event Sources */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+          marginBottom: 16,
+        }}
+      >
+        <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 4 }}>
+          Event Sources
+        </h3>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
+          Define which event types feed this accumulator and which field to extract from each.
+        </p>
+
+        {eventSourceFields.length > 0 && (
+          <div className="flex" style={{ gap: 8, marginBottom: 8 }}>
+            <div style={{ flex: 1, fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Event Type</div>
+            <div style={{ flex: 1, fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Field</div>
+            <div style={{ width: 32 }} />
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {eventSourceFields.map((field, index) => (
+            <div key={field.id} className="flex items-center" style={{ gap: 8 }}>
+              <div style={{ flex: 1 }}>
+                <Input
+                  placeholder="e.g., pick"
+                  error={errors.event_sources?.[index]?.event_type?.message}
+                  {...register(`event_sources.${index}.event_type`)}
+                />
+              </div>
+              <div style={{ flex: 1 }}>
+                <Input
+                  placeholder="e.g., pick_qty"
+                  error={errors.event_sources?.[index]?.field?.message}
+                  {...register(`event_sources.${index}.field`)}
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => removeEventSource(index)}
+                style={{
+                  padding: 8,
+                  borderRadius: 8,
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  color: 'var(--c-text-label)',
+                }}
+              >
+                <X style={{ width: 16, height: 16 }} />
+              </button>
+            </div>
+          ))}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={() => appendEventSource({ event_type: '', field: '' })}
+          style={{ marginTop: 12 }}
+        >
+          <Plus style={{ width: 14, height: 14 }} />
+          Add Event Source
+        </Button>
       </div>
 
       {/* Dimensions */}

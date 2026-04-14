@@ -43,11 +43,13 @@ export function AccumulatorListPage() {
       render: (a) => <Badge variant={typeBadgeVariant[a.type] || 'default'}>{a.type}</Badge>,
     },
     {
-      key: 'source_field',
-      header: 'Source Field',
+      key: 'event_sources',
+      header: 'Event Sources',
       render: (a) => (
-        <span style={{ color: 'var(--c-text-muted)', fontFamily: a.source_field ? 'monospace' : undefined, fontSize: 12 }}>
-          {a.source_field || '--'}
+        <span style={{ color: 'var(--c-text-muted)', fontFamily: 'monospace', fontSize: 12 }}>
+          {a.event_sources.length > 0
+            ? a.event_sources.map((es) => `${es.event_type}:${es.field}`).join(', ')
+            : '--'}
         </span>
       ),
     },

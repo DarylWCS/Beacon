@@ -1,7 +1,5 @@
 export const ACCUMULATOR_TYPES = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'LAST', 'RATE', 'DISTINCT'] as const;
 
-export const SOURCE_FIELD_REQUIRED_TYPES: readonly string[] = ['SUM', 'AVG', 'MIN', 'MAX', 'LAST'];
-
 export const EVENT_FIELD_TYPES = ['string', 'number', 'boolean', 'date'] as const;
 
 export const TAG_COLORS: Record<string, { bg: string; text: string; dot: string }> = {

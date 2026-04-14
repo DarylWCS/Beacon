@@ -28,7 +28,7 @@ export function AccumulatorEditPage() {
         data: {
           display_name: data.display_name,
           type: data.type,
-          source_field: data.source_field || undefined,
+          event_sources: data.event_sources || [],
           filter: data.filter || undefined,
           group_by: data.group_by?.filter(Boolean),
         },

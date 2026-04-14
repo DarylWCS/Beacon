@@ -127,7 +127,7 @@ export function PipelineOverviewPage() {
                   <PipelineNode
                     type="accumulator"
                     label={a.display_name}
-                    sublabel={`${a.type}${a.source_field ? `(${a.source_field})` : ''}`}
+                    sublabel={`${a.type}${a.event_sources?.length ? ` (${a.event_sources.length} sources)` : ''}`}
                     borderColor="#8b5cf6"
                   />
                   {(accDeps.get(a.id) || []).length > 0 && (

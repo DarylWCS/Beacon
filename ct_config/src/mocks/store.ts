@@ -76,7 +76,7 @@ export const useAccumulatorsStore = create<AccumulatorsState>((set, get) => ({
       id: data.id,
       display_name: data.display_name,
       type: data.type,
-      source_field: data.source_field || null,
+      event_sources: data.event_sources || [],
       filter: data.filter || '',
       group_by: data.group_by || [],
       created_at: now(),
@@ -93,7 +93,7 @@ export const useAccumulatorsStore = create<AccumulatorsState>((set, get) => ({
         updated = {
           ...i,
           ...data,
-          source_field: data.source_field !== undefined ? (data.source_field || null) : i.source_field,
+          event_sources: data.event_sources !== undefined ? data.event_sources : i.event_sources,
           updated_at: now(),
         };
         return updated;

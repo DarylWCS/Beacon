@@ -7,6 +7,7 @@ from app.models.entity_tracker import EntityTracker, EntityState
 from app.schemas.entity_tracker import (
     EntityTrackerCreate, EntityTrackerUpdate, EntityTrackerResponse,
     LifecycleEventSchema, TimingMetricSchema, EntityStateResponse,
+    EntityColumn,
 )
 
 router = APIRouter(prefix="/entity-trackers", tags=["entity-trackers"])
@@ -25,7 +26,8 @@ def _to_response(t: EntityTracker) -> EntityTrackerResponse:
         timing_metrics=[
             TimingMetricSchema(**tm) for tm in (t.timing_metrics or [])
         ],
-        output_event_type=t.output_event_type,
+        output_event_type=t.output_event_type or "",
+        columns=[EntityColumn(**c) for c in (t.columns or [])],
         active=t.active,
         description=t.description,
         created_at=t.created_at,
@@ -64,6 +66,7 @@ async def create_entity_tracker(data: EntityTrackerCreate, db: AsyncSession = De
         lifecycle_events=[le.model_dump() for le in data.lifecycle_events],
         timing_metrics=[tm.model_dump() for tm in data.timing_metrics],
         output_event_type=data.output_event_type,
+        columns=[c.model_dump(mode="json") for c in data.columns],
         active=data.active,
         description=data.description,
     )
@@ -89,6 +92,8 @@ async def update_entity_tracker(tracker_id: str, data: EntityTrackerUpdate, db: 
         update_data["lifecycle_events"] = [le.model_dump() for le in data.lifecycle_events]
     if "timing_metrics" in update_data and data.timing_metrics is not None:
         update_data["timing_metrics"] = [tm.model_dump() for tm in data.timing_metrics]
+    if "columns" in update_data and data.columns is not None:
+        update_data["columns"] = [c.model_dump(mode="json") for c in data.columns]
 
     for key, value in update_data.items():
         setattr(t, key, value)

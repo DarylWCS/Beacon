@@ -104,9 +104,10 @@ class EntityTrackerBase(BaseModel):
     entity_type: str
     key_field: str
     group_by: list[str] = []
-    lifecycle_events: list[LifecycleEventSchema]
+    lifecycle_events: list[LifecycleEventSchema] = []
     timing_metrics: list[TimingMetricSchema] = []
-    output_event_type: str
+    output_event_type: str = ""
+    columns: list[EntityColumn] = []
     active: bool = True
     description: str = ""
 
@@ -123,6 +124,7 @@ class EntityTrackerUpdate(BaseModel):
     lifecycle_events: list[LifecycleEventSchema] | None = None
     timing_metrics: list[TimingMetricSchema] | None = None
     output_event_type: str | None = None
+    columns: list[EntityColumn] | None = None
     active: bool | None = None
     description: str | None = None
 

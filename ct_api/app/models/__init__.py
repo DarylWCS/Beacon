@@ -5,6 +5,7 @@ from app.models.metric import Metric
 from app.models.tag import Tag
 from app.models.cdc_mapping import CDCMapping, FieldMapping
 from app.models.entity_tracker import EntityTracker, EntityState
+from app.models.entity import Entity
 
 __all__ = [
     "Base",
@@ -14,4 +15,5 @@ __all__ = [
     "Tag",
     "CDCMapping", "FieldMapping",
     "EntityTracker", "EntityState",
+    "Entity",
 ]

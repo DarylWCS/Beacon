@@ -1,5 +1,9 @@
 from pydantic import BaseModel
 from datetime import datetime
+from enum import Enum
+from typing import Any
+from pydantic import field_validator, model_validator
+import re
 
 
 class LifecycleEventSchema(BaseModel):
@@ -13,6 +17,86 @@ class TimingMetricSchema(BaseModel):
     from_event: str
     to_event: str
     unit: str = "hours"  # hours, minutes, days
+
+
+class ColumnType(str, Enum):
+    STRING = "string"
+    INTEGER = "integer"
+    DECIMAL = "decimal"
+    TIMESTAMP = "timestamp"
+    BOOLEAN = "boolean"
+
+
+class Operation(str, Enum):
+    SET = "set"
+    SET_FIRST = "set_first"
+    INCREMENT = "increment"
+    MAX = "max"
+    MIN = "min"
+
+
+class SourceKind(str, Enum):
+    LITERAL = "literal"
+    EVENT_FIELD = "event_field"
+    EVENT_TIMESTAMP = "event_timestamp"
+
+
+class ColumnRuleSource(BaseModel):
+    kind: SourceKind
+    field: str | None = None
+    value: Any = None
+
+    @model_validator(mode="after")
+    def _check_required(self):
+        if self.kind == SourceKind.EVENT_FIELD and not (self.field and self.field.strip()):
+            raise ValueError("source.field is required when kind=event_field")
+        if self.kind == SourceKind.LITERAL and self.value is None:
+            raise ValueError("source.value is required when kind=literal")
+        return self
+
+
+class ColumnRule(BaseModel):
+    event_type: str
+    op: Operation
+    source: ColumnRuleSource
+
+    @field_validator("event_type")
+    @classmethod
+    def _event_type_nonempty(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("event_type cannot be empty")
+        return v
+
+
+_COLUMN_NAME_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+
+class EntityColumn(BaseModel):
+    name: str
+    type: ColumnType
+    description: str = ""
+    rules: list[ColumnRule] = []
+
+    @field_validator("name")
+    @classmethod
+    def _name_is_identifier(cls, v: str) -> str:
+        if not _COLUMN_NAME_RE.match(v):
+            raise ValueError(
+                f"column name '{v}' must match [a-zA-Z_][a-zA-Z0-9_]* "
+                f"(letters, digits, underscores; cannot start with a digit)"
+            )
+        return v
+
+    @model_validator(mode="after")
+    def _check_rules(self):
+        numeric_types = {ColumnType.INTEGER, ColumnType.DECIMAL}
+        for i, rule in enumerate(self.rules):
+            if rule.op == Operation.INCREMENT and self.type not in numeric_types:
+                raise ValueError(
+                    f"rules[{i}]: op=increment is not allowed on column type {self.type.value} "
+                    f"(only integer or decimal columns are numeric)"
+                )
+        return self
 
 
 class EntityTrackerBase(BaseModel):

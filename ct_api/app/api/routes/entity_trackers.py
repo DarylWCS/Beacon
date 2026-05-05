@@ -18,7 +18,9 @@ def _to_response(t: EntityTracker) -> EntityTrackerResponse:
         id=t.id,
         name=t.name,
         entity_type=t.entity_type,
-        key_field=t.key_field,
+        key_field=t.key_field or "",
+        key_fields=list(t.key_fields or []),
+        key_separator=t.key_separator or ":",
         group_by=t.group_by or [],
         lifecycle_events=[
             LifecycleEventSchema(**le) for le in (t.lifecycle_events or [])
@@ -61,7 +63,9 @@ async def create_entity_tracker(data: EntityTrackerCreate, db: AsyncSession = De
     t = EntityTracker(
         name=data.name,
         entity_type=data.entity_type,
-        key_field=data.key_field,
+        key_field=data.key_field or "",
+        key_fields=list(data.key_fields or []),
+        key_separator=data.key_separator or ":",
         group_by=data.group_by,
         lifecycle_events=[le.model_dump() for le in data.lifecycle_events],
         timing_metrics=[tm.model_dump() for tm in data.timing_metrics],

@@ -17,7 +17,8 @@ export function EntityTrackerCreatePage() {
       await createMutation.mutateAsync({
         name: data.name,
         entity_type: data.entity_type,
-        key_field: data.key_field,
+        key_fields: (data.key_fields || []).map((s) => s.trim()).filter(Boolean),
+        key_separator: data.key_separator || ':',
         group_by: (data.group_by || []).filter(Boolean),
         lifecycle_events: [],
         timing_metrics: [],

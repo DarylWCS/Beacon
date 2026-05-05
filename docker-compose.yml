@@ -73,6 +73,8 @@ services:
       redis:
         condition: service_healthy
     environment:
+      EVENT_SINK: postgres
+      CONSUMER_GROUP: event-store
       REDIS_URL: redis://redis:6379
       INPUT_STREAM: ct.events
       CLOUD_SQL_INSTANCE: csnx-test:us-central1:prodbox
@@ -82,6 +84,32 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
     volumes:
       - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
+    restart: unless-stopped
+
+  ct-event-store-snowflake:
+    build:
+      context: ./ct_event_store
+      dockerfile: Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      EVENT_SINK: snowflake
+      CONSUMER_GROUP: event-store-snowflake
+      REDIS_URL: redis://redis:6379
+      INPUT_STREAM: ct.events
+      BATCH_SIZE: "500"
+      FLUSH_INTERVAL_S: "10"
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+      SNOWFLAKE_USER: ${SNOWFLAKE_USER}
+      SNOWFLAKE_PRIVATE_KEY_PATH: /app/snowflake_key.p8
+      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
+      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-CT_INGEST_WH}
+      SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-ct_events}
+      SNOWFLAKE_SCHEMA: ${SNOWFLAKE_SCHEMA:-public}
+      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-CT_INGEST_ROLE}
+    volumes:
+      - ./snowflake_key.p8:/app/snowflake_key.p8:ro
     restart: unless-stopped
 
   ct-accumulator:

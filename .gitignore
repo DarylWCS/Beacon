@@ -25,6 +25,10 @@ dist/
 # Existing repos (managed separately)
 ct_consume/
 
+# Snowflake key-pair private key (DO NOT COMMIT)
+snowflake_key.p8
+snowflake_key.pub
+
 # IDE
 .idea/
 .vscode/

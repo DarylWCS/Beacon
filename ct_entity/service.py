@@ -12,7 +12,7 @@ import redis
 from config import Config
 from db import get_connection, close_connector
 from entity_store import ensure_table, update_entity
-from rule_engine import apply_rules_to_data, nested_get
+from rule_engine import apply_rules_to_data, compose_entity_key
 from tracker_loader import TrackerLoader
 
 logger = logging.getLogger(__name__)
@@ -112,14 +112,14 @@ def main():
                     work_units: dict[tuple[str, str], list] = defaultdict(list)
                     binding_lookup: dict[str, object] = {}
                     for binding in bindings:
-                        entity_key = nested_get(event, binding.key_field)
-                        if entity_key is None or entity_key == "":
+                        entity_key = compose_entity_key(event, binding.key_fields, binding.key_separator)
+                        if entity_key is None:
                             logger.debug(
-                                "Skipping event (tracker=%s): key_field %r missing/empty",
-                                binding.tracker_id, binding.key_field,
+                                "Skipping event (tracker=%s): one or more of key_fields %r missing/empty",
+                                binding.tracker_id, binding.key_fields,
                             )
                             continue
-                        key = (binding.tracker_id, str(entity_key))
+                        key = (binding.tracker_id, entity_key)
                         work_units[key].extend(binding.rules_for_event)
                         binding_lookup[binding.tracker_id] = binding
 

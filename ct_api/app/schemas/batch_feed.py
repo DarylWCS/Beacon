@@ -91,5 +91,6 @@ class BatchFeedRunResponse(BaseModel):
     watermark_after: str | None
     error_message: str | None
     triggered_by: TriggeredBy
+    config_snapshot: dict = Field(default_factory=dict)
 
     model_config = {"from_attributes": True}

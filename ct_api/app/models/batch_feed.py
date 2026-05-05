@@ -92,5 +92,6 @@ class BatchFeedRun(Base):
     watermark_after: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     triggered_by: Mapped[str] = mapped_column(String(20), nullable=False)
+    config_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
 
     feed: Mapped["BatchFeed"] = relationship(back_populates="runs")

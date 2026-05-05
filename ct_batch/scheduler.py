@@ -46,11 +46,15 @@ class FeedScheduler:
             logger.warning("Error shutting down APScheduler", exc_info=True)
 
     def trigger_now(self, feed_id: str, triggered_by: str = "manual") -> str:
-        """Submit an immediate run on the scheduler's executor."""
+        """Submit an immediate run on the scheduler's executor.
+
+        Always refreshes from the API first so the run uses the latest
+        feed config — the operator may have just saved a change a few
+        seconds before clicking Run Now, and the 30s reconcile cache
+        would otherwise serve a stale snapshot.
+        """
+        self._loader.refresh()
         feed = self._loader.get(feed_id)
-        if feed is None:
-            self._loader.refresh()
-            feed = self._loader.get(feed_id)
         if feed is None:
             raise ValueError(f"feed not found: {feed_id}")
         job = self._scheduler.add_job(

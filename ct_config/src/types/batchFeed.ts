@@ -54,6 +54,21 @@ export interface BatchFeedCreate {
 
 export type BatchFeedUpdate = Partial<BatchFeedCreate>;
 
+export interface BatchFeedRunConfigSnapshot {
+  source_type?: string;
+  source_config?: Record<string, unknown>;
+  target_schema?: string;
+  target_table?: string;
+  load_mode?: LoadMode;
+  watermark_column?: string | null;
+  primary_key_columns?: string[];
+  schedule_cron?: string;
+  batch_size?: number;
+  auto_create_target?: boolean;
+  column_count?: number;
+  feed_updated_at?: string | null;
+}
+
 export interface BatchFeedRun {
   id: number;
   feed_id: string;
@@ -66,6 +81,7 @@ export interface BatchFeedRun {
   watermark_after: string | null;
   error_message: string | null;
   triggered_by: TriggeredBy;
+  config_snapshot: BatchFeedRunConfigSnapshot;
 }
 
 export interface DiscoveredColumn {

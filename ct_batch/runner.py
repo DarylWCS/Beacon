@@ -11,6 +11,7 @@ Flow:
 Cancellation is cooperative: the runner checks self._cancel between batches.
 """
 
+import json
 import logging
 import threading
 import time
@@ -269,13 +270,14 @@ class FeedRunner:
     # --------- run table writes ---------
 
     def _insert_run(self, conn, feed: BatchFeed, triggered_by: str) -> int:
+        snapshot = _build_snapshot(feed)
         cur = conn.cursor()
         try:
             cur.execute(
                 "INSERT INTO batch_feed_runs "
-                "(feed_id, status, triggered_by, watermark_before, rows_read, rows_written) "
-                "VALUES (%s, %s, %s, %s, 0, 0) RETURNING id",
-                (feed.id, "running", triggered_by, feed.watermark_value),
+                "(feed_id, status, triggered_by, watermark_before, rows_read, rows_written, config_snapshot) "
+                "VALUES (%s, %s, %s, %s, 0, 0, %s::jsonb) RETURNING id",
+                (feed.id, "running", triggered_by, feed.watermark_value, json.dumps(snapshot)),
             )
             return cur.fetchone()[0]
         finally:
@@ -363,6 +365,29 @@ def _map_row(row: dict, feed: BatchFeed) -> dict:
 def _advisory_key(feed_id: str) -> int:
     # crc32 fits in int64 trivially and is stable across processes
     return zlib.crc32(feed_id.encode("utf-8"))
+
+
+def _build_snapshot(feed: BatchFeed) -> dict:
+    """Capture the resolved feed config the runner is actually using.
+
+    Stored in batch_feed_runs.config_snapshot so the run-history UI can show
+    "this run targeted public.location" -- self-diagnoses stale-cache or
+    mid-edit issues without needing to grep logs.
+    """
+    return {
+        "source_type": feed.source_type,
+        "source_config": dict(feed.source_config or {}),
+        "target_schema": feed.target_schema,
+        "target_table": feed.target_table,
+        "load_mode": feed.load_mode,
+        "watermark_column": feed.watermark_column,
+        "primary_key_columns": list(feed.primary_key_columns or []),
+        "schedule_cron": feed.schedule_cron,
+        "batch_size": feed.batch_size,
+        "auto_create_target": feed.auto_create_target,
+        "column_count": len(feed.columns),
+        "feed_updated_at": feed.updated_at,
+    }
 
 
 def _safe_rollback(conn) -> None:

@@ -19,22 +19,27 @@ export function EntityTrackerCreatePage() {
         entity_type: data.entity_type,
         key_field: data.key_field,
         group_by: (data.group_by || []).filter(Boolean),
-        lifecycle_events: data.lifecycle_events.map((le) => ({
-          name: le.name,
-          event_type: le.event_type,
-          timestamp_field: le.timestamp_field || 'timestamp',
+        lifecycle_events: [],
+        timing_metrics: [],
+        output_event_type: '',
+        columns: (data.columns || []).map((c) => ({
+          name: c.name,
+          type: c.type,
+          description: c.description ?? '',
+          rules: (c.rules || []).map((r) => ({
+            event_type: r.event_type,
+            op: r.op,
+            source: {
+              kind: r.source.kind,
+              field: r.source.field ?? null,
+              value: r.source.value ?? null,
+            },
+          })),
         })),
-        timing_metrics: (data.timing_metrics || []).map((tm) => ({
-          name: tm.name,
-          from_event: tm.from_event,
-          to_event: tm.to_event,
-          unit: tm.unit || 'hours',
-        })),
-        output_event_type: data.output_event_type,
         active: data.active,
         description: data.description || '',
       });
-      addNotification({ type: 'success', message: `Tracker "${data.name}" created.` });
+      addNotification({ type: 'success', message: `Entity "${data.name}" created.` });
       navigate('/entity-trackers');
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to create tracker.' });
@@ -44,11 +49,11 @@ export function EntityTrackerCreatePage() {
   return (
     <div>
       <PageHeader
-        title="Create Entity Tracker"
+        title="Create Entity"
         actions={
           <Button variant="ghost" onClick={() => navigate('/entity-trackers')}>
             <ArrowLeft style={{ width: 15, height: 15 }} />
-            Back to Trackers
+            Back to Entities
           </Button>
         }
       />

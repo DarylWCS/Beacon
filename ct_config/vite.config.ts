@@ -6,7 +6,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      '/api': 'http://localhost:8001'
+      '/api': 'http://localhost:8001',
+      '/batch': {
+        target: 'http://localhost:8002',
+        rewrite: (path) => path.replace(/^\/batch/, ''),
+      },
     }
   }
 })

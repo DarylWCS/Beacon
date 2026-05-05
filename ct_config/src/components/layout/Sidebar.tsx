@@ -8,6 +8,7 @@ import {
   Tag,
   Cable,
   Timer,
+  Database,
   GitBranch,
   ChevronLeft,
 } from 'lucide-react';
@@ -20,7 +21,8 @@ const navigation = [
   { name: 'Metrics', to: '/metrics', icon: BarChart3 },
   { name: 'Tags', to: '/tags', icon: Tag },
   { name: 'CDC Mappings', to: '/cdc-mappings', icon: Cable },
-  { name: 'Entity Trackers', to: '/entity-trackers', icon: Timer },
+  { name: 'Entities', to: '/entity-trackers', icon: Timer },
+  { name: 'Batch Feeds', to: '/batch-feeds', icon: Database },
   { name: 'Pipeline', to: '/pipeline', icon: GitBranch },
 ];
 

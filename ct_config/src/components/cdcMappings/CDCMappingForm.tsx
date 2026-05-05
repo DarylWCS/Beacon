@@ -1,4 +1,4 @@
-import { useForm, useFieldArray, Controller } from 'react-hook-form';
+import { useForm, useFieldArray, Controller, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { cdcMappingSchema, type CDCMappingFormValues } from '../../lib/schemas/cdcMapping';
 import { Input } from '../common/Input';
@@ -7,7 +7,25 @@ import { Select } from '../common/Select';
 import { Button } from '../common/Button';
 import { Plus, X, Wand2, Trash2 } from 'lucide-react';
 import { useEvents } from '../../hooks/useEvents';
+import { useNotificationStore } from '../../store/notifications';
 import type { CDCMapping, CDCOperation } from '../../types/cdcMapping';
+
+function flattenErrors(node: unknown, prefix = ''): { path: string; message: string }[] {
+  if (!node || typeof node !== 'object') return [];
+  const obj = node as Record<string, unknown>;
+  // Leaf: react-hook-form FieldError has `type: string` and usually `message: string`
+  if (typeof obj.type === 'string' && typeof obj.message === 'string') {
+    return [{ path: prefix.replace(/\.$/, '') || '(form)', message: obj.message }];
+  }
+  const out: { path: string; message: string }[] = [];
+  for (const key of Object.keys(obj)) {
+    const child = obj[key];
+    if (child === undefined) continue;
+    const nextPrefix = prefix ? `${prefix}${key}.` : `${key}.`;
+    out.push(...flattenErrors(child, nextPrefix));
+  }
+  return out;
+}
 
 interface CDCMappingFormProps {
   defaultValues?: CDCMapping;
@@ -34,6 +52,32 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
   const { data: eventsData } = useEvents();
   const eventTypes = eventsData?.data ?? [];
   const eventTypeOptions = eventTypes.map((e) => ({ value: e.name, label: e.name }));
+
+  const addNotification = useNotificationStore((s) => s.addNotification);
+
+  function handleInvalid(errs: FieldErrors<CDCMappingFormValues>) {
+    // Log full error tree to console so dev tools can diagnose unexpected blocks
+    console.warn('CDCMappingForm validation failed:', errs);
+    const flat = flattenErrors(errs);
+    const summary = flat.length === 0
+      ? 'Form has validation errors.'
+      : flat.slice(0, 4).map((e) => `${e.path}: ${e.message}`).join('  •  ');
+    const more = flat.length > 4 ? `  (+${flat.length - 4} more)` : '';
+    addNotification({
+      type: 'error',
+      message: `Cannot save — fix these fields:  ${summary}${more}`,
+      duration: 8000,
+    });
+    // Scroll the first invalid input into view
+    const firstPath = flat[0]?.path;
+    if (firstPath && firstPath !== '(form)') {
+      const el = document.querySelector<HTMLElement>(`[name="${CSS.escape(firstPath)}"]`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        el.focus({ preventScroll: true });
+      }
+    }
+  }
 
   const { register, control, handleSubmit, watch, setValue, formState: { errors } } = useForm<CDCMappingFormValues>({
     resolver: zodResolver(cdcMappingSchema),
@@ -118,7 +162,7 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit(onSubmit, handleInvalid)}>
       {/* Mapping Details */}
       <div
         style={{
@@ -544,54 +588,60 @@ export function CDCMappingForm({ defaultValues: rawDefaults, isEditing, onSubmit
         )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {computedFields.map((field, index) => (
-            <div key={field.id} className="flex items-start" style={{ gap: 8 }}>
-              <div style={{ flex: 1 }}>
-                <Input
-                  placeholder="e.g., route"
-                  error={errors.computed_fields?.[index]?.target_field?.message}
-                  {...register(`computed_fields.${index}.target_field`)}
-                />
-              </div>
-              <div style={{ flex: 2, minWidth: 0 }}>
-                <TextArea
-                  placeholder="e.g., ORIGIN_LOC + ' -> ' + DEST_LOC"
-                  error={errors.computed_fields?.[index]?.expression?.message}
-                  {...register(`computed_fields.${index}.expression`, {
-                    onChange: (e) => {
-                      const target = e.target;
-                      target.style.height = 'auto';
-                      target.style.height = target.scrollHeight + 'px';
-                    },
-                  })}
-                  rows={1}
-                  ref={(el) => {
-                    register(`computed_fields.${index}.expression`).ref(el);
-                    if (el) {
-                      el.style.height = 'auto';
-                      el.style.height = el.scrollHeight + 'px';
-                    }
+          {computedFields.map((field, index) => {
+            // IMPORTANT: register exactly once per render per field. If we call register()
+            // again inside the ref callback, the unmount-time ref(null) call re-registers
+            // the just-removed field and useFieldArray.remove() leaves a sparse hole.
+            const expressionReg = register(`computed_fields.${index}.expression`, {
+              onChange: (e) => {
+                const target = e.target as HTMLTextAreaElement;
+                target.style.height = 'auto';
+                target.style.height = target.scrollHeight + 'px';
+              },
+            });
+            return (
+              <div key={field.id} className="flex items-start" style={{ gap: 8 }}>
+                <div style={{ flex: 1 }}>
+                  <Input
+                    placeholder="e.g., route"
+                    error={errors.computed_fields?.[index]?.target_field?.message}
+                    {...register(`computed_fields.${index}.target_field`)}
+                  />
+                </div>
+                <div style={{ flex: 2, minWidth: 0 }}>
+                  <TextArea
+                    placeholder="e.g., ORIGIN_LOC + ' -> ' + DEST_LOC"
+                    error={errors.computed_fields?.[index]?.expression?.message}
+                    {...expressionReg}
+                    rows={1}
+                    ref={(el) => {
+                      expressionReg.ref(el);
+                      if (el) {
+                        el.style.height = 'auto';
+                        el.style.height = el.scrollHeight + 'px';
+                      }
+                    }}
+                    style={{ display: 'block', width: '100%', padding: '8px 12px', borderRadius: 8, border: '1.5px solid var(--c-border)', background: 'var(--c-bg-input)', color: 'var(--c-text)', outline: 'none', transition: 'border-color 0.15s', fontFamily: 'monospace', fontSize: 12, resize: 'none', overflow: 'hidden', wordBreak: 'break-all' }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => removeComputedField(index)}
+                  style={{
+                    padding: 8,
+                    borderRadius: 8,
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: 'pointer',
+                    color: 'var(--c-text-label)',
+                    marginTop: 1,
                   }}
-                  style={{ display: 'block', width: '100%', padding: '8px 12px', borderRadius: 8, border: '1.5px solid var(--c-border)', background: 'var(--c-bg-input)', color: 'var(--c-text)', outline: 'none', transition: 'border-color 0.15s', fontFamily: 'monospace', fontSize: 12, resize: 'none', overflow: 'hidden', wordBreak: 'break-all' }}
-                />
+                >
+                  <X style={{ width: 16, height: 16 }} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => removeComputedField(index)}
-                style={{
-                  padding: 8,
-                  borderRadius: 8,
-                  border: 'none',
-                  background: 'transparent',
-                  cursor: 'pointer',
-                  color: 'var(--c-text-label)',
-                  marginTop: 1,
-                }}
-              >
-                <X style={{ width: 16, height: 16 }} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <Button
           type="button"

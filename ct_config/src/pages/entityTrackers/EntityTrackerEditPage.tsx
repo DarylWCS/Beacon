@@ -28,25 +28,28 @@ export function EntityTrackerEditPage() {
         data: {
           name: data.name,
           entity_type: data.entity_type,
-          key_field: data.key_field,
+          key_fields: (data.key_fields || []).map((s) => s.trim()).filter(Boolean),
+          key_separator: data.key_separator || ':',
           group_by: (data.group_by || []).filter(Boolean),
-          lifecycle_events: data.lifecycle_events.map((le) => ({
-            name: le.name,
-            event_type: le.event_type,
-            timestamp_field: le.timestamp_field || 'timestamp',
+          columns: (data.columns || []).map((c) => ({
+            name: c.name,
+            type: c.type,
+            description: c.description ?? '',
+            rules: (c.rules || []).map((r) => ({
+              event_type: r.event_type,
+              op: r.op,
+              source: {
+                kind: r.source.kind,
+                field: r.source.field ?? null,
+                value: r.source.value ?? null,
+              },
+            })),
           })),
-          timing_metrics: (data.timing_metrics || []).map((tm) => ({
-            name: tm.name,
-            from_event: tm.from_event,
-            to_event: tm.to_event,
-            unit: tm.unit || 'hours',
-          })),
-          output_event_type: data.output_event_type,
           active: data.active,
           description: data.description || '',
         },
       });
-      addNotification({ type: 'success', message: `Tracker "${data.name}" updated.` });
+      addNotification({ type: 'success', message: `Entity "${data.name}" updated.` });
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update tracker.' });
     }
@@ -56,7 +59,7 @@ export function EntityTrackerEditPage() {
     if (!id) return;
     try {
       await deleteMutation.mutateAsync(id);
-      addNotification({ type: 'success', message: 'Tracker deleted.' });
+      addNotification({ type: 'success', message: 'Entity deleted.' });
       navigate('/entity-trackers');
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to delete tracker.' });
@@ -71,8 +74,8 @@ export function EntityTrackerEditPage() {
   if (!tracker) {
     return (
       <div className="text-center" style={{ padding: '64px 0' }}>
-        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>Tracker not found</h2>
-        <div style={{ marginTop: 16 }}><Button variant="secondary" onClick={() => navigate('/entity-trackers')}>Back to Trackers</Button></div>
+        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>Entity not found</h2>
+        <div style={{ marginTop: 16 }}><Button variant="secondary" onClick={() => navigate('/entity-trackers')}>Back to Entities</Button></div>
       </div>
     );
   }
@@ -95,8 +98,8 @@ export function EntityTrackerEditPage() {
         open={showDeleteDialog}
         onClose={() => setShowDeleteDialog(false)}
         onConfirm={handleDelete}
-        title="Delete Entity Tracker"
-        message={`Are you sure you want to delete "${tracker.name}"? Entity state history will also be deleted.`}
+        title="Delete Entity"
+        message={`Are you sure you want to delete "${tracker.name}"? Existing entity rows for this configuration will also be deleted.`}
         confirmLabel="Delete"
         variant="danger"
         loading={deleteMutation.isPending}

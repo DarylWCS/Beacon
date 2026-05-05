@@ -3,7 +3,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.db import engine, close_connector
 from app.models import Base
-from app.api.routes import event_types, accumulators, metrics, tags, cdc_mappings, entity_trackers
+from app.api.routes import (
+    event_types, accumulators, metrics, tags,
+    cdc_mappings, entity_trackers, entities, batch_feeds,
+)
+from app.api.routes.entities import close_ct_data_connector
 
 
 @asynccontextmanager
@@ -14,6 +18,7 @@ async def lifespan(app: FastAPI):
     yield
     await engine.dispose()
     await close_connector()
+    await close_ct_data_connector()
 
 
 app = FastAPI(
@@ -36,6 +41,8 @@ app.include_router(metrics.router, prefix="/api/v1")
 app.include_router(tags.router, prefix="/api/v1")
 app.include_router(cdc_mappings.router, prefix="/api/v1")
 app.include_router(entity_trackers.router, prefix="/api/v1")
+app.include_router(entities.router, prefix="/api/v1")
+app.include_router(batch_feeds.router, prefix="/api/v1")
 
 
 @app.get("/health")

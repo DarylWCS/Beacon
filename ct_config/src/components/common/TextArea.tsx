@@ -6,7 +6,7 @@ interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
 }
 
 export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
-  ({ label, error, className, id, ...props }, ref) => {
+  ({ label, error, className, id, style: extraStyle, ...props }, ref) => {
     const textareaId = id || props.name;
 
     return (
@@ -44,6 +44,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(
             transition: 'border-color 0.15s',
             background: 'var(--c-bg-input)',
             resize: 'vertical',
+            ...extraStyle,
           }}
           onFocus={(e) => {
             e.currentTarget.style.borderColor = error ? '#ef4444' : '#6366f1';

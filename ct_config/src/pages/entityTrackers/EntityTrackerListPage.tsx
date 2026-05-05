@@ -57,12 +57,12 @@ export function EntityTrackerListPage() {
   return (
     <div>
       <PageHeader
-        title="Entity Trackers"
+        title="Entities"
         description="Track entities through lifecycle events and compute timing metrics."
         actions={
           <Button onClick={() => navigate('/entity-trackers/new')}>
             <Plus style={{ width: 15, height: 15 }} />
-            Create Tracker
+            Create Entity
           </Button>
         }
       />
@@ -72,12 +72,12 @@ export function EntityTrackerListPage() {
         keyExtractor={(t) => t.id}
         onRowClick={(t) => navigate(`/entity-trackers/${t.id}`)}
         loading={isLoading}
-        emptyTitle="No entity trackers"
-        emptyDescription="Create a tracker to measure timing between lifecycle events."
+        emptyTitle="No entities"
+        emptyDescription="Create an entity to measure timing between lifecycle events."
         emptyAction={
           <Button onClick={() => navigate('/entity-trackers/new')}>
             <Plus style={{ width: 15, height: 15 }} />
-            Create Tracker
+            Create Entity
           </Button>
         }
       />

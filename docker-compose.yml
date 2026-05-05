@@ -152,6 +152,7 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
       API_HOST: 0.0.0.0
       API_PORT: "8002"
+      TZ: America/Chicago
     volumes:
       - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
     restart: unless-stopped

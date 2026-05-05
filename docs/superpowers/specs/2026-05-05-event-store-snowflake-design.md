@@ -415,7 +415,7 @@ The Postgres sink module stays in the codebase (for local dev, tests, future fle
 
 ## Open questions (non-blocking)
 
-1. **Snowflake region** — user has provisioned the account; the spec doesn't depend on which region, but compose env should reflect it. Confirm during implementation.
+1. ~~**Snowflake region**~~ — confirmed: GCP `us-central1` (Iowa). The account locator in `SNOWFLAKE_ACCOUNT` will look like `<account_id>.us-central1.gcp`.
 2. **Authentication choice** — key-pair preferred; if user wants password auth for v1 simplicity, that's supported with no spec change.
 3. **Once Snowflake is canonical**, fate of the Postgres `ct_events` DB — keep as cold archive or drop? The spec defers this to the user; doesn't impact implementation.
 

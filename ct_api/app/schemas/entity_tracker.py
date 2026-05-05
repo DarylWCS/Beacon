@@ -102,7 +102,10 @@ class EntityColumn(BaseModel):
 class EntityTrackerBase(BaseModel):
     name: str
     entity_type: str
-    key_field: str
+    # Deprecated. Kept for backwards compatibility. Use key_fields instead.
+    key_field: str = ""
+    key_fields: list[str] = []
+    key_separator: str = ":"
     group_by: list[str] = []
     lifecycle_events: list[LifecycleEventSchema] = []
     timing_metrics: list[TimingMetricSchema] = []
@@ -110,6 +113,19 @@ class EntityTrackerBase(BaseModel):
     columns: list[EntityColumn] = []
     active: bool = True
     description: str = ""
+
+    @model_validator(mode="after")
+    def _check_key_fields(self):
+        # Either key_fields or key_field must be set; key_fields wins if both present.
+        if self.key_fields:
+            for i, kf in enumerate(self.key_fields):
+                if not kf or not kf.strip():
+                    raise ValueError(f"key_fields[{i}] cannot be empty")
+        elif not self.key_field or not self.key_field.strip():
+            raise ValueError("either key_fields (preferred) or key_field must be set")
+        if not self.key_separator:
+            raise ValueError("key_separator cannot be empty")
+        return self
 
 
 class EntityTrackerCreate(EntityTrackerBase):
@@ -120,6 +136,8 @@ class EntityTrackerUpdate(BaseModel):
     name: str | None = None
     entity_type: str | None = None
     key_field: str | None = None
+    key_fields: list[str] | None = None
+    key_separator: str | None = None
     group_by: list[str] | None = None
     lifecycle_events: list[LifecycleEventSchema] | None = None
     timing_metrics: list[TimingMetricSchema] | None = None

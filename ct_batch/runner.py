@@ -108,15 +108,18 @@ class FeedRunner:
                 }
 
             except RunCancelled:
+                _safe_rollback(config_conn)
                 self._mark_cancelled(config_conn, run_id)
                 config_conn.commit()
                 return {"status": "cancelled", "run_id": run_id}
             except Exception as exc:
                 logger.exception("Run failed for feed=%s", feed.name)
+                _safe_rollback(config_conn)
                 self._mark_failed(config_conn, run_id, str(exc))
                 config_conn.commit()
                 return {"status": "failed", "run_id": run_id, "error": str(exc)}
             finally:
+                _safe_rollback(config_conn)
                 cur = config_conn.cursor()
                 try:
                     cur.execute("SELECT pg_advisory_unlock(%s)", (lock_key,))
@@ -151,14 +154,16 @@ class FeedRunner:
             create_staging_table(data_conn, feed.target_schema, feed.target_table, staging_name, feed.columns)
             data_conn.commit()
 
+            batch_no = 0
             for batch in source.fetch(feed.source_config, None, None, feed.batch_size):
                 if cancel.is_set():
                     raise RunCancelled()
+                batch_no += 1
                 rows_read += len(batch)
                 mapped = [_map_row(row, feed) for row in batch]
                 rows_written += insert_rows(data_conn, feed.target_schema, staging_name, feed.columns, mapped)
                 data_conn.commit()
-                logger.debug("feed=%s read=%d written=%d", feed.name, rows_read, rows_written)
+                logger.info("feed=%s batch=%d read=%d written=%d", feed.name, batch_no, rows_read, rows_written)
 
             swap_staging_into_target(data_conn, feed.target_schema, feed.target_table, staging_name)
 
@@ -231,7 +236,7 @@ class FeedRunner:
                     mapped,
                 )
                 data_conn.commit()
-                logger.debug("feed=%s read=%d written=%d", feed.name, rows_read, rows_written)
+                logger.info("feed=%s read=%d written=%d", feed.name, rows_read, rows_written)
 
         finally:
             try:
@@ -252,8 +257,8 @@ class FeedRunner:
         try:
             cur.execute(
                 "INSERT INTO batch_feed_runs "
-                "(feed_id, status, triggered_by, watermark_before) "
-                "VALUES (%s, %s, %s, %s) RETURNING id",
+                "(feed_id, status, triggered_by, watermark_before, rows_read, rows_written) "
+                "VALUES (%s, %s, %s, %s, 0, 0) RETURNING id",
                 (feed.id, "running", triggered_by, feed.watermark_value),
             )
             return cur.fetchone()[0]
@@ -326,6 +331,16 @@ def _map_row(row: dict, feed: BatchFeed) -> dict:
 def _advisory_key(feed_id: str) -> int:
     # crc32 fits in int64 trivially and is stable across processes
     return zlib.crc32(feed_id.encode("utf-8"))
+
+
+def _safe_rollback(conn) -> None:
+    """pg8000 does not auto-rollback after a failed statement -- subsequent
+    statements get 'in failed transaction block' until rollback is issued.
+    """
+    try:
+        conn.rollback()
+    except Exception:
+        pass
 
 
 def _resolve_watermark_source(feed: BatchFeed, watermark_target: str) -> str:

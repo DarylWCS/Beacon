@@ -16,6 +16,17 @@ def _q(ident: str) -> str:
     return '"' + ident.replace('"', '""') + '"'
 
 
+# Postgres wire protocol uses uint16 for parameter count (max 65535).
+# Leave headroom and chunk multi-row INSERTs accordingly.
+_MAX_PARAMS_PER_STATEMENT = 60000
+
+
+def _chunk_size_for(num_columns: int) -> int:
+    if num_columns <= 0:
+        return 1
+    return max(1, _MAX_PARAMS_PER_STATEMENT // num_columns)
+
+
 def qualified(schema: str, table: str) -> str:
     return f"{_q(schema)}.{_q(table)}"
 
@@ -100,20 +111,29 @@ def swap_staging_into_target(conn, schema: str, target: str, staging: str) -> No
 
 
 def insert_rows(conn, schema: str, table: str, columns: list[BatchFeedColumn], rows: list[dict]) -> int:
-    """Bulk-insert mapped rows. Returns number of rows written."""
+    """Bulk-insert mapped rows using multi-VALUES INSERT, chunked to stay under
+    Postgres' 65535-param-per-statement wire-protocol limit."""
     if not rows:
         return 0
 
     col_idents = ", ".join(_q(c.target_column) for c in columns)
-    placeholders = ", ".join(["%s"] * len(columns))
-    sql = f"INSERT INTO {_q(schema)}.{_q(table)} ({col_idents}) VALUES ({placeholders})"
-
-    values = [tuple(r.get(c.target_column) for c in columns) for r in rows]
+    one_row = "(" + ", ".join(["%s"] * len(columns)) + ")"
+    chunk = _chunk_size_for(len(columns))
+    written = 0
 
     cur = conn.cursor()
     try:
-        cur.executemany(sql, values)
-        return len(values)
+        for start in range(0, len(rows), chunk):
+            piece = rows[start : start + chunk]
+            all_rows = ", ".join([one_row] * len(piece))
+            sql = f"INSERT INTO {_q(schema)}.{_q(table)} ({col_idents}) VALUES {all_rows}"
+            flat: list = []
+            for r in piece:
+                for c in columns:
+                    flat.append(r.get(c.target_column))
+            cur.execute(sql, flat)
+            written += len(piece)
+        return written
     finally:
         cur.close()
 
@@ -147,17 +167,26 @@ def upsert_rows(
     else:
         conflict_action = "DO NOTHING"
 
-    sql = (
-        f"INSERT INTO {_q(schema)}.{_q(table)} ({col_idents}) "
-        f"VALUES ({placeholders}) "
-        f"ON CONFLICT ({pk_idents}) {conflict_action}"
-    )
-
-    values = [tuple(r.get(c.target_column) for c in columns) for r in rows]
+    one_row = "(" + placeholders + ")"
+    chunk = _chunk_size_for(len(columns))
+    written = 0
 
     cur = conn.cursor()
     try:
-        cur.executemany(sql, values)
-        return len(values)
+        for start in range(0, len(rows), chunk):
+            piece = rows[start : start + chunk]
+            all_rows = ", ".join([one_row] * len(piece))
+            sql = (
+                f"INSERT INTO {_q(schema)}.{_q(table)} ({col_idents}) "
+                f"VALUES {all_rows} "
+                f"ON CONFLICT ({pk_idents}) {conflict_action}"
+            )
+            flat: list = []
+            for r in piece:
+                for c in columns:
+                    flat.append(r.get(c.target_column))
+            cur.execute(sql, flat)
+            written += len(piece)
+        return written
     finally:
         cur.close()

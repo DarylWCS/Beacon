@@ -99,6 +99,10 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
 
     if columns_data is not None:
         feed.columns.clear()
+        # Flush deletes first so the (feed_id, target_column) and
+        # (feed_id, ordinal) unique constraints don't fire when the new
+        # columns are inserted in the same flush as the old ones.
+        await db.flush()
         feed.columns = _columns_from_payload(columns_data)
 
     await db.commit()

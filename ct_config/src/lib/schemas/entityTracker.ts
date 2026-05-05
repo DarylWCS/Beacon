@@ -59,7 +59,11 @@ export const entityColumnSchema = z.object({
 export const entityTrackerSchema = z.object({
   name: z.string().min(1, 'Name is required').max(100),
   entity_type: z.string().min(1, 'Entity type is required'),
-  key_field: z.string().min(1, 'Key field is required'),
+  key_fields: z.array(z.string().min(1, 'Path is required'))
+    .min(1, 'At least one key field is required'),
+  key_separator: z.string().min(1, 'Separator is required').default(':'),
+  /** @deprecated kept for backwards-compat; do not surface in UI */
+  key_field: z.string().optional().default(''),
   group_by: z.array(z.string()).optional().default([]),
   // Legacy fields kept in schema; the form does not surface them.
   lifecycle_events: z.array(lifecycleEventSchema).optional().default([]),

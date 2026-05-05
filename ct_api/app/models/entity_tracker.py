@@ -9,7 +9,10 @@ class EntityTracker(Base, TimestampMixin):
     id: Mapped[str] = mapped_column(String(50), primary_key=True, default=gen_uuid)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     entity_type: Mapped[str] = mapped_column(String(100), nullable=False)
-    key_field: Mapped[str] = mapped_column(String(100), nullable=False)
+    # Deprecated. Kept for backwards compatibility. Use key_fields instead.
+    key_field: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    key_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    key_separator: Mapped[str] = mapped_column(String(10), nullable=False, default=":")
     group_by: Mapped[list] = mapped_column(JSON, default=list)
     lifecycle_events: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     timing_metrics: Mapped[list] = mapped_column(JSON, default=list)

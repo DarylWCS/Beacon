@@ -7,15 +7,20 @@ Control Tower is an event-driven real-time KPI processing system for warehouse m
 ## Architecture
 
 ```
-DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  Pipeline Worker / Other Consumers
+DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct-event-store / ct-accumulator
                                     ↑
                               Config API (FastAPI)  ←  Config UI (React)
                                     ↑
                           Cloud SQL PostgreSQL (ct_config)
 ```
 
-**Two Docker containers:** `redis` (message broker) + `cdc-service` (polls DB2, maps to business events).
-**Three host services:** Config API (port 8001), Config UI (port 5173), Pipeline Worker.
+**All services run in Docker** via `docker compose up -d --build`:
+- `redis` (port 6379) -- message broker
+- `ct-api` (port 8001) -- FastAPI config API
+- `ct-config` (port 5173) -- React UI (nginx-served production build)
+- `cdc-service` -- polls DB2, publishes business events to Redis
+- `ct-event-store` -- persists events to Cloud SQL `ct_events` DB
+- `ct-accumulator` -- updates rolling accumulators in Cloud SQL `ct_data` DB
 
 See `docs/architecture.md` and `docs/docker-services.md` for full details.
 
@@ -26,7 +31,8 @@ See `docs/architecture.md` and `docs/docker-services.md` for full details.
 | `ct_csnx/` | CDC service -- polls DB2 CD tables, evaluates trigger conditions, applies field mappings/lookups, publishes business events to Redis | Python 3.12, ibm_db, redis |
 | `ct_api/` | Config API -- CRUD for event types, CDC mappings, accumulators, metrics, entity trackers | FastAPI, SQLAlchemy (async), asyncpg, Alembic |
 | `ct_config/` | Config UI -- SPA for managing all configuration | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query |
-| `ct_consume/` | Pipeline Worker -- consumes business events, updates accumulators, evaluates KPI metrics | Python, custom expression engine |
+| `ct_event_store/` | Persists every business event to Postgres for audit/replay | Python 3.12, redis, Cloud SQL Connector |
+| `ct_accumulator/` | Consumes business events and updates rolling counters/aggregates | Python 3.12, redis, Cloud SQL Connector |
 | `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide |
 | `scripts/` | Monitoring scripts for Redis streams |
 
@@ -35,53 +41,32 @@ See `docs/architecture.md` and `docs/docker-services.md` for full details.
 ### Prerequisites
 
 - Docker + Docker Compose
-- Python 3.12+ with venv
-- Node.js 20+
-- Google Cloud SDK (for Cloud SQL proxy)
+- A `.env` file at the repo root with `DB_PASSWORD=...` (consumed by `docker-compose.yml`)
+- The Google service-account JSON `csnx-test-42670ac109b3.json` at the repo root (mounted into the API/event-store/accumulator containers for Cloud SQL access)
 - Access to DB2 server at 34.60.17.146:50000
 
-### 1. Start Docker services (Redis + CDC Service)
+### Start everything
 
 ```bash
 docker compose up -d --build
 ```
 
-This starts:
-- **redis** (port 6379) -- message broker with AOF persistence
-- **cdc-service** -- polls DB2 CD tables every 1s, publishes business events to `ct.events` Redis Stream
+This brings up all six services. The UI is then available at http://localhost:5173 and the API at http://localhost:8001.
 
-### 2. Start Cloud SQL Proxy
+### Optional: host-mode dev for the UI or API
 
-```bash
-cloud-sql-proxy csnx-test:us-central1:prodbox --port=5555
-```
-
-### 3. Start Config API
+If you want hot-reload while iterating:
 
 ```bash
-cd ct_api
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --port 8001
+# UI hot-reload (will conflict with the ct-config container on :5173 -- stop that container first)
+cd ct_config && npm install && npm run dev
+
+# API hot-reload (will conflict with the ct-api container on :8001 -- stop that container first)
+cd ct_api && python -m venv .venv && .venv/Scripts/activate && pip install -r requirements.txt
+uvicorn app.main:app --port 8001 --reload
 ```
 
-### 4. Start Config UI
-
-```bash
-cd ct_config
-npm install
-npm run dev
-```
-
-UI available at http://localhost:5173
-
-### 5. Start Pipeline Worker (optional)
-
-```bash
-cd ct_consume
-python main.py
-```
+When running `ct_api` locally against Cloud SQL, the Python Cloud SQL Connector handles auth via Application Default Credentials -- no proxy needed. The `cloud-sql-proxy ... --port=5555` command is only for ad-hoc tools (psql, GUIs, Alembic).
 
 ## Database Connections
 
@@ -100,7 +85,8 @@ python main.py
 - **Database:** ct_config
 - **User:** csnx
 - **Password:** in `ct_api/.env`
-- **Access:** via Cloud SQL Auth Proxy on localhost:5555
+- **Access from app code:** Cloud SQL Python Connector (no proxy required) -- see `ct_api/app/db.py`, `ct_event_store/db.py`, `ct_accumulator/db.py`
+- **Access for ad-hoc tools (psql, Alembic, GUI clients):** Cloud SQL Auth Proxy on `localhost:5555`
 
 ## CDC Mapping System
 
@@ -166,4 +152,5 @@ cd ct_api && .venv/bin/alembic upgrade head
 - The CDC service needs the Config API running to load mappings. Without it, it polls but skips all events. It retries every `MAPPING_REFRESH_INTERVAL_S` seconds.
 - DB2 CDC uses SQL Replication (ASN), NOT Debezium/ASNCDC. CD tables have before/after column pairs (COL + XCOL prefix).
 - The `trigger_field/trigger_from/trigger_to` columns were added to the `cdc_mappings` PostgreSQL table via direct ALTER TABLE, not Alembic. A migration file exists at `ct_api/alembic/versions/001_add_trigger_fields.py` but Alembic hasn't been formally initialized against the database.
-- The `host.docker.internal` hostname in docker-compose allows containers to reach host services (API on :8001).
+- All inter-service hostnames in compose are docker DNS names (`redis`, `ct-api`, etc.) -- nothing depends on `host.docker.internal` since every service runs in compose.
+- `ct-accumulator` and `ct-event-store` will crash-loop if the `redis` container is missing (e.g., after a partial `docker compose down`). Recovery: `docker compose up -d redis` then `docker compose restart ct-accumulator ct-event-store`.

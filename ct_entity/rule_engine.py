@@ -150,3 +150,38 @@ def apply_op(data: dict, column_name: str, op: str, value: Any, column_type: str
         return new_data
 
     raise ValueError(f"unknown op: {op!r}")
+
+
+def apply_rules_to_data(
+    current_data: dict,
+    event: dict,
+    rules: list,  # list of tuples: (column_name, ColumnRule)
+    columns_by_name: dict,  # dict[str, EntityColumn]
+) -> dict:
+    """Apply all rules for one event to one entity's data dict.
+
+    Returns a new dict (does not mutate `current_data`). Individual rules that
+    fail (missing source, type coercion error) are logged and skipped; other
+    rules on the same event still apply."""
+    new_data = dict(current_data)
+    for column_name, rule in rules:
+        column = columns_by_name.get(column_name)
+        if column is None:
+            logger.warning("Rule references unknown column %r; skipping", column_name)
+            continue
+        try:
+            raw = resolve_source(rule.source, event)
+        except SourceResolutionError as e:
+            logger.debug("Skipping rule for %r: %s", column_name, e)
+            continue
+        try:
+            value = coerce_value(raw, column.type)
+        except TypeCoercionError as e:
+            logger.warning("Skipping rule for %r: %s", column_name, e)
+            continue
+        try:
+            new_data = apply_op(new_data, column_name, rule.op, value, column.type)
+        except ValueError as e:
+            logger.warning("Skipping rule for %r: %s", column_name, e)
+            continue
+    return new_data

@@ -227,3 +227,87 @@ def test_apply_op_does_not_mutate_input():
     original = {"n": 1}
     apply_op(original, "n", "increment", 1, "integer")
     assert original == {"n": 1}
+
+
+from tracker_loader import ColumnRule, EntityColumn
+from rule_engine import apply_rules_to_data
+
+
+def _col(name, type_, rules):
+    return EntityColumn(name=name, type=type_, rules=rules)
+
+
+def test_apply_rules_to_data_increment():
+    cols = {"n": _col("n", "integer", [])}
+    rules = [("n", ColumnRule(
+        event_type="pick", op="increment",
+        source=ColumnRuleSource(kind="literal", value=1),
+    ))]
+    out = apply_rules_to_data({}, {"data": {}}, rules, cols)
+    assert out == {"n": 1}
+
+
+def test_apply_rules_to_data_set_first_then_set():
+    cols = {
+        "created_at": _col("created_at", "timestamp", []),
+        "last_status": _col("last_status", "string", []),
+    }
+    rules = [
+        ("created_at", ColumnRule(
+            event_type="ord", op="set_first",
+            source=ColumnRuleSource(kind="event_timestamp"),
+        )),
+        ("last_status", ColumnRule(
+            event_type="ord", op="set",
+            source=ColumnRuleSource(kind="event_field", field="data.status"),
+        )),
+    ]
+    event = {"timestamp": "2026-04-11T13:24:55Z", "data": {"status": "OPEN"}}
+    out = apply_rules_to_data({}, event, rules, cols)
+    assert out == {
+        "created_at": "2026-04-11T13:24:55+00:00",
+        "last_status": "OPEN",
+    }
+
+
+def test_apply_rules_to_data_skips_rule_with_missing_field():
+    """If one rule's source is missing, that rule is skipped but others apply."""
+    cols = {
+        "always": _col("always", "integer", []),
+        "sometimes": _col("sometimes", "string", []),
+    }
+    rules = [
+        ("always", ColumnRule(
+            event_type="x", op="increment",
+            source=ColumnRuleSource(kind="literal", value=1),
+        )),
+        ("sometimes", ColumnRule(
+            event_type="x", op="set",
+            source=ColumnRuleSource(kind="event_field", field="data.missing"),
+        )),
+    ]
+    out = apply_rules_to_data({}, {"data": {}}, rules, cols)
+    assert out == {"always": 1}
+    assert "sometimes" not in out
+
+
+def test_apply_rules_to_data_skips_rule_with_bad_coercion():
+    cols = {"n": _col("n", "integer", [])}
+    rules = [("n", ColumnRule(
+        event_type="x", op="set",
+        source=ColumnRuleSource(kind="event_field", field="data.bad"),
+    ))]
+    out = apply_rules_to_data({}, {"data": {"bad": "not-a-number"}}, rules, cols)
+    # The rule is skipped because "not-a-number" can't coerce to integer
+    assert out == {}
+
+
+def test_apply_rules_to_data_does_not_mutate_input():
+    cols = {"n": _col("n", "integer", [])}
+    rules = [("n", ColumnRule(
+        event_type="x", op="increment",
+        source=ColumnRuleSource(kind="literal", value=1),
+    ))]
+    original = {"n": 5}
+    apply_rules_to_data(original, {"data": {}}, rules, cols)
+    assert original == {"n": 5}

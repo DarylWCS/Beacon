@@ -41,7 +41,10 @@ class EntityColumn:
 class TrackerBinding:
     """Everything needed to dispatch one event to one tracker."""
     tracker_id: str
-    key_field: str
+    # Composite key configuration. Backwards-compatible: if the API returns
+    # a non-empty key_fields, use that; otherwise wrap the legacy key_field.
+    key_fields: list[str]
+    key_separator: str
     columns_by_name: dict[str, EntityColumn]
     # The (column_name, rule) pairs that fire on a particular event_type.
     # Built per event_type at index time.
@@ -89,10 +92,17 @@ def _build_index(trackers: list[dict]) -> TrackerIndex:
             for rule in col.rules:
                 rules_by_event.setdefault(rule.event_type, []).append((col.name, rule))
 
+        # Resolve key_fields with backwards-compat fallback to legacy single key_field
+        api_key_fields = t.get("key_fields") or []
+        if not api_key_fields and t.get("key_field"):
+            api_key_fields = [t["key_field"]]
+        key_separator = t.get("key_separator") or ":"
+
         for event_type, pairs in rules_by_event.items():
             binding = TrackerBinding(
                 tracker_id=t["id"],
-                key_field=t["key_field"],
+                key_fields=list(api_key_fields),
+                key_separator=key_separator,
                 columns_by_name=columns_by_name,
                 rules_for_event=pairs,
             )

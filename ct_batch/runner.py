@@ -88,10 +88,12 @@ class FeedRunner:
                 logger.info("Started run id=%s for feed=%s mode=%s", run_id, feed.name, feed.load_mode)
 
                 if feed.load_mode == "full_refresh":
-                    rows_read, rows_written = self._do_full_refresh(feed, cancel)
+                    rows_read, rows_written = self._do_full_refresh(feed, cancel, config_conn, run_id)
                     new_watermark: str | None = None
                 else:
-                    rows_read, rows_written, new_watermark = self._do_incremental(feed, cancel)
+                    rows_read, rows_written, new_watermark = self._do_incremental(
+                        feed, cancel, config_conn, run_id
+                    )
 
                 self._mark_success(config_conn, run_id, feed, rows_read, rows_written, new_watermark)
                 config_conn.commit()
@@ -134,7 +136,13 @@ class FeedRunner:
 
     # --------- full-refresh body ---------
 
-    def _do_full_refresh(self, feed: BatchFeed, cancel: threading.Event) -> tuple[int, int]:
+    def _do_full_refresh(
+        self,
+        feed: BatchFeed,
+        cancel: threading.Event,
+        config_conn,
+        run_id: int,
+    ) -> tuple[int, int]:
         if not feed.columns:
             raise ValueError(f"Feed {feed.name} has no column mappings")
 
@@ -163,6 +171,7 @@ class FeedRunner:
                 mapped = [_map_row(row, feed) for row in batch]
                 rows_written += insert_rows(data_conn, feed.target_schema, staging_name, feed.columns, mapped)
                 data_conn.commit()
+                self._update_run_progress(config_conn, run_id, rows_read, rows_written)
                 logger.info("feed=%s batch=%d read=%d written=%d", feed.name, batch_no, rows_read, rows_written)
 
             swap_staging_into_target(data_conn, feed.target_schema, feed.target_table, staging_name)
@@ -181,7 +190,13 @@ class FeedRunner:
 
     # --------- incremental body ---------
 
-    def _do_incremental(self, feed: BatchFeed, cancel: threading.Event) -> tuple[int, int, str | None]:
+    def _do_incremental(
+        self,
+        feed: BatchFeed,
+        cancel: threading.Event,
+        config_conn,
+        run_id: int,
+    ) -> tuple[int, int, str | None]:
         if not feed.columns:
             raise ValueError(f"Feed {feed.name} has no column mappings")
         if not feed.watermark_column:
@@ -236,6 +251,7 @@ class FeedRunner:
                     mapped,
                 )
                 data_conn.commit()
+                self._update_run_progress(config_conn, run_id, rows_read, rows_written)
                 logger.info("feed=%s read=%d written=%d", feed.name, rows_read, rows_written)
 
         finally:
@@ -262,6 +278,22 @@ class FeedRunner:
                 (feed.id, "running", triggered_by, feed.watermark_value),
             )
             return cur.fetchone()[0]
+        finally:
+            cur.close()
+
+    def _update_run_progress(self, conn, run_id: int, rows_read: int, rows_written: int) -> None:
+        """Per-batch progress write so the UI's auto-refreshing run history
+        shows live numbers rather than 0/0 until completion."""
+        cur = conn.cursor()
+        try:
+            cur.execute(
+                "UPDATE batch_feed_runs SET rows_read=%s, rows_written=%s WHERE id=%s",
+                (rows_read, rows_written, run_id),
+            )
+            conn.commit()
+        except Exception:
+            logger.warning("Failed to update run progress for run_id=%s", run_id, exc_info=True)
+            _safe_rollback(conn)
         finally:
             cur.close()
 

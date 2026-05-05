@@ -311,3 +311,49 @@ def test_apply_rules_to_data_does_not_mutate_input():
     original = {"n": 5}
     apply_rules_to_data(original, {"data": {}}, rules, cols)
     assert original == {"n": 5}
+
+
+from rule_engine import compose_entity_key
+
+
+def test_compose_entity_key_single_path():
+    event = {"data": {"order_id": "ORD-1"}}
+    assert compose_entity_key(event, ["data.order_id"], ":") == "ORD-1"
+
+
+def test_compose_entity_key_two_paths_default_sep():
+    event = {"data": {"warehouse_id": "WH1", "order_id": "ORD-1"}}
+    assert compose_entity_key(event, ["data.warehouse_id", "data.order_id"], ":") == "WH1:ORD-1"
+
+
+def test_compose_entity_key_custom_separator():
+    event = {"data": {"warehouse_id": "WH1", "order_id": "ORD-1"}}
+    assert compose_entity_key(event, ["data.warehouse_id", "data.order_id"], "|") == "WH1|ORD-1"
+
+
+def test_compose_entity_key_three_paths():
+    event = {"data": {"a": "X", "b": "Y", "c": "Z"}}
+    assert compose_entity_key(event, ["data.a", "data.b", "data.c"], "-") == "X-Y-Z"
+
+
+def test_compose_entity_key_missing_component_returns_none():
+    event = {"data": {"warehouse_id": "WH1"}}
+    # order_id is missing -> the whole composite is invalid
+    assert compose_entity_key(event, ["data.warehouse_id", "data.order_id"], ":") is None
+
+
+def test_compose_entity_key_empty_string_component_returns_none():
+    event = {"data": {"warehouse_id": "WH1", "order_id": ""}}
+    # Empty-string component is treated the same as missing
+    assert compose_entity_key(event, ["data.warehouse_id", "data.order_id"], ":") is None
+
+
+def test_compose_entity_key_no_paths_returns_none():
+    event = {"data": {"order_id": "ORD-1"}}
+    assert compose_entity_key(event, [], ":") is None
+
+
+def test_compose_entity_key_coerces_components_to_string():
+    event = {"data": {"warehouse_id": 5, "order_id": 12345}}
+    # Numeric components should be stringified for the composite
+    assert compose_entity_key(event, ["data.warehouse_id", "data.order_id"], ":") == "5:12345"

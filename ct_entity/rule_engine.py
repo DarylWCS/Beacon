@@ -152,6 +152,27 @@ def apply_op(data: dict, column_name: str, op: str, value: Any, column_type: str
     raise ValueError(f"unknown op: {op!r}")
 
 
+def compose_entity_key(event: dict, paths: list, separator: str) -> str | None:
+    """Resolve a list of dotted paths against `event` and join the resolved
+    components with `separator` to form the composite entity key.
+
+    Returns None if `paths` is empty, or if any path resolves to None or empty
+    string — partial keys give ambiguous identity, so we treat them as missing.
+    Components are coerced to str() for the join."""
+    if not paths:
+        return None
+    parts: list[str] = []
+    for p in paths:
+        v = nested_get(event, p)
+        if v is None:
+            return None
+        s = str(v)
+        if s == "":
+            return None
+        parts.append(s)
+    return separator.join(parts)
+
+
 def apply_rules_to_data(
     current_data: dict,
     event: dict,

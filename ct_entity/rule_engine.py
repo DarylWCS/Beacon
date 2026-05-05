@@ -108,3 +108,45 @@ def coerce_value(value: Any, column_type: str) -> Any:
         raise TypeCoercionError(f"cannot coerce {value!r} (type {type(value).__name__}) to boolean")
 
     raise TypeCoercionError(f"unknown column type: {column_type!r}")
+
+
+def apply_op(data: dict, column_name: str, op: str, value: Any, column_type: str) -> dict:
+    """Apply one update op to a copy of `data` and return the new dict.
+
+    `value` is assumed to already be type-coerced. `column_type` is needed only
+    for `increment` (decimal arithmetic) and to interpret stored decimals.
+    """
+    new_data = dict(data)
+    current = new_data.get(column_name)
+
+    if op == "set":
+        new_data[column_name] = value
+        return new_data
+
+    if op == "set_first":
+        if current is None:
+            new_data[column_name] = value
+        return new_data
+
+    if op == "increment":
+        if column_type == "decimal":
+            cur_d = Decimal(str(current)) if current is not None else Decimal(0)
+            inc_d = Decimal(str(value))
+            new_data[column_name] = str(cur_d + inc_d)
+        else:
+            cur_i = int(current) if current is not None else 0
+            inc_i = int(value)
+            new_data[column_name] = cur_i + inc_i
+        return new_data
+
+    if op == "max":
+        if current is None or value > current:
+            new_data[column_name] = value
+        return new_data
+
+    if op == "min":
+        if current is None or value < current:
+            new_data[column_name] = value
+        return new_data
+
+    raise ValueError(f"unknown op: {op!r}")

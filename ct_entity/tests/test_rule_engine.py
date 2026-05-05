@@ -139,3 +139,91 @@ def test_coerce_unknown_type_raises():
     except TypeCoercionError:
         return
     raise AssertionError("expected TypeCoercionError")
+
+
+from rule_engine import apply_op
+
+
+def test_apply_op_set_replaces_existing():
+    out = apply_op({"x": "old"}, "x", "set", "new", "string")
+    assert out == {"x": "new"}
+
+
+def test_apply_op_set_creates_new_column():
+    out = apply_op({}, "x", "set", "v", "string")
+    assert out == {"x": "v"}
+
+
+def test_apply_op_set_first_writes_when_missing():
+    out = apply_op({}, "created_at", "set_first", "2026-04-11T13:24:55+00:00", "timestamp")
+    assert out == {"created_at": "2026-04-11T13:24:55+00:00"}
+
+
+def test_apply_op_set_first_writes_when_null():
+    out = apply_op({"created_at": None}, "created_at", "set_first", "2026-04-11T00:00:00+00:00", "timestamp")
+    assert out == {"created_at": "2026-04-11T00:00:00+00:00"}
+
+
+def test_apply_op_set_first_does_not_overwrite_existing():
+    out = apply_op({"created_at": "2026-04-11T13:24:55+00:00"}, "created_at", "set_first",
+                   "2026-04-12T00:00:00+00:00", "timestamp")
+    assert out == {"created_at": "2026-04-11T13:24:55+00:00"}
+
+
+def test_apply_op_increment_from_zero():
+    out = apply_op({}, "n", "increment", 1, "integer")
+    assert out == {"n": 1}
+
+
+def test_apply_op_increment_existing():
+    out = apply_op({"n": 4}, "n", "increment", 3, "integer")
+    assert out == {"n": 7}
+
+
+def test_apply_op_increment_decimal():
+    out = apply_op({"total": "10.50"}, "total", "increment", "2.25", "decimal")
+    assert out == {"total": "12.75"}
+
+
+def test_apply_op_max_first_value():
+    out = apply_op({}, "peak", "max", 5, "integer")
+    assert out == {"peak": 5}
+
+
+def test_apply_op_max_higher_replaces():
+    out = apply_op({"peak": 5}, "peak", "max", 8, "integer")
+    assert out == {"peak": 8}
+
+
+def test_apply_op_max_lower_keeps_existing():
+    out = apply_op({"peak": 5}, "peak", "max", 3, "integer")
+    assert out == {"peak": 5}
+
+
+def test_apply_op_min_first_value():
+    out = apply_op({}, "low", "min", 5, "integer")
+    assert out == {"low": 5}
+
+
+def test_apply_op_min_lower_replaces():
+    out = apply_op({"low": 5}, "low", "min", 2, "integer")
+    assert out == {"low": 2}
+
+
+def test_apply_op_min_higher_keeps_existing():
+    out = apply_op({"low": 5}, "low", "min", 8, "integer")
+    assert out == {"low": 5}
+
+
+def test_apply_op_unknown_op_raises():
+    try:
+        apply_op({}, "x", "bogus_op", 1, "integer")
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_apply_op_does_not_mutate_input():
+    original = {"n": 1}
+    apply_op(original, "n", "increment", 1, "integer")
+    assert original == {"n": 1}

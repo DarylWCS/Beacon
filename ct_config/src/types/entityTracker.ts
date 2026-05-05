@@ -40,7 +40,10 @@ export interface EntityTracker {
   id: string;
   name: string;
   entity_type: string;
+  /** @deprecated use key_fields */
   key_field: string;
+  key_fields: string[];
+  key_separator: string;
   group_by: string[];
   lifecycle_events: LifecycleEvent[];
   timing_metrics: TimingMetric[];
@@ -52,12 +55,13 @@ export interface EntityTracker {
   updated_at: string | null;
 }
 
-// Used by the API client. All legacy fields are optional so the form can omit
-// them on update (preserving any legacy data the API has via exclude_unset).
 export interface EntityTrackerCreate {
   name: string;
   entity_type: string;
-  key_field: string;
+  /** @deprecated use key_fields */
+  key_field?: string;
+  key_fields?: string[];
+  key_separator?: string;
   group_by?: string[];
   lifecycle_events?: LifecycleEvent[];
   timing_metrics?: TimingMetric[];
@@ -70,7 +74,10 @@ export interface EntityTrackerCreate {
 export interface EntityTrackerUpdate {
   name?: string;
   entity_type?: string;
+  /** @deprecated use key_fields */
   key_field?: string;
+  key_fields?: string[];
+  key_separator?: string;
   group_by?: string[];
   lifecycle_events?: LifecycleEvent[];
   timing_metrics?: TimingMetric[];

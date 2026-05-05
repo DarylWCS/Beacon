@@ -1,4 +1,5 @@
-"""Event Store Service -- consumes all events from Redis and stores them in PostgreSQL."""
+"""Event Store Service — consumes the Redis events stream and persists every
+event to the configured sink (Postgres or Snowflake)."""
 
 import json
 import logging
@@ -7,11 +8,36 @@ import sys
 
 import redis
 
+from buffer import EventBuffer
 from config import Config
-from db import get_connection, close_connector
-from store import ensure_table, insert_event
 
 logger = logging.getLogger(__name__)
+
+
+def _build_sink(config: Config):
+    """Pick a sink implementation based on config.event_sink."""
+    sink_name = config.event_sink.lower().strip()
+    if sink_name == "postgres":
+        from sinks.postgres import PostgresSink
+        return PostgresSink(config)
+    if sink_name == "snowflake":
+        from sinks.snowflake import SnowflakeSink
+        return SnowflakeSink(config)
+    raise ValueError(f"Unknown EVENT_SINK: {config.event_sink!r} (expected 'postgres' or 'snowflake')")
+
+
+def _flush(buffer: EventBuffer, sink, r: redis.Redis, stream: str, group: str) -> int:
+    """Flush the buffer through the sink. On success, ACK every msg_id and clear
+    the buffer. On failure, leave the buffer intact (Redis will redeliver)."""
+    items = buffer.take()
+    if not items:
+        return 0
+    events = [e for _, e in items]
+    sink.write_batch(events)            # may raise — caller decides what to do
+    for msg_id, _ in items:
+        r.xack(stream, group, msg_id)
+    buffer.clear()
+    return len(items)
 
 
 def main():
@@ -21,15 +47,21 @@ def main():
     )
 
     config = Config()
+    logger.info(
+        "Event Store starting -- sink=%s batch_size=%d flush_interval_s=%.1f",
+        config.event_sink, config.batch_size, config.flush_interval_s,
+    )
 
-    # Connect to PostgreSQL
-    conn = get_connection(config)
-    ensure_table(conn)
+    sink = _build_sink(config)
+    sink.ensure_ready()
 
-    # Connect to Redis
+    buffer = EventBuffer(
+        batch_size=config.batch_size,
+        flush_interval_s=config.flush_interval_s,
+    )
+
     r = redis.from_url(config.redis_url, decode_responses=True)
 
-    # Create consumer group (ignore if it already exists)
     try:
         r.xgroup_create(config.input_stream, config.consumer_group, id="0", mkstream=True)
         logger.info("Created consumer group '%s' on stream '%s'", config.consumer_group, config.input_stream)
@@ -49,7 +81,7 @@ def main():
     signal.signal(signal.SIGINT, handle_signal)
     signal.signal(signal.SIGTERM, handle_signal)
 
-    logger.info("Event Store Service started -- consuming from '%s'", config.input_stream)
+    logger.info("Event Store consuming from '%s' (group=%s)", config.input_stream, config.consumer_group)
 
     total_stored = 0
     total_errors = 0
@@ -64,44 +96,49 @@ def main():
                 block=1000,
             )
 
-            if not messages:
-                continue
-
-            for stream_name, entries in messages:
-                for msg_id, msg_data in entries:
+            for stream_name, entries in messages or []:
+                for msg_id, payload in entries:
                     try:
-                        event = json.loads(msg_data.get("data", "{}"))
-                        if not event.get("event_id"):
-                            logger.warning("Skipping message %s -- no event_id", msg_id)
-                            r.xack(config.input_stream, config.consumer_group, msg_id)
-                            continue
-
-                        insert_event(conn, event)
+                        event = json.loads(payload.get("data", "{}"))
+                    except json.JSONDecodeError:
+                        logger.warning("Invalid JSON in message %s; XACK to drop", msg_id)
                         r.xack(config.input_stream, config.consumer_group, msg_id)
-                        total_stored += 1
+                        continue
+                    if not event.get("event_id"):
+                        logger.warning("Skipping message %s -- no event_id", msg_id)
+                        r.xack(config.input_stream, config.consumer_group, msg_id)
+                        continue
+                    buffer.add(msg_id, event)
 
-                        if total_stored % 100 == 0:
-                            logger.info("Stored %d events", total_stored)
-
-                    except Exception:
-                        logger.error("Failed to store event %s", msg_id, exc_info=True)
-                        total_errors += 1
-                        # Re-establish DB connection on error
-                        try:
-                            conn.close()
-                        except Exception:
-                            pass
-                        conn = get_connection(config)
+            if buffer.should_flush():
+                try:
+                    n = _flush(buffer, sink, r, config.input_stream, config.consumer_group)
+                    total_stored += n
+                    if total_stored and total_stored // 100 != (total_stored - n) // 100:
+                        logger.info("Stored %d events", total_stored)
+                except Exception:
+                    logger.exception("Flush failed; will retry on next iteration")
+                    total_errors += 1
 
         except Exception:
-            logger.error("Consumer loop error", exc_info=True)
+            logger.exception("Consumer loop error")
+
+    # Graceful shutdown: final flush
+    try:
+        n = _flush(buffer, sink, r, config.input_stream, config.consumer_group)
+        total_stored += n
+    except Exception:
+        logger.exception("Final flush failed")
+        total_errors += 1
 
     logger.info("Shutting down -- stored=%d errors=%d", total_stored, total_errors)
     try:
-        conn.close()
+        sink.close()
     except Exception:
         pass
-    close_connector()
+    if config.event_sink.lower().strip() == "postgres":
+        from sinks.postgres import PostgresSink
+        PostgresSink.close_global_connector()
 
 
 if __name__ == "__main__":

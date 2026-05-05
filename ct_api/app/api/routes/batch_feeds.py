@@ -1,0 +1,134 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from sqlalchemy.orm import selectinload
+from app.db import get_db
+from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
+from app.schemas.batch_feed import (
+    BatchFeedCreate,
+    BatchFeedUpdate,
+    BatchFeedResponse,
+    BatchFeedRunResponse,
+)
+
+router = APIRouter(prefix="/batch-feeds", tags=["batch-feeds"])
+
+
+def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
+    return [
+        BatchFeedColumn(
+            source_column=c["source_column"],
+            source_type=c.get("source_type"),
+            target_column=c["target_column"],
+            target_type=c["target_type"],
+            transform=c.get("transform"),
+            nullable=c.get("nullable", True),
+            is_primary_key=c.get("is_primary_key", False),
+            ordinal=c["ordinal"],
+        )
+        for c in items
+    ]
+
+
+@router.get("", response_model=list[BatchFeedResponse])
+async def list_batch_feeds(
+    enabled: bool | None = Query(None, description="Filter by enabled status"),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(BatchFeed).options(selectinload(BatchFeed.columns)).order_by(BatchFeed.created_at)
+    if enabled is not None:
+        stmt = stmt.where(BatchFeed.enabled == enabled)
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+@router.get("/{feed_id}", response_model=BatchFeedResponse)
+async def get_batch_feed(feed_id: str, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        select(BatchFeed).options(selectinload(BatchFeed.columns)).where(BatchFeed.id == feed_id)
+    )
+    feed = result.scalar_one_or_none()
+    if not feed:
+        raise HTTPException(404, "Batch feed not found")
+    return feed
+
+
+@router.post("", response_model=BatchFeedResponse, status_code=201)
+async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(get_db)):
+    feed = BatchFeed(
+        name=data.name,
+        description=data.description,
+        source_type=data.source_type,
+        source_config=data.source_config,
+        target_schema=data.target_schema,
+        target_table=data.target_table,
+        load_mode=data.load_mode,
+        watermark_column=data.watermark_column,
+        primary_key_columns=data.primary_key_columns,
+        schedule_cron=data.schedule_cron,
+        enabled=data.enabled,
+        batch_size=data.batch_size,
+        auto_create_target=data.auto_create_target,
+    )
+    feed.columns = _columns_from_payload([c.model_dump() for c in data.columns])
+    db.add(feed)
+    await db.commit()
+    await db.refresh(feed, ["columns"])
+    return feed
+
+
+@router.put("/{feed_id}", response_model=BatchFeedResponse)
+async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        select(BatchFeed).options(selectinload(BatchFeed.columns)).where(BatchFeed.id == feed_id)
+    )
+    feed = result.scalar_one_or_none()
+    if not feed:
+        raise HTTPException(404, "Batch feed not found")
+
+    update_data = data.model_dump(exclude_unset=True)
+    columns_data = update_data.pop("columns", None)
+
+    new_load_mode = update_data.get("load_mode", feed.load_mode)
+    new_watermark = update_data.get("watermark_column", feed.watermark_column)
+    if new_load_mode == "incremental" and not new_watermark:
+        raise HTTPException(400, "watermark_column is required when load_mode='incremental'")
+
+    for key, value in update_data.items():
+        setattr(feed, key, value)
+
+    if columns_data is not None:
+        feed.columns.clear()
+        feed.columns = _columns_from_payload(columns_data)
+
+    await db.commit()
+    await db.refresh(feed, ["columns"])
+    return feed
+
+
+@router.delete("/{feed_id}", status_code=204)
+async def delete_batch_feed(feed_id: str, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(select(BatchFeed).where(BatchFeed.id == feed_id))
+    feed = result.scalar_one_or_none()
+    if not feed:
+        raise HTTPException(404, "Batch feed not found")
+    await db.delete(feed)
+    await db.commit()
+
+
+@router.get("/{feed_id}/runs", response_model=list[BatchFeedRunResponse])
+async def list_batch_feed_runs(
+    feed_id: str,
+    limit: int = Query(20, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+):
+    feed_check = await db.execute(select(BatchFeed.id).where(BatchFeed.id == feed_id))
+    if feed_check.scalar_one_or_none() is None:
+        raise HTTPException(404, "Batch feed not found")
+    result = await db.execute(
+        select(BatchFeedRun)
+        .where(BatchFeedRun.feed_id == feed_id)
+        .order_by(BatchFeedRun.started_at.desc())
+        .limit(limit)
+    )
+    return result.scalars().all()

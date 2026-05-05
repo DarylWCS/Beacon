@@ -1,0 +1,48 @@
+import { z } from 'zod';
+
+export const batchFeedColumnSchema = z.object({
+  source_column: z.string().min(1, 'Source column is required'),
+  source_type: z.string().nullable().optional().default(null),
+  target_column: z.string().min(1, 'Target column is required'),
+  target_type: z.string().min(1, 'Target type is required'),
+  transform: z.string().nullable().optional().default(null),
+  nullable: z.boolean().default(true),
+  is_primary_key: z.boolean().default(false),
+});
+
+export const batchFeedSchema = z
+  .object({
+    name: z.string().min(1, 'Name is required').max(100),
+    description: z.string().optional().default(''),
+    source_type: z.string().min(1, 'Source type is required'),
+    source_schema: z.string().min(1, 'Source schema is required'),
+    source_table: z.string().min(1, 'Source table is required'),
+    source_where: z.string().optional().default(''),
+    target_schema: z.string().min(1, 'Target schema is required'),
+    target_table: z.string().min(1, 'Target table is required'),
+    load_mode: z.enum(['full_refresh', 'incremental']),
+    watermark_column: z.string().optional().default(''),
+    schedule_cron: z.string().min(1, 'Schedule is required'),
+    enabled: z.boolean().default(true),
+    batch_size: z.coerce.number().int().positive().default(5000),
+    auto_create_target: z.boolean().default(true),
+    columns: z.array(batchFeedColumnSchema).min(1, 'At least one column mapping is required'),
+  })
+  .superRefine((data, ctx) => {
+    if (data.load_mode === 'incremental' && !data.watermark_column) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['watermark_column'],
+        message: 'Watermark column is required for incremental load',
+      });
+    }
+    if (data.load_mode === 'incremental' && !data.columns.some((c) => c.is_primary_key)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['columns'],
+        message: 'Mark at least one column as primary key for incremental upsert',
+      });
+    }
+  });
+
+export type BatchFeedFormValues = z.infer<typeof batchFeedSchema>;

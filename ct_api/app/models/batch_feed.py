@@ -1,0 +1,96 @@
+from sqlalchemy import String, Boolean, Integer, BigInteger, ForeignKey, JSON, Text, DateTime, CheckConstraint, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from datetime import datetime
+from app.models.base import Base, TimestampMixin, gen_uuid
+
+
+class BatchFeed(Base, TimestampMixin):
+    __tablename__ = "batch_feeds"
+    __table_args__ = (
+        UniqueConstraint("name", name="batch_feeds_name_key"),
+        CheckConstraint(
+            "load_mode in ('full_refresh','incremental')",
+            name="batch_feeds_load_mode_check",
+        ),
+        CheckConstraint(
+            "load_mode <> 'incremental' or watermark_column is not null",
+            name="batch_feeds_incremental_watermark_check",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True, default=gen_uuid)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    target_schema: Mapped[str] = mapped_column(String(100), nullable=False)
+    target_table: Mapped[str] = mapped_column(String(100), nullable=False)
+    load_mode: Mapped[str] = mapped_column(String(20), nullable=False)
+    watermark_column: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    watermark_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    primary_key_columns: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    schedule_cron: Mapped[str] = mapped_column(String(100), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    batch_size: Mapped[int] = mapped_column(Integer, nullable=False, default=5000)
+    auto_create_target: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    columns: Mapped[list["BatchFeedColumn"]] = relationship(
+        back_populates="feed",
+        cascade="all, delete-orphan",
+        order_by="BatchFeedColumn.ordinal",
+    )
+    runs: Mapped[list["BatchFeedRun"]] = relationship(
+        back_populates="feed",
+        cascade="all, delete-orphan",
+        order_by="BatchFeedRun.started_at.desc()",
+    )
+
+
+class BatchFeedColumn(Base):
+    __tablename__ = "batch_feed_columns"
+    __table_args__ = (
+        UniqueConstraint("feed_id", "target_column", name="batch_feed_columns_feed_target_key"),
+        UniqueConstraint("feed_id", "ordinal", name="batch_feed_columns_feed_ordinal_key"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    feed_id: Mapped[str] = mapped_column(ForeignKey("batch_feeds.id", ondelete="CASCADE"))
+    source_column: Mapped[str] = mapped_column(String(200), nullable=False)
+    source_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    target_column: Mapped[str] = mapped_column(String(200), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    transform: Mapped[str | None] = mapped_column(Text, nullable=True)
+    nullable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_primary_key: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+
+    feed: Mapped["BatchFeed"] = relationship(back_populates="columns")
+
+
+class BatchFeedRun(Base):
+    __tablename__ = "batch_feed_runs"
+    __table_args__ = (
+        CheckConstraint(
+            "status in ('running','success','failed','cancelled')",
+            name="batch_feed_runs_status_check",
+        ),
+        CheckConstraint(
+            "triggered_by in ('schedule','manual','api')",
+            name="batch_feed_runs_triggered_by_check",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    feed_id: Mapped[str] = mapped_column(ForeignKey("batch_feeds.id", ondelete="CASCADE"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    rows_read: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    rows_written: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    watermark_before: Mapped[str | None] = mapped_column(Text, nullable=True)
+    watermark_after: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    triggered_by: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    feed: Mapped["BatchFeed"] = relationship(back_populates="runs")

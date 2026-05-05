@@ -74,3 +74,68 @@ def test_resolve_source_unknown_kind_raises():
     except SourceResolutionError:
         return
     raise AssertionError("expected SourceResolutionError")
+
+
+from rule_engine import coerce_value, TypeCoercionError
+
+
+def test_coerce_string():
+    assert coerce_value(123, "string") == "123"
+    assert coerce_value("abc", "string") == "abc"
+
+
+def test_coerce_integer_from_string():
+    assert coerce_value("42", "integer") == 42
+
+
+def test_coerce_integer_from_int():
+    assert coerce_value(42, "integer") == 42
+
+
+def test_coerce_integer_bad_string_raises():
+    try:
+        coerce_value("not-a-number", "integer")
+    except TypeCoercionError:
+        return
+    raise AssertionError("expected TypeCoercionError")
+
+
+def test_coerce_decimal_returns_string_form():
+    # Decimal is stored as a string in JSON to preserve precision
+    out = coerce_value("19.95", "decimal")
+    assert out == "19.95"
+    out2 = coerce_value(19.95, "decimal")
+    assert isinstance(out2, str)
+    # Allow standard repr; just sanity-check the prefix
+    assert out2.startswith("19.95") or out2.startswith("19.94")
+
+
+def test_coerce_timestamp_passes_iso_string():
+    assert coerce_value("2026-04-11T13:24:55Z", "timestamp") == "2026-04-11T13:24:55+00:00"
+    assert coerce_value("2026-04-11T13:24:55+00:00", "timestamp") == "2026-04-11T13:24:55+00:00"
+
+
+def test_coerce_timestamp_bad_raises():
+    try:
+        coerce_value("not-a-date", "timestamp")
+    except TypeCoercionError:
+        return
+    raise AssertionError("expected TypeCoercionError")
+
+
+def test_coerce_boolean():
+    assert coerce_value(True, "boolean") is True
+    assert coerce_value("true", "boolean") is True
+    assert coerce_value("false", "boolean") is False
+    assert coerce_value("1", "boolean") is True
+    assert coerce_value("0", "boolean") is False
+    assert coerce_value(1, "boolean") is True
+    assert coerce_value(0, "boolean") is False
+
+
+def test_coerce_unknown_type_raises():
+    try:
+        coerce_value("x", "bogus_type")
+    except TypeCoercionError:
+        return
+    raise AssertionError("expected TypeCoercionError")

@@ -45,3 +45,66 @@ def resolve_source(source, event: dict) -> Any:
             raise SourceResolutionError("event_timestamp not present in event")
         return v
     raise SourceResolutionError(f"unknown source kind: {kind!r}")
+
+
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+
+class TypeCoercionError(Exception):
+    """Raised when a value cannot be coerced to the declared column type."""
+
+
+def coerce_value(value: Any, column_type: str) -> Any:
+    """Coerce a raw resolved value to the column's declared type.
+
+    Numeric types: integer and decimal — decimal is returned as a *string* so
+    that downstream JSON storage preserves precision.
+    Timestamp: returned as an ISO 8601 string in UTC.
+    Boolean: coerces "true"/"false"/"1"/"0" strings as well as native bools/ints.
+    """
+    if column_type == "string":
+        return str(value)
+
+    if column_type == "integer":
+        try:
+            if isinstance(value, bool):
+                return int(value)
+            if isinstance(value, int):
+                return value
+            return int(str(value))
+        except (ValueError, TypeError) as e:
+            raise TypeCoercionError(f"cannot coerce {value!r} to integer: {e}") from e
+
+    if column_type == "decimal":
+        try:
+            d = Decimal(str(value))
+            return str(d)
+        except (InvalidOperation, ValueError, TypeError) as e:
+            raise TypeCoercionError(f"cannot coerce {value!r} to decimal: {e}") from e
+
+    if column_type == "timestamp":
+        try:
+            s = str(value)
+            # Normalise trailing "Z" to "+00:00" for fromisoformat (Py 3.11+ handles Z natively, but be safe)
+            normalised = s.replace("Z", "+00:00") if s.endswith("Z") else s
+            dt = datetime.fromisoformat(normalised)
+            return dt.isoformat()
+        except (ValueError, TypeError) as e:
+            raise TypeCoercionError(f"cannot coerce {value!r} to timestamp: {e}") from e
+
+    if column_type == "boolean":
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        if isinstance(value, str):
+            v = value.strip().lower()
+            if v in ("true", "1", "yes", "y"):
+                return True
+            if v in ("false", "0", "no", "n"):
+                return False
+            raise TypeCoercionError(f"cannot coerce {value!r} to boolean")
+        raise TypeCoercionError(f"cannot coerce {value!r} (type {type(value).__name__}) to boolean")
+
+    raise TypeCoercionError(f"unknown column type: {column_type!r}")

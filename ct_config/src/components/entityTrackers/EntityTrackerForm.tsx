@@ -65,7 +65,11 @@ export function EntityTrackerForm({ defaultValues: rawDefaults, isEditing, onSub
     ? {
         name: rawDefaults.name,
         entity_type: rawDefaults.entity_type,
-        key_field: rawDefaults.key_field,
+        key_field: rawDefaults.key_field ?? '',
+        key_fields: (rawDefaults.key_fields && rawDefaults.key_fields.length > 0)
+          ? [...rawDefaults.key_fields]
+          : (rawDefaults.key_field ? [rawDefaults.key_field] : ['']),
+        key_separator: rawDefaults.key_separator || ':',
         group_by: rawDefaults.group_by ?? [],
         lifecycle_events: (rawDefaults.lifecycle_events ?? []).map((le) => ({
           name: le.name,
@@ -96,6 +100,8 @@ export function EntityTrackerForm({ defaultValues: rawDefaults, isEditing, onSub
       name: '',
       entity_type: '',
       key_field: '',
+      key_fields: [''],
+      key_separator: ':',
       group_by: [],
       lifecycle_events: [],
       timing_metrics: [],
@@ -104,6 +110,13 @@ export function EntityTrackerForm({ defaultValues: rawDefaults, isEditing, onSub
       active: true,
       description: '',
     },
+  });
+
+  const { fields: keyFieldRows, append: appendKeyField, remove: removeKeyField } = useFieldArray({
+    control,
+    // useFieldArray expects objects but we use a string-array workaround
+    // @ts-expect-error - string-array field array
+    name: 'key_fields',
   });
 
   const { fields: columnFields, append: appendColumn, remove: removeColumn } = useFieldArray({
@@ -144,16 +157,65 @@ export function EntityTrackerForm({ defaultValues: rawDefaults, isEditing, onSub
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <Input label="Name" error={errors.name?.message} {...register('name')} placeholder="e.g., Order" />
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <Input label="Entity Type" error={errors.entity_type?.message} {...register('entity_type')} placeholder="e.g., order" />
-            <Input
-              label="Key Field"
-              error={errors.key_field?.message}
-              {...register('key_field')}
-              placeholder="e.g., data.order_id"
-              style={{ fontFamily: 'monospace', fontSize: 12 }}
-            />
+          <Input label="Entity Type" error={errors.entity_type?.message} {...register('entity_type')} placeholder="e.g., order" />
+
+          <div>
+            <label style={{ display: 'block', fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>
+              Key Fields
+            </label>
+            <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 8 }}>
+              One or more dotted paths into the event payload (e.g. <code style={{ fontSize: 11, background: 'var(--c-bg-subtle)', padding: '1px 4px', borderRadius: 4 }}>data.order_id</code>). When more than one is given, the resolved values are joined with the separator below to form the entity key.
+            </p>
+            {(errors.key_fields as { message?: string } | undefined)?.message && (
+              <p style={{ marginBottom: 6, fontSize: 12, color: '#ef4444' }}>{(errors.key_fields as { message?: string }).message}</p>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {keyFieldRows.map((kf, idx) => (
+                <div key={kf.id} className="flex items-start" style={{ gap: 6 }}>
+                  <div style={{ flex: 1 }}>
+                    <Input
+                      placeholder="e.g., data.order_id"
+                      error={(errors.key_fields as Array<{ message?: string }> | undefined)?.[idx]?.message}
+                      {...register(`key_fields.${idx}` as const)}
+                      style={{ fontFamily: 'monospace', fontSize: 12 }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => keyFieldRows.length > 1 && removeKeyField(idx)}
+                    disabled={keyFieldRows.length <= 1}
+                    style={{
+                      padding: 8, borderRadius: 8, border: 'none', background: 'transparent',
+                      cursor: keyFieldRows.length <= 1 ? 'default' : 'pointer',
+                      color: keyFieldRows.length <= 1 ? 'var(--c-border)' : 'var(--c-text-label)',
+                      marginTop: 1,
+                    }}
+                  >
+                    <X style={{ width: 16, height: 16 }} />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              // @ts-expect-error - string field array append
+              onClick={() => appendKeyField('')}
+              style={{ marginTop: 8 }}
+            >
+              <Plus style={{ width: 14, height: 14 }} />
+              Add Key Field
+            </Button>
           </div>
+
+          <Input
+            label="Key Separator"
+            error={errors.key_separator?.message}
+            {...register('key_separator')}
+            placeholder=":"
+            style={{ fontFamily: 'monospace', fontSize: 12, maxWidth: 120 }}
+          />
           <TextArea label="Description" error={errors.description?.message} {...register('description')} placeholder="What does this entity represent?" />
 
           <div className="flex items-center" style={{ gap: 10 }}>

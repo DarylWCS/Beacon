@@ -120,7 +120,7 @@ export function Dashboard() {
         <StatCard label="Metrics" value={metricCount} icon={<BarChart3 style={{ width: 20, height: 20, color: '#fff' }} />} color="#0d9488" />
         <StatCard label="Tags" value={tagCount} icon={<Tag style={{ width: 20, height: 20, color: '#fff' }} />} color="#eab308" />
         <StatCard label="CDC Mappings" value={cdcCount} icon={<Cable style={{ width: 20, height: 20, color: '#fff' }} />} color="#ec4899" />
-        <StatCard label="Entity Trackers" value={trackerCount} icon={<Timer style={{ width: 20, height: 20, color: '#fff' }} />} color="#f97316" />
+        <StatCard label="Entities" value={trackerCount} icon={<Timer style={{ width: 20, height: 20, color: '#fff' }} />} color="#f97316" />
       </div>
 
       {/* Quick Actions */}

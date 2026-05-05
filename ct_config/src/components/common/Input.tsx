@@ -7,7 +7,7 @@ interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
 }
 
 export const Input = forwardRef<HTMLInputElement, InputProps>(
-  ({ label, error, className, id, type, ...props }, ref) => {
+  ({ label, error, className, id, type, style: extraStyle, ...props }, ref) => {
     const inputId = id || props.name;
     const isPassword = type === 'password';
     const [showPassword, setShowPassword] = useState(false);
@@ -48,6 +48,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
               outline: 'none',
               transition: 'border-color 0.15s',
               background: 'var(--c-bg-input)',
+              ...extraStyle,
             }}
             onFocus={(e) => {
               e.currentTarget.style.borderColor = error ? '#ef4444' : 'var(--c-accent)';

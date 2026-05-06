@@ -20,7 +20,8 @@ target_config (per-feed) carries:
 """
 
 import logging
-from datetime import date, time as _dt_time
+from datetime import date as _dt_date, datetime as _dt_datetime, time as _dt_time
+from datetime import date
 
 import pandas as pd
 import snowflake.connector
@@ -70,14 +71,23 @@ def _q(ident: str) -> str:
 
 
 def _coerce_value(v):
-    """Convert types that pandas/pyarrow can't represent natively.
+    """Stringify date/time-ish values that pandas + write_pandas + Snowflake
+    don't round-trip cleanly.
 
-    datetime.time has no native pandas dtype -- pandas serializes it as int64
-    nanoseconds, and Snowflake then can't cast that back to its TIME column.
-    Send time values as ISO strings instead; Snowflake's TIME column accepts
-    them at COPY time.
+    Specifically: pandas serializes datetime/time as int64 nanoseconds via
+    parquet, and Snowflake's TIMESTAMP_*/TIME columns expect either real
+    timestamp encodings or ISO strings -- the int64 ns gets interpreted as
+    seconds, which lands centuries past valid range and stores garbage that
+    even fails on SELECT.
+
+    ISO strings are unambiguous and parsed by Snowflake at COPY time.
+    Order matters: datetime is a subclass of date, so check it first.
     """
+    if isinstance(v, _dt_datetime):
+        return v.isoformat()
     if isinstance(v, _dt_time):
+        return v.isoformat()
+    if isinstance(v, _dt_date):
         return v.isoformat()
     return v
 

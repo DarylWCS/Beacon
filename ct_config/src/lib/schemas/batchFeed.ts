@@ -18,10 +18,18 @@ export const batchFeedSchema = z
     source_schema: z.string().min(1, 'Source schema is required'),
     source_table: z.string().min(1, 'Source table is required'),
     source_where: z.string().optional().default(''),
+
+    // Destination
+    destination_type: z.enum(['postgres', 'snowflake']).default('postgres'),
     target_schema: z.string().min(1, 'Target schema is required'),
     target_table: z.string().min(1, 'Target table is required'),
-    load_mode: z.enum(['full_refresh', 'incremental']),
+    snowflake_database: z.string().optional().default(''),
+    snowflake_warehouse: z.string().optional().default(''),
+
+    // Load
+    load_mode: z.enum(['full_refresh', 'incremental', 'snapshot_append']),
     watermark_column: z.string().optional().default(''),
+    snapshot_date_column: z.string().optional().default('snapshot_date'),
     schedule_cron: z.string().min(1, 'Schedule is required'),
     enabled: z.boolean().default(true),
     batch_size: z.coerce.number().int().positive().default(5000),
@@ -41,6 +49,20 @@ export const batchFeedSchema = z
         code: z.ZodIssueCode.custom,
         path: ['columns'],
         message: 'Mark at least one column as primary key for incremental upsert',
+      });
+    }
+    if (data.load_mode === 'snapshot_append' && data.destination_type !== 'snowflake') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['load_mode'],
+        message: 'Snapshot append requires Snowflake as the destination',
+      });
+    }
+    if (data.load_mode === 'snapshot_append' && !data.snapshot_date_column) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['snapshot_date_column'],
+        message: 'Snapshot date column name is required',
       });
     }
   });

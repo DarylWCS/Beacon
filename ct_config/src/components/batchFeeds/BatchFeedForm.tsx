@@ -19,9 +19,15 @@ interface BatchFeedFormProps {
 
 const SOURCE_TYPES = [{ value: 'db2', label: 'DB2' }];
 
-const LOAD_MODES: { value: 'full_refresh' | 'incremental'; label: string; hint: string }[] = [
+const DESTINATION_TYPES = [
+  { value: 'postgres', label: 'Postgres (ct_data)' },
+  { value: 'snowflake', label: 'Snowflake' },
+];
+
+const LOAD_MODES: { value: 'full_refresh' | 'incremental' | 'snapshot_append'; label: string; hint: string; requires?: 'snowflake' }[] = [
   { value: 'full_refresh', label: 'Full refresh', hint: 'Truncate target and reload everything each run.' },
   { value: 'incremental', label: 'Incremental', hint: 'Upsert rows where watermark > last seen value.' },
+  { value: 'snapshot_append', label: 'Snapshot append', hint: 'Append a daily snapshot — keeps full history per date.', requires: 'snowflake' },
 ];
 
 const TARGET_TYPE_PRESETS = ['text', 'integer', 'bigint', 'numeric(18,4)', 'boolean', 'timestamptz', 'date'];
@@ -53,10 +59,14 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         source_schema: (defaultValues.source_config?.schema as string) ?? '',
         source_table: (defaultValues.source_config?.table as string) ?? '',
         source_where: (defaultValues.source_config?.where as string) ?? '',
+        destination_type: defaultValues.target_type ?? 'postgres',
         target_schema: defaultValues.target_schema,
         target_table: defaultValues.target_table,
+        snowflake_database: (defaultValues.target_config?.database as string) ?? '',
+        snowflake_warehouse: (defaultValues.target_config?.warehouse as string) ?? '',
         load_mode: defaultValues.load_mode,
         watermark_column: defaultValues.watermark_column ?? '',
+        snapshot_date_column: defaultValues.snapshot_date_column ?? 'snapshot_date',
         schedule_cron: defaultValues.schedule_cron,
         enabled: defaultValues.enabled,
         batch_size: defaultValues.batch_size,
@@ -78,10 +88,14 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         source_schema: 'CSNX',
         source_table: '',
         source_where: '',
-        target_schema: 'master',
+        destination_type: 'postgres',
+        target_schema: 'public',
         target_table: '',
+        snowflake_database: '',
+        snowflake_warehouse: '',
         load_mode: 'full_refresh',
         watermark_column: '',
+        snapshot_date_column: 'snapshot_date',
         schedule_cron: '0 2 * * *',
         enabled: true,
         batch_size: 5000,
@@ -206,9 +220,29 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
       </Card>
 
       {/* Target */}
-      <Card title="Target (Postgres ct_data)">
+      <Card title="Target">
+        <Select
+          label="Destination Type"
+          options={DESTINATION_TYPES}
+          error={errors.destination_type?.message}
+          {...register('destination_type')}
+        />
+        {watch('destination_type') === 'snowflake' && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Input
+              label="Database (optional override)"
+              {...register('snowflake_database')}
+              placeholder="ct_snapshots"
+            />
+            <Input
+              label="Warehouse (optional override)"
+              {...register('snowflake_warehouse')}
+              placeholder="CT_INGEST_WH"
+            />
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <Input label="Schema" {...register('target_schema')} error={errors.target_schema?.message} placeholder="master" />
+          <Input label="Schema" {...register('target_schema')} error={errors.target_schema?.message} placeholder={watch('destination_type') === 'snowflake' ? 'PUBLIC' : 'public'} />
           <Input label="Table" {...register('target_table')} error={errors.target_table?.message} placeholder="scwt_item" />
         </div>
         <div className="flex items-center" style={{ gap: 10 }}>
@@ -241,10 +275,13 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
           <div className="flex" style={{ gap: 8, marginTop: 6 }}>
             {LOAD_MODES.map((mode) => {
               const selected = loadMode === mode.value;
+              const disabled = mode.requires === 'snowflake' && watch('destination_type') !== 'snowflake';
               return (
                 <button
                   key={mode.value}
                   type="button"
+                  disabled={disabled}
+                  title={disabled ? 'Requires Snowflake as destination' : undefined}
                   onClick={() => setValue('load_mode', mode.value)}
                   style={{
                     flex: 1,
@@ -252,11 +289,12 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
                     borderRadius: 8,
                     fontSize: 12,
                     fontFamily: 'inherit',
-                    cursor: 'pointer',
+                    cursor: disabled ? 'not-allowed' : 'pointer',
                     textAlign: 'left',
                     border: selected ? '2px solid var(--c-accent)' : '2px solid var(--c-border)',
                     background: selected ? 'var(--c-accent-light)' : 'transparent',
                     color: selected ? 'var(--c-accent)' : 'var(--c-text-secondary)',
+                    opacity: disabled ? 0.45 : 1,
                   }}
                 >
                   <div style={{ fontWeight: 600 }}>{mode.label}</div>
@@ -265,6 +303,9 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
               );
             })}
           </div>
+          {errors.load_mode && (
+            <p style={{ marginTop: 4, fontSize: 12, color: '#ef4444' }}>{errors.load_mode.message}</p>
+          )}
         </div>
         {loadMode === 'incremental' && (
           <Input
@@ -272,6 +313,14 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
             {...register('watermark_column')}
             error={errors.watermark_column?.message}
             placeholder="last_update_ts"
+          />
+        )}
+        {loadMode === 'snapshot_append' && (
+          <Input
+            label="Snapshot date column"
+            {...register('snapshot_date_column')}
+            error={errors.snapshot_date_column?.message}
+            placeholder="snapshot_date"
           />
         )}
         <Input label="Batch size" type="number" {...register('batch_size')} error={errors.batch_size?.message} />

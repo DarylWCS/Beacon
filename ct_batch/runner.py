@@ -2,11 +2,13 @@
 
 Flow:
   1. Acquire pg advisory lock on the feed (skip if already running).
-  2. Insert batch_feed_runs row (status='running').
-  3. Open Source, optionally create target, build staging table.
-  4. Stream batches from source -> apply transforms -> bulk insert into staging.
-  5. Atomic swap: truncate target, insert from staging, drop staging.
+  2. Insert batch_feed_runs row (status='running') with config_snapshot.
+  3. Open Source and Sink, call sink.begin_run().
+  4. Stream batches from source -> apply transforms -> sink.write_batch().
+  5. sink.commit_run() to finalize (no-op for snapshot_append/incremental).
   6. Update run row (success/failed) and feed.watermark_value on success.
+
+Mode-specific behavior lives in the Sink. The runner is sink-agnostic.
 
 Cancellation is cooperative: the runner checks self._cancel between batches.
 """
@@ -16,19 +18,14 @@ import logging
 import threading
 import time
 import zlib
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from zoneinfo import ZoneInfo
 
-from db import get_config_connection, get_data_connection
-from ddl import (
-    create_staging_table,
-    create_target_table,
-    insert_rows,
-    swap_staging_into_target,
-    table_exists,
-    upsert_rows,
-)
+from db import get_config_connection
 from feed_loader import BatchFeed
-from sources import REGISTRY
+from sinks import REGISTRY as SINK_REGISTRY
+from sinks.base import RunContext
+from sources import REGISTRY as SOURCE_REGISTRY
 from transform import apply_transform
 
 logger = logging.getLogger(__name__)
@@ -65,7 +62,7 @@ class FeedRunner:
                 self._cancel_flags.pop(feed.id, None)
 
     def _run_inner(self, feed: BatchFeed, triggered_by: str, cancel: threading.Event) -> dict:
-        if feed.load_mode not in ("full_refresh", "incremental"):
+        if feed.load_mode not in ("full_refresh", "incremental", "snapshot_append"):
             raise ValueError(f"Unknown load_mode: {feed.load_mode!r}")
 
         config_conn = get_config_connection(self._config)
@@ -86,15 +83,14 @@ class FeedRunner:
             try:
                 run_id = self._insert_run(config_conn, feed, triggered_by)
                 config_conn.commit()
-                logger.info("Started run id=%s for feed=%s mode=%s", run_id, feed.name, feed.load_mode)
+                logger.info(
+                    "Started run id=%s for feed=%s target=%s mode=%s",
+                    run_id, feed.name, feed.target_type, feed.load_mode,
+                )
 
-                if feed.load_mode == "full_refresh":
-                    rows_read, rows_written = self._do_full_refresh(feed, cancel, config_conn, run_id)
-                    new_watermark: str | None = None
-                else:
-                    rows_read, rows_written, new_watermark = self._do_incremental(
-                        feed, cancel, config_conn, run_id
-                    )
+                rows_read, rows_written, new_watermark = self._do_load(
+                    feed, cancel, config_conn, run_id
+                )
 
                 self._mark_success(config_conn, run_id, feed, rows_read, rows_written, new_watermark)
                 config_conn.commit()
@@ -135,63 +131,9 @@ class FeedRunner:
             except Exception:
                 pass
 
-    # --------- full-refresh body ---------
+    # --------- the actual load body, sink-driven ---------
 
-    def _do_full_refresh(
-        self,
-        feed: BatchFeed,
-        cancel: threading.Event,
-        config_conn,
-        run_id: int,
-    ) -> tuple[int, int]:
-        if not feed.columns:
-            raise ValueError(f"Feed {feed.name} has no column mappings")
-
-        source = REGISTRY.create(feed.source_type, self._config)
-        source.open()
-
-        data_conn = get_data_connection(self._config)
-        rows_read = 0
-        rows_written = 0
-        staging_name = f"{feed.target_table}__stg"
-
-        try:
-            if feed.auto_create_target and not table_exists(data_conn, feed.target_schema, feed.target_table):
-                create_target_table(data_conn, feed.target_schema, feed.target_table, feed.columns)
-                data_conn.commit()
-
-            create_staging_table(data_conn, feed.target_schema, feed.target_table, staging_name, feed.columns)
-            data_conn.commit()
-
-            batch_no = 0
-            for batch in source.fetch(feed.source_config, None, None, feed.batch_size):
-                if cancel.is_set():
-                    raise RunCancelled()
-                batch_no += 1
-                rows_read += len(batch)
-                mapped = [_map_row(row, feed) for row in batch]
-                rows_written += insert_rows(data_conn, feed.target_schema, staging_name, feed.columns, mapped)
-                data_conn.commit()
-                self._update_run_progress(config_conn, run_id, rows_read, rows_written)
-                logger.info("feed=%s batch=%d read=%d written=%d", feed.name, batch_no, rows_read, rows_written)
-
-            swap_staging_into_target(data_conn, feed.target_schema, feed.target_table, staging_name)
-
-        finally:
-            try:
-                source.close()
-            except Exception:
-                pass
-            try:
-                data_conn.close()
-            except Exception:
-                pass
-
-        return rows_read, rows_written
-
-    # --------- incremental body ---------
-
-    def _do_incremental(
+    def _do_load(
         self,
         feed: BatchFeed,
         cancel: threading.Event,
@@ -200,68 +142,70 @@ class FeedRunner:
     ) -> tuple[int, int, str | None]:
         if not feed.columns:
             raise ValueError(f"Feed {feed.name} has no column mappings")
-        if not feed.watermark_column:
-            raise ValueError(f"Feed {feed.name} has load_mode=incremental but no watermark_column")
-        if not feed.primary_key_columns:
-            raise ValueError(
-                f"Feed {feed.name} has load_mode=incremental but no primary_key_columns "
-                "(required for ON CONFLICT upsert)"
-            )
 
-        # Find the source column whose target maps to the watermark target.
-        # We want max(watermark_target_value) across loaded rows. Simpler: track
-        # max of the *source* column matching watermark_column when present;
-        # otherwise the target column with the same name.
-        wm_col = feed.watermark_column
-        wm_source_col = _resolve_watermark_source(feed, wm_col)
+        # Watermark tracking is source-side and only meaningful for incremental.
+        wm_source_col: str | None = None
+        wm_value: str | None = None
+        if feed.load_mode == "incremental":
+            if not feed.watermark_column:
+                raise ValueError(f"Feed {feed.name} has load_mode=incremental but no watermark_column")
+            wm_source_col = _resolve_watermark_source(feed, feed.watermark_column)
+            wm_value = feed.watermark_value
 
-        source = REGISTRY.create(feed.source_type, self._config)
-        source.open()
+        snapshot_date = _today_in_local_tz() if feed.load_mode == "snapshot_append" else None
+        ctx = RunContext(snapshot_date=snapshot_date)
 
-        data_conn = get_data_connection(self._config)
+        source = SOURCE_REGISTRY.create(feed.source_type, self._config)
+        sink = SINK_REGISTRY.create(feed.target_type, self._config)
+
         rows_read = 0
         rows_written = 0
         max_wm: object = None
 
+        source.open()
+        sink.open()
+        sink_started = False
         try:
-            if feed.auto_create_target and not table_exists(data_conn, feed.target_schema, feed.target_table):
-                create_target_table(data_conn, feed.target_schema, feed.target_table, feed.columns)
-                data_conn.commit()
+            sink.begin_run(feed, ctx)
+            sink_started = True
 
-            for batch in source.fetch(
-                feed.source_config,
-                wm_source_col,
-                feed.watermark_value,
-                feed.batch_size,
-            ):
+            batch_no = 0
+            for batch in source.fetch(feed.source_config, wm_source_col, wm_value, feed.batch_size):
                 if cancel.is_set():
                     raise RunCancelled()
+                batch_no += 1
                 rows_read += len(batch)
-                for row in batch:
-                    raw_wm = row.get(wm_source_col)
-                    if raw_wm is not None and (max_wm is None or raw_wm > max_wm):
-                        max_wm = raw_wm
+
+                if wm_source_col is not None:
+                    for row in batch:
+                        raw_wm = row.get(wm_source_col)
+                        if raw_wm is not None and (max_wm is None or raw_wm > max_wm):
+                            max_wm = raw_wm
 
                 mapped = [_map_row(row, feed) for row in batch]
-                rows_written += upsert_rows(
-                    data_conn,
-                    feed.target_schema,
-                    feed.target_table,
-                    feed.columns,
-                    feed.primary_key_columns,
-                    mapped,
-                )
-                data_conn.commit()
+                rows_written += sink.write_batch(feed, ctx, mapped)
                 self._update_run_progress(config_conn, run_id, rows_read, rows_written)
-                logger.info("feed=%s read=%d written=%d", feed.name, rows_read, rows_written)
+                logger.info(
+                    "feed=%s batch=%d read=%d written=%d",
+                    feed.name, batch_no, rows_read, rows_written,
+                )
 
+            sink.commit_run(feed, ctx)
+
+        except Exception:
+            if sink_started:
+                try:
+                    sink.rollback_run(feed, ctx)
+                except Exception:
+                    logger.warning("sink.rollback_run failed", exc_info=True)
+            raise
         finally:
             try:
                 source.close()
             except Exception:
                 pass
             try:
-                data_conn.close()
+                sink.close()
             except Exception:
                 pass
 
@@ -284,8 +228,6 @@ class FeedRunner:
             cur.close()
 
     def _update_run_progress(self, conn, run_id: int, rows_read: int, rows_written: int) -> None:
-        """Per-batch progress write so the UI's auto-refreshing run history
-        shows live numbers rather than 0/0 until completion."""
         cur = conn.cursor()
         try:
             cur.execute(
@@ -316,7 +258,6 @@ class FeedRunner:
                 "WHERE id=%s",
                 (datetime.now(timezone.utc), rows_read, rows_written, new_watermark, run_id),
             )
-            # Incremental: advance the feed's watermark only if a higher value was seen.
             if feed.load_mode == "incremental" and new_watermark is not None:
                 cur.execute(
                     "UPDATE batch_feeds SET watermark_value=%s, updated_at=now() WHERE id=%s",
@@ -354,6 +295,9 @@ class FeedRunner:
             cur.close()
 
 
+# --------- helpers ---------
+
+
 def _map_row(row: dict, feed: BatchFeed) -> dict:
     out: dict = {}
     for c in feed.columns:
@@ -363,24 +307,33 @@ def _map_row(row: dict, feed: BatchFeed) -> dict:
 
 
 def _advisory_key(feed_id: str) -> int:
-    # crc32 fits in int64 trivially and is stable across processes
     return zlib.crc32(feed_id.encode("utf-8"))
 
 
-def _build_snapshot(feed: BatchFeed) -> dict:
-    """Capture the resolved feed config the runner is actually using.
+def _today_in_local_tz() -> date:
+    """Snapshot date is the current calendar date in the container's timezone
+    (set by the TZ env var, currently America/Chicago). Stored as DATE so
+    multiple runs on the same calendar day land on the same partition."""
+    import os
+    tz_name = os.getenv("TZ") or "UTC"
+    try:
+        return datetime.now(ZoneInfo(tz_name)).date()
+    except Exception:
+        return datetime.now(timezone.utc).date()
 
-    Stored in batch_feed_runs.config_snapshot so the run-history UI can show
-    "this run targeted public.location" -- self-diagnoses stale-cache or
-    mid-edit issues without needing to grep logs.
-    """
+
+def _build_snapshot(feed: BatchFeed) -> dict:
+    """Capture the resolved feed config the runner is actually using."""
     return {
         "source_type": feed.source_type,
         "source_config": dict(feed.source_config or {}),
+        "target_type": feed.target_type,
+        "target_config": dict(feed.target_config or {}),
         "target_schema": feed.target_schema,
         "target_table": feed.target_table,
         "load_mode": feed.load_mode,
         "watermark_column": feed.watermark_column,
+        "snapshot_date_column": feed.snapshot_date_column,
         "primary_key_columns": list(feed.primary_key_columns or []),
         "schedule_cron": feed.schedule_cron,
         "batch_size": feed.batch_size,
@@ -392,8 +345,7 @@ def _build_snapshot(feed: BatchFeed) -> dict:
 
 def _safe_rollback(conn) -> None:
     """pg8000 does not auto-rollback after a failed statement -- subsequent
-    statements get 'in failed transaction block' until rollback is issued.
-    """
+    statements get 'in failed transaction block' until rollback is issued."""
     try:
         conn.rollback()
     except Exception:
@@ -401,11 +353,6 @@ def _safe_rollback(conn) -> None:
 
 
 def _resolve_watermark_source(feed: BatchFeed, watermark_target: str) -> str:
-    """Map the target watermark column back to its source column.
-
-    Falls through to the watermark column name itself if it isn't in the column
-    list (operators may pick a source column that isn't being persisted).
-    """
     for c in feed.columns:
         if c.target_column == watermark_target:
             return c.source_column
@@ -413,10 +360,6 @@ def _resolve_watermark_source(feed: BatchFeed, watermark_target: str) -> str:
 
 
 def _stringify_watermark(value: object) -> str | None:
-    """Serialize a watermark to its persisted text form.
-
-    datetime objects use ISO-8601; everything else uses str().
-    """
     if value is None:
         return None
     if isinstance(value, datetime):

@@ -111,7 +111,7 @@ export function BatchFeedEditPage() {
           loading={updateMutation.isPending}
         />
         <div style={{ marginTop: 16 }}>
-          <RunHistoryPanel feedId={feed.id} currentTarget={`${feed.target_schema}.${feed.target_table}`} />
+          <RunHistoryPanel feedId={feed.id} currentTarget={`${feed.target_type}: ${feed.target_schema}.${feed.target_table}`} />
         </div>
       </div>
 

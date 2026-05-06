@@ -1,4 +1,5 @@
-export type LoadMode = 'full_refresh' | 'incremental';
+export type LoadMode = 'full_refresh' | 'incremental' | 'snapshot_append';
+export type TargetType = 'postgres' | 'snowflake';
 export type RunStatus = 'running' | 'success' | 'failed' | 'cancelled';
 export type TriggeredBy = 'schedule' | 'manual' | 'api';
 
@@ -20,11 +21,14 @@ export interface BatchFeed {
   description: string | null;
   source_type: string;
   source_config: Record<string, unknown>;
+  target_type: TargetType;
+  target_config: Record<string, unknown>;
   target_schema: string;
   target_table: string;
   load_mode: LoadMode;
   watermark_column: string | null;
   watermark_value: string | null;
+  snapshot_date_column: string | null;
   primary_key_columns: string[];
   schedule_cron: string;
   enabled: boolean;
@@ -40,10 +44,13 @@ export interface BatchFeedCreate {
   description?: string | null;
   source_type: string;
   source_config: Record<string, unknown>;
+  target_type?: TargetType;
+  target_config?: Record<string, unknown>;
   target_schema: string;
   target_table: string;
   load_mode: LoadMode;
   watermark_column?: string | null;
+  snapshot_date_column?: string | null;
   primary_key_columns?: string[];
   schedule_cron: string;
   enabled?: boolean;
@@ -57,10 +64,13 @@ export type BatchFeedUpdate = Partial<BatchFeedCreate>;
 export interface BatchFeedRunConfigSnapshot {
   source_type?: string;
   source_config?: Record<string, unknown>;
+  target_type?: TargetType;
+  target_config?: Record<string, unknown>;
   target_schema?: string;
   target_table?: string;
   load_mode?: LoadMode;
   watermark_column?: string | null;
+  snapshot_date_column?: string | null;
   primary_key_columns?: string[];
   schedule_cron?: string;
   batch_size?: number;

@@ -6,7 +6,7 @@ import type { BatchFeedRun, RunStatus, BatchFeedRunConfigSnapshot } from '../../
 
 interface Props {
   feedId: string;
-  currentTarget: string;
+  currentTarget: string; // includes target_type prefix, e.g., "postgres: public.location"
 }
 
 const STATUS_VARIANT: Record<RunStatus, 'success' | 'danger' | 'warning' | 'info' | 'default'> = {
@@ -55,7 +55,9 @@ function RunRow({ run, currentTarget }: { run: BatchFeedRun; currentTarget: stri
   const finished = run.finished_at ? new Date(run.finished_at) : null;
   const durationMs = finished ? finished.getTime() - started.getTime() : null;
   const snap = run.config_snapshot ?? {};
-  const ranTarget = snap.target_schema && snap.target_table ? `${snap.target_schema}.${snap.target_table}` : null;
+  const ranTarget = snap.target_schema && snap.target_table
+    ? `${snap.target_type ?? 'postgres'}: ${snap.target_schema}.${snap.target_table}`
+    : null;
   const targetMismatch = ranTarget && currentTarget && ranTarget !== currentTarget;
 
   return (
@@ -116,19 +118,36 @@ function RunRow({ run, currentTarget }: { run: BatchFeedRun; currentTarget: stri
 
 function RunDetails({ run, snap }: { run: BatchFeedRun; snap: BatchFeedRunConfigSnapshot }) {
   const sourceCfg = snap.source_config ?? {};
+  const targetCfg = snap.target_config ?? {};
+  const targetLabel = (() => {
+    if (snap.target_type === 'snowflake') {
+      const db = (targetCfg.database as string) ?? '?';
+      return `snowflake: ${db}.${snap.target_schema ?? '?'}.${snap.target_table ?? '?'}`;
+    }
+    return snap.target_schema && snap.target_table ? `postgres: ${snap.target_schema}.${snap.target_table}` : '—';
+  })();
   const items: [string, React.ReactNode][] = [
     ['Source', snap.source_type ? `${snap.source_type}: ${(sourceCfg.schema as string) ?? '?'}.${(sourceCfg.table as string) ?? '?'}` : '—'],
     ['Where', (sourceCfg.where as string) || '—'],
-    ['Target', snap.target_schema && snap.target_table ? `${snap.target_schema}.${snap.target_table}` : '—'],
+    ['Target', targetLabel],
     ['Load mode', snap.load_mode ?? '—'],
-    ['Watermark column', snap.watermark_column ?? '—'],
-    ['Watermark before → after', `${run.watermark_before ?? '—'} → ${run.watermark_after ?? '—'}`],
+  ];
+  if (snap.load_mode === 'incremental') {
+    items.push(
+      ['Watermark column', snap.watermark_column ?? '—'],
+      ['Watermark before → after', `${run.watermark_before ?? '—'} → ${run.watermark_after ?? '—'}`],
+    );
+  }
+  if (snap.load_mode === 'snapshot_append') {
+    items.push(['Snapshot date column', snap.snapshot_date_column ?? 'snapshot_date']);
+  }
+  items.push(
     ['Primary keys', snap.primary_key_columns?.length ? snap.primary_key_columns.join(', ') : '—'],
     ['Schedule', snap.schedule_cron ?? '—'],
     ['Batch size', snap.batch_size ?? '—'],
     ['Columns mapped', snap.column_count ?? '—'],
     ['Feed last updated', snap.feed_updated_at ?? '—'],
-  ];
+  );
 
   return (
     <div

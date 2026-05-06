@@ -160,8 +160,16 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: "8002"
       TZ: America/Chicago
+      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
+      SNOWFLAKE_USER: ${SNOWFLAKE_USER}
+      SNOWFLAKE_PRIVATE_KEY_PATH: /app/snowflake_key.p8
+      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
+      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-CT_INGEST_WH}
+      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-CT_INGEST_ROLE}
+      SNOWFLAKE_SNAPSHOT_DATABASE: ${SNOWFLAKE_SNAPSHOT_DATABASE:-ct_snapshots}
     volumes:
       - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
+      - ./snowflake_key.p8:/app/snowflake_key.p8:ro
     restart: unless-stopped
 
 volumes:

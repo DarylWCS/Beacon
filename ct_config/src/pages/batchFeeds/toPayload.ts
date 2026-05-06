@@ -10,6 +10,14 @@ export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate 
     sourceConfig.where = data.source_where.trim();
   }
 
+  const targetConfig: Record<string, unknown> = {};
+  if (data.destination_type === 'snowflake') {
+    if (data.snowflake_database?.trim()) targetConfig.database = data.snowflake_database.trim();
+    if (data.snowflake_warehouse?.trim()) targetConfig.warehouse = data.snowflake_warehouse.trim();
+    targetConfig.schema = data.target_schema;
+    targetConfig.table = data.target_table;
+  }
+
   const primaryKeyColumns = data.columns.filter((c) => c.is_primary_key).map((c) => c.target_column);
 
   return {
@@ -17,10 +25,13 @@ export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate 
     description: data.description || null,
     source_type: data.source_type,
     source_config: sourceConfig,
+    target_type: data.destination_type,
+    target_config: targetConfig,
     target_schema: data.target_schema,
     target_table: data.target_table,
     load_mode: data.load_mode,
     watermark_column: data.load_mode === 'incremental' ? data.watermark_column || null : null,
+    snapshot_date_column: data.load_mode === 'snapshot_append' ? data.snapshot_date_column || 'snapshot_date' : null,
     primary_key_columns: primaryKeyColumns,
     schedule_cron: data.schedule_cron,
     enabled: data.enabled,

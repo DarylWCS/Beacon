@@ -3,7 +3,8 @@ from datetime import datetime
 from typing import Literal
 
 
-LoadMode = Literal["full_refresh", "incremental"]
+LoadMode = Literal["full_refresh", "incremental", "snapshot_append"]
+TargetType = Literal["postgres", "snowflake"]
 RunStatus = Literal["running", "success", "failed", "cancelled"]
 TriggeredBy = Literal["schedule", "manual", "api"]
 
@@ -30,10 +31,13 @@ class BatchFeedBase(BaseModel):
     description: str | None = None
     source_type: str
     source_config: dict = Field(default_factory=dict)
+    target_type: TargetType = "postgres"
+    target_config: dict = Field(default_factory=dict)
     target_schema: str
     target_table: str
     load_mode: LoadMode
     watermark_column: str | None = None
+    snapshot_date_column: str | None = None
     primary_key_columns: list[str] = Field(default_factory=list)
     schedule_cron: str
     enabled: bool = True
@@ -42,9 +46,11 @@ class BatchFeedBase(BaseModel):
     columns: list[BatchFeedColumnSchema] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def _check_incremental_watermark(self) -> "BatchFeedBase":
+    def _check_load_mode_requirements(self) -> "BatchFeedBase":
         if self.load_mode == "incremental" and not self.watermark_column:
             raise ValueError("watermark_column is required when load_mode='incremental'")
+        if self.load_mode == "snapshot_append" and self.target_type != "snowflake":
+            raise ValueError("load_mode='snapshot_append' is only supported with target_type='snowflake'")
         return self
 
 
@@ -57,10 +63,13 @@ class BatchFeedUpdate(BaseModel):
     description: str | None = None
     source_type: str | None = None
     source_config: dict | None = None
+    target_type: TargetType | None = None
+    target_config: dict | None = None
     target_schema: str | None = None
     target_table: str | None = None
     load_mode: LoadMode | None = None
     watermark_column: str | None = None
+    snapshot_date_column: str | None = None
     primary_key_columns: list[str] | None = None
     schedule_cron: str | None = None
     enabled: bool | None = None

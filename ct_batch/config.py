@@ -24,3 +24,12 @@ class Config:
     # Control-plane HTTP server
     api_host: str = field(default_factory=lambda: os.getenv("API_HOST", "0.0.0.0"))
     api_port: int = field(default_factory=lambda: int(os.getenv("API_PORT", "8002")))
+
+    # Snowflake (for snapshot feeds; reuses event-store key + account)
+    snowflake_account: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_ACCOUNT", ""))
+    snowflake_user: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_USER", ""))
+    snowflake_private_key_path: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_PRIVATE_KEY_PATH", ""))
+    snowflake_private_key_passphrase: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_PRIVATE_KEY_PASSPHRASE", ""))
+    snowflake_warehouse: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_WAREHOUSE", "CT_INGEST_WH"))
+    snowflake_role: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_ROLE", "CT_INGEST_ROLE"))
+    snowflake_snapshot_database: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_SNAPSHOT_DATABASE", "ct_snapshots"))

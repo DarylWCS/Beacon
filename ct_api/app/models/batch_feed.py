@@ -10,7 +10,7 @@ class BatchFeed(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("name", name="batch_feeds_name_key"),
         CheckConstraint(
-            "load_mode in ('full_refresh','incremental')",
+            "load_mode in ('full_refresh','incremental','snapshot_append')",
             name="batch_feeds_load_mode_check",
         ),
         CheckConstraint(
@@ -24,10 +24,13 @@ class BatchFeed(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
     source_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    target_type: Mapped[str] = mapped_column(String(50), nullable=False, default="postgres", server_default=text("'postgres'"))
+    target_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
     target_schema: Mapped[str] = mapped_column(String(100), nullable=False)
     target_table: Mapped[str] = mapped_column(String(100), nullable=False)
     load_mode: Mapped[str] = mapped_column(String(20), nullable=False)
     watermark_column: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    snapshot_date_column: Mapped[str | None] = mapped_column(String(100), nullable=True)
     watermark_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     primary_key_columns: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
     schedule_cron: Mapped[str] = mapped_column(String(100), nullable=False)

@@ -33,7 +33,7 @@ export function BatchFeedListPage() {
       header: 'Target',
       render: (f) => (
         <span style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--c-text-secondary)' }}>
-          {f.target_schema}.{f.target_table}
+          {f.target_type}: {f.target_schema}.{f.target_table}
         </span>
       ),
     },

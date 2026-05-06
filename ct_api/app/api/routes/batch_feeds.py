@@ -60,10 +60,13 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
         description=data.description,
         source_type=data.source_type,
         source_config=data.source_config,
+        target_type=data.target_type,
+        target_config=data.target_config,
         target_schema=data.target_schema,
         target_table=data.target_table,
         load_mode=data.load_mode,
         watermark_column=data.watermark_column,
+        snapshot_date_column=data.snapshot_date_column,
         primary_key_columns=data.primary_key_columns,
         schedule_cron=data.schedule_cron,
         enabled=data.enabled,
@@ -91,8 +94,11 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
 
     new_load_mode = update_data.get("load_mode", feed.load_mode)
     new_watermark = update_data.get("watermark_column", feed.watermark_column)
+    new_target_type = update_data.get("target_type", feed.target_type)
     if new_load_mode == "incremental" and not new_watermark:
         raise HTTPException(400, "watermark_column is required when load_mode='incremental'")
+    if new_load_mode == "snapshot_append" and new_target_type != "snowflake":
+        raise HTTPException(400, "load_mode='snapshot_append' is only supported with target_type='snowflake'")
 
     for key, value in update_data.items():
         setattr(feed, key, value)

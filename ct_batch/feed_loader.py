@@ -30,14 +30,17 @@ class BatchFeed:
     source_config: dict
     target_schema: str
     target_table: str
-    load_mode: str  # 'full_refresh' | 'incremental'
+    load_mode: str  # 'full_refresh' | 'incremental' | 'snapshot_append'
     schedule_cron: str
     enabled: bool
     batch_size: int
     auto_create_target: bool
+    target_type: str = "postgres"  # 'postgres' | 'snowflake'
+    target_config: dict = field(default_factory=dict)
     primary_key_columns: list[str] = field(default_factory=list)
     watermark_column: str | None = None
     watermark_value: str | None = None
+    snapshot_date_column: str | None = None
     columns: list[BatchFeedColumn] = field(default_factory=list)
     description: str | None = None
     updated_at: str | None = None
@@ -63,6 +66,8 @@ def _parse_feed(item: dict) -> BatchFeed:
         name=item["name"],
         source_type=item["source_type"],
         source_config=item.get("source_config") or {},
+        target_type=item.get("target_type") or "postgres",
+        target_config=item.get("target_config") or {},
         target_schema=item["target_schema"],
         target_table=item["target_table"],
         load_mode=item["load_mode"],
@@ -73,6 +78,7 @@ def _parse_feed(item: dict) -> BatchFeed:
         primary_key_columns=item.get("primary_key_columns") or [],
         watermark_column=item.get("watermark_column"),
         watermark_value=item.get("watermark_value"),
+        snapshot_date_column=item.get("snapshot_date_column"),
         columns=cols,
         description=item.get("description"),
         updated_at=item.get("updated_at"),

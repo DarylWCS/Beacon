@@ -13,7 +13,7 @@ because feed names come from user input.
 
 import logging
 import re
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 
 import clickhouse_connect
 
@@ -282,12 +282,13 @@ class ClickHouseSink:
                 + f"ORDER BY {order_by}"
             )
             self._client.command(sql)
+            logger.info("ClickHouse incremental: %s.%s ready", db, table)
 
     def _write_incremental(self, feed, ctx: RunContext, rows: list[dict]) -> int:
         db = feed.target_schema
         table = feed.target_table
         col_names = [c.target_column for c in feed.columns] + ["_version"]
-        version = datetime.utcnow()
+        version = datetime.now(tz=timezone.utc)
         tuples = [
             tuple(r.get(c.target_column) for c in feed.columns) + (version,)
             for r in rows

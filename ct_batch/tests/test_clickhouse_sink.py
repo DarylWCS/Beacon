@@ -97,3 +97,137 @@ def test_type_mapping_nullable_wraps():
     assert _to_clickhouse_type("INTEGER", nullable=True) == "Nullable(Int32)"
     assert _to_clickhouse_type("TEXT", nullable=True) == "Nullable(String)"
     assert _to_clickhouse_type("NUMERIC(18,4)", nullable=True) == "Nullable(Decimal(18, 4))"
+
+
+from sinks.clickhouse import ClickHouseSink  # noqa: E402
+
+from dataclasses import dataclass, field
+from sinks.base import RunContext
+
+
+@dataclass
+class _CfgStub:
+    clickhouse_host: str = "ch.example.com"
+    clickhouse_port: int = 8443
+    clickhouse_user: str = "u"
+    clickhouse_password: str = "p"
+    clickhouse_database: str = "default"
+    clickhouse_secure: bool = True
+
+
+@dataclass
+class _ColStub:
+    source_column: str
+    target_column: str
+    target_type: str
+    nullable: bool = True
+    is_primary_key: bool = False
+    ordinal: int = 0
+    transform: str | None = None
+    source_type: str | None = None
+
+
+@dataclass
+class _FeedStub:
+    name: str = "f"
+    load_mode: str = "snapshot_append"
+    target_schema: str = "public"
+    target_table: str = "pallet_state"
+    columns: list = field(default_factory=list)
+    primary_key_columns: list = field(default_factory=list)
+    auto_create_target: bool = True
+    batch_size: int = 1000
+    snapshot_date_column: str | None = None
+
+
+def _new_sink_with_client(client):
+    sink = ClickHouseSink.__new__(ClickHouseSink)
+    sink._config = _CfgStub()
+    sink._client = client
+    return sink
+
+
+def test_open_creates_client_with_creds():
+    captured = {}
+
+    def fake_get_client(**kwargs):
+        captured.update(kwargs)
+        return _FakeClient()
+
+    sys.modules["clickhouse_connect"].get_client = fake_get_client
+
+    cfg = _CfgStub(clickhouse_host="h", clickhouse_user="user", clickhouse_password="pw")
+    sink = ClickHouseSink(cfg)
+    sink.open()
+    assert sink._client is not None
+    assert captured["host"] == "h"
+    assert captured["username"] == "user"
+    assert captured["password"] == "pw"
+    assert captured["port"] == 8443
+    assert captured["secure"] is True
+
+
+def test_open_raises_on_missing_host():
+    sink = ClickHouseSink(_CfgStub(clickhouse_host=""))
+    try:
+        sink.open()
+    except RuntimeError as e:
+        assert "CLICKHOUSE_HOST" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
+def test_open_raises_on_missing_user():
+    sink = ClickHouseSink(_CfgStub(clickhouse_user=""))
+    try:
+        sink.open()
+    except RuntimeError as e:
+        assert "CLICKHOUSE_USER" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
+def test_open_raises_on_missing_password():
+    sink = ClickHouseSink(_CfgStub(clickhouse_password=""))
+    try:
+        sink.open()
+    except RuntimeError as e:
+        assert "CLICKHOUSE_PASSWORD" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
+def test_open_is_idempotent():
+    """Calling open twice doesn't reconnect."""
+    calls = []
+
+    def fake_get_client(**kwargs):
+        calls.append(kwargs)
+        return _FakeClient()
+
+    sys.modules["clickhouse_connect"].get_client = fake_get_client
+
+    sink = ClickHouseSink(_CfgStub())
+    sink.open()
+    sink.open()
+    assert len(calls) == 1
+
+
+def test_close_calls_underlying_close():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    sink.close()
+    assert client.closed
+    assert sink._client is None
+
+
+def test_begin_run_rejects_unknown_load_mode():
+    sink = _new_sink_with_client(_FakeClient())
+    feed = _FeedStub(load_mode="bogus")
+    ctx = RunContext()
+    try:
+        sink.begin_run(feed, ctx)
+    except ValueError as e:
+        assert "load_mode" in str(e).lower()
+    else:
+        raise AssertionError("expected ValueError")

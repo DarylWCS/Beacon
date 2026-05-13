@@ -231,3 +231,117 @@ def test_begin_run_rejects_unknown_load_mode():
         assert "load_mode" in str(e).lower()
     else:
         raise AssertionError("expected ValueError")
+
+
+from datetime import date
+
+
+def _snapshot_feed():
+    cols = [
+        _ColStub("id", "id", "INTEGER", nullable=False, is_primary_key=True),
+        _ColStub("name", "name", "TEXT", nullable=True),
+    ]
+    return _FeedStub(
+        name="pallets",
+        load_mode="snapshot_append",
+        target_schema="public",
+        target_table="pallet_state",
+        columns=cols,
+        primary_key_columns=["id"],
+        auto_create_target=True,
+    )
+
+
+def test_snapshot_append_begin_creates_db_table_and_drops_today():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS `public`" in joined
+    assert "CREATE TABLE IF NOT EXISTS `public`.`pallet_state`" in joined
+    assert "ReplacingMergeTree" in joined
+    assert "PARTITION BY snapshot_date" in joined
+    # ORDER BY uses pk columns then snapshot_date
+    assert "ORDER BY (`id`, snapshot_date)" in joined
+    # snapshot_date column
+    assert "`snapshot_date` Date" in joined
+    # column types: id non-null Int32, name nullable String
+    assert "`id` Int32" in joined
+    assert "`name` Nullable(String)" in joined
+    # DROP PARTITION today
+    assert "ALTER TABLE `public`.`pallet_state` DROP PARTITION '2026-05-13'" in joined
+
+
+def test_snapshot_append_begin_no_pk_orders_by_snapshot_date_only():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    feed.primary_key_columns = []
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    assert "ORDER BY (snapshot_date)" in joined
+
+
+def test_snapshot_append_begin_skips_create_when_auto_create_false():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    feed.auto_create_target = False
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE" not in joined
+    assert "CREATE TABLE" not in joined
+    # But still does DROP PARTITION
+    assert "DROP PARTITION '2026-05-13'" in joined
+
+
+def test_snapshot_append_begin_requires_snapshot_date_in_ctx():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    try:
+        sink.begin_run(feed, RunContext(snapshot_date=None))
+    except ValueError as e:
+        assert "snapshot_date" in str(e)
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_snapshot_append_write_batch_inserts_with_snapshot_date():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    rows = [{"id": 1, "name": "A"}, {"id": 2, "name": None}]
+    written = sink.write_batch(feed, ctx, rows)
+    assert written == 2
+    assert len(client.inserts) == 1
+    call = client.inserts[0]
+    assert call["table"] == "`public`.`pallet_state`"
+    assert call["columns"] == ["id", "name", "snapshot_date"]
+    assert call["rows"][0] == (1, "A", date(2026, 5, 13))
+    assert call["rows"][1] == (2, None, date(2026, 5, 13))
+
+
+def test_snapshot_append_write_empty_batch_is_noop():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    assert sink.write_batch(feed, ctx, []) == 0
+    assert client.inserts == []
+
+
+def test_snapshot_append_commit_and_rollback_are_noops():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.commit_run(feed, ctx)
+    sink.rollback_run(feed, ctx)
+    assert client.commands == []
+    assert client.inserts == []

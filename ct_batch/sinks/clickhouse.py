@@ -143,8 +143,56 @@ class ClickHouseSink:
 
     # ---- mode bodies (stubs, filled in by later tasks) ---------------
 
-    def _begin_snapshot_append(self, feed, ctx): raise NotImplementedError
-    def _write_snapshot_append(self, feed, ctx, rows): raise NotImplementedError
+    def _begin_snapshot_append(self, feed, ctx: RunContext) -> None:
+        if ctx.snapshot_date is None:
+            raise ValueError("snapshot_append requires ctx.snapshot_date to be set")
+        db = feed.target_schema
+        table = feed.target_table
+        snap_col = feed.snapshot_date_column or "snapshot_date"
+        if feed.auto_create_target:
+            self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(db)}")
+            self._create_snapshot_table(db, table, feed.columns, feed.primary_key_columns, snap_col)
+        self._client.command(
+            f"ALTER TABLE {_q(db)}.{_q(table)} DROP PARTITION '{ctx.snapshot_date.isoformat()}'"
+        )
+        logger.info(
+            "ClickHouse snapshot_append: %s.%s dropped partition %s",
+            db, table, ctx.snapshot_date,
+        )
+
+    def _write_snapshot_append(self, feed, ctx: RunContext, rows: list[dict]) -> int:
+        db = feed.target_schema
+        table = feed.target_table
+        snap_col = feed.snapshot_date_column or "snapshot_date"
+        col_names = [c.target_column for c in feed.columns] + [snap_col]
+        snap_date = ctx.snapshot_date
+        tuples = [
+            tuple(r.get(c.target_column) for c in feed.columns) + (snap_date,)
+            for r in rows
+        ]
+        self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
+        return len(tuples)
+
+    def _create_snapshot_table(self, db, table, columns, pk_cols, snap_col):
+        col_defs = [
+            f"{_q(c.target_column)} {_to_clickhouse_type(c.target_type, c.nullable)}"
+            for c in columns
+        ]
+        col_defs.append(f"{_q(snap_col)} Date")
+        if pk_cols:
+            order_by = "(" + ", ".join(_q(c) for c in pk_cols) + ", snapshot_date)"
+        else:
+            order_by = "(snapshot_date)"
+        sql = (
+            f"CREATE TABLE IF NOT EXISTS {_q(db)}.{_q(table)} (\n  "
+            + ",\n  ".join(col_defs)
+            + "\n)\n"
+            + "ENGINE = ReplacingMergeTree\n"
+            + "PARTITION BY snapshot_date\n"
+            + f"ORDER BY {order_by}"
+        )
+        self._client.command(sql)
+
     def _begin_full_refresh(self, feed, ctx): raise NotImplementedError
     def _write_full_refresh(self, feed, ctx, rows): raise NotImplementedError
     def _commit_full_refresh(self, feed, ctx): raise NotImplementedError

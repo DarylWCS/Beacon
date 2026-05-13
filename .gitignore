@@ -34,3 +34,6 @@ snowflake_key.pub
 .vscode/
 *.swp
 *.swo
+
+# Superpowers plugin scratch state
+.superpowers/

@@ -1,0 +1,65 @@
+"""Tests for ClickHouseSink (fake-client assertions)."""
+
+import json
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class _FakeClient:
+    def __init__(self):
+        self.commands: list[str] = []
+        self.inserts: list[dict] = []
+        self.closed = False
+
+    def command(self, sql):
+        self.commands.append(sql)
+
+    def insert(self, table, rows, column_names=None):
+        self.inserts.append({"table": table, "rows": list(rows), "columns": list(column_names or [])})
+
+    def close(self):
+        self.closed = True
+
+
+def _install_fake_clickhouse_connect(client: _FakeClient):
+    """Stub `clickhouse_connect` so importing the sink works without the real lib."""
+    mod = types.ModuleType("clickhouse_connect")
+
+    def get_client(**kwargs):
+        client.connect_kwargs = kwargs
+        return client
+
+    mod.get_client = get_client
+    sys.modules["clickhouse_connect"] = mod
+
+
+# Install a default stub at import time so `from sinks.clickhouse import ...` works.
+_install_fake_clickhouse_connect(_FakeClient())
+
+from sinks.clickhouse import ClickHouseSink  # noqa: E402
+
+
+def _make_sink(client: _FakeClient):
+    sink = ClickHouseSink.__new__(ClickHouseSink)
+    sink._client = client
+    sink._config = None
+    sink._database = "ct_events"
+    return sink
+
+
+def test_ensure_ready_creates_events_table():
+    client = _FakeClient()
+    sink = _make_sink(client)
+    sink.ensure_ready()
+    # Should issue CREATE DATABASE then CREATE TABLE
+    joined = " ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS ct_events" in joined
+    assert "CREATE TABLE IF NOT EXISTS" in joined
+    assert "events" in joined
+    assert "ReplacingMergeTree" in joined
+    assert "LowCardinality(Nullable(String))" in joined  # source column
+    assert "DateTime64(3)" in joined
+    assert "PARTITION BY toYYYYMM(timestamp)" in joined

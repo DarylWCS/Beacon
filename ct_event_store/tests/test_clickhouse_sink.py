@@ -88,3 +88,52 @@ def test_write_batch_single_row_inserts_one_row():
     assert row[3] == "csnx.scwt_task"
     # data column is JSON string of the full event
     assert json.loads(row[4]) == events[0]
+
+
+def test_write_batch_multi_row_one_insert_call():
+    client = _FakeClient()
+    sink = _make_sink(client)
+    events = [
+        {"event_id": f"e{i}", "event_type": "x", "timestamp": "2026-04-11T00:00:00Z",
+         "source": None, "data": {"i": i}}
+        for i in range(3)
+    ]
+    sink.write_batch(events)
+    # One insert call covering all 3 rows
+    assert len(client.inserts) == 1
+    assert len(client.inserts[0]["rows"]) == 3
+    # None source must round-trip as Python None (NULL in ClickHouse)
+    for row in client.inserts[0]["rows"]:
+        assert row[3] is None
+
+
+def test_write_batch_empty_is_noop():
+    client = _FakeClient()
+    sink = _make_sink(client)
+    sink.write_batch([])
+    assert client.inserts == []
+
+
+def test_write_batch_propagates_client_error():
+    class _BadClient(_FakeClient):
+        def insert(self, table, rows, column_names=None):
+            raise RuntimeError("simulated clickhouse error")
+
+    client = _BadClient()
+    sink = _make_sink(client)
+    try:
+        sink.write_batch([{
+            "event_id": "e1", "event_type": "x",
+            "timestamp": "2026-04-11T00:00:00Z", "source": None, "data": {},
+        }])
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("expected RuntimeError to propagate")
+
+
+def test_close_calls_underlying_close():
+    client = _FakeClient()
+    sink = _make_sink(client)
+    sink.close()
+    assert client.closed

@@ -23,7 +23,13 @@ def _build_sink(config: Config):
     if sink_name == "snowflake":
         from sinks.snowflake import SnowflakeSink
         return SnowflakeSink(config)
-    raise ValueError(f"Unknown EVENT_SINK: {config.event_sink!r} (expected 'postgres' or 'snowflake')")
+    if sink_name == "clickhouse":
+        from sinks.clickhouse import ClickHouseSink
+        return ClickHouseSink(config)
+    raise ValueError(
+        f"Unknown EVENT_SINK: {config.event_sink!r} "
+        "(expected 'postgres', 'snowflake', or 'clickhouse')"
+    )
 
 
 def _flush(buffer: EventBuffer, sink, r: redis.Redis, stream: str, group: str) -> int:

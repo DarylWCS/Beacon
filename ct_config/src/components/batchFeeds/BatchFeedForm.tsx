@@ -22,12 +22,13 @@ const SOURCE_TYPES = [{ value: 'db2', label: 'DB2' }];
 const DESTINATION_TYPES = [
   { value: 'postgres', label: 'Postgres (ct_data)' },
   { value: 'snowflake', label: 'Snowflake' },
+  { value: 'clickhouse', label: 'ClickHouse' },
 ];
 
-const LOAD_MODES: { value: 'full_refresh' | 'incremental' | 'snapshot_append'; label: string; hint: string; requires?: 'snowflake' }[] = [
+const LOAD_MODES: { value: 'full_refresh' | 'incremental' | 'snapshot_append'; label: string; hint: string; allowedTargets?: ('postgres' | 'snowflake' | 'clickhouse')[] }[] = [
   { value: 'full_refresh', label: 'Full refresh', hint: 'Truncate target and reload everything each run.' },
   { value: 'incremental', label: 'Incremental', hint: 'Upsert rows where watermark > last seen value.' },
-  { value: 'snapshot_append', label: 'Snapshot append', hint: 'Append a daily snapshot — keeps full history per date.', requires: 'snowflake' },
+  { value: 'snapshot_append', label: 'Snapshot append', hint: 'Append a daily snapshot — keeps full history per date.', allowedTargets: ['snowflake', 'clickhouse'] },
 ];
 
 const TARGET_TYPE_PRESETS = ['text', 'integer', 'bigint', 'numeric(18,4)', 'boolean', 'timestamptz', 'date'];
@@ -275,13 +276,13 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
           <div className="flex" style={{ gap: 8, marginTop: 6 }}>
             {LOAD_MODES.map((mode) => {
               const selected = loadMode === mode.value;
-              const disabled = mode.requires === 'snowflake' && watch('destination_type') !== 'snowflake';
+              const disabled = mode.allowedTargets !== undefined && !mode.allowedTargets.includes(watch('destination_type') as 'postgres' | 'snowflake' | 'clickhouse');
               return (
                 <button
                   key={mode.value}
                   type="button"
                   disabled={disabled}
-                  title={disabled ? 'Requires Snowflake as destination' : undefined}
+                  title={disabled ? `Requires one of: ${mode.allowedTargets?.join(', ')}` : undefined}
                   onClick={() => setValue('load_mode', mode.value)}
                   style={{
                     flex: 1,

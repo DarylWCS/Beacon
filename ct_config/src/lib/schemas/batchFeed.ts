@@ -20,7 +20,7 @@ export const batchFeedSchema = z
     source_where: z.string().optional().default(''),
 
     // Destination
-    destination_type: z.enum(['postgres', 'snowflake']).default('postgres'),
+    destination_type: z.enum(['postgres', 'snowflake', 'clickhouse']).default('postgres'),
     target_schema: z.string().min(1, 'Target schema is required'),
     target_table: z.string().min(1, 'Target table is required'),
     snowflake_database: z.string().optional().default(''),
@@ -51,11 +51,11 @@ export const batchFeedSchema = z
         message: 'Mark at least one column as primary key for incremental upsert',
       });
     }
-    if (data.load_mode === 'snapshot_append' && data.destination_type !== 'snowflake') {
+    if (data.load_mode === 'snapshot_append' && data.destination_type !== 'snowflake' && data.destination_type !== 'clickhouse') {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['load_mode'],
-        message: 'Snapshot append requires Snowflake as the destination',
+        message: 'Snapshot append requires Snowflake or ClickHouse as the destination',
       });
     }
     if (data.load_mode === 'snapshot_append' && !data.snapshot_date_column) {

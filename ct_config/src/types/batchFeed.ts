@@ -1,5 +1,5 @@
 export type LoadMode = 'full_refresh' | 'incremental' | 'snapshot_append';
-export type TargetType = 'postgres' | 'snowflake';
+export type TargetType = 'postgres' | 'snowflake' | 'clickhouse';
 export type RunStatus = 'running' | 'success' | 'failed' | 'cancelled';
 export type TriggeredBy = 'schedule' | 'manual' | 'api';
 

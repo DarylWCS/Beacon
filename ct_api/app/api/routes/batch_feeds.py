@@ -97,8 +97,11 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
     new_target_type = update_data.get("target_type", feed.target_type)
     if new_load_mode == "incremental" and not new_watermark:
         raise HTTPException(400, "watermark_column is required when load_mode='incremental'")
-    if new_load_mode == "snapshot_append" and new_target_type != "snowflake":
-        raise HTTPException(400, "load_mode='snapshot_append' is only supported with target_type='snowflake'")
+    if new_load_mode == "snapshot_append" and new_target_type not in ("snowflake", "clickhouse"):
+        raise HTTPException(
+            400,
+            "load_mode='snapshot_append' is only supported with target_type='snowflake' or target_type='clickhouse'",
+        )
 
     for key, value in update_data.items():
         setattr(feed, key, value)

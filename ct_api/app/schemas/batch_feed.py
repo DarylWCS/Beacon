@@ -4,7 +4,7 @@ from typing import Literal
 
 
 LoadMode = Literal["full_refresh", "incremental", "snapshot_append"]
-TargetType = Literal["postgres", "snowflake"]
+TargetType = Literal["postgres", "snowflake", "clickhouse"]
 RunStatus = Literal["running", "success", "failed", "cancelled"]
 TriggeredBy = Literal["schedule", "manual", "api"]
 
@@ -49,8 +49,11 @@ class BatchFeedBase(BaseModel):
     def _check_load_mode_requirements(self) -> "BatchFeedBase":
         if self.load_mode == "incremental" and not self.watermark_column:
             raise ValueError("watermark_column is required when load_mode='incremental'")
-        if self.load_mode == "snapshot_append" and self.target_type != "snowflake":
-            raise ValueError("load_mode='snapshot_append' is only supported with target_type='snowflake'")
+        if self.load_mode == "snapshot_append" and self.target_type not in ("snowflake", "clickhouse"):
+            raise ValueError(
+                "load_mode='snapshot_append' is only supported with "
+                "target_type='snowflake' or target_type='clickhouse'"
+            )
         return self
 
 

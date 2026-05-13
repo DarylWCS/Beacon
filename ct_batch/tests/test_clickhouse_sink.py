@@ -345,3 +345,94 @@ def test_snapshot_append_commit_and_rollback_are_noops():
     sink.rollback_run(feed, ctx)
     assert client.commands == []
     assert client.inserts == []
+
+
+def _full_refresh_feed():
+    cols = [
+        _ColStub("id", "id", "INTEGER", nullable=False, is_primary_key=True),
+        _ColStub("status", "status", "TEXT", nullable=True),
+    ]
+    return _FeedStub(
+        name="ref",
+        load_mode="full_refresh",
+        target_schema="public",
+        target_table="reference",
+        columns=cols,
+        primary_key_columns=["id"],
+        auto_create_target=True,
+    )
+
+
+def _stub_table_exists(client: _FakeClient, db: str, table: str, exists: bool) -> None:
+    sql = (
+        f"EXISTS TABLE {_q(db)}.{_q(table)}"
+    )
+    client.query_results[sql] = [[1 if exists else 0]]
+
+
+def test_full_refresh_begin_creates_db_and_staging():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    sink.begin_run(feed, RunContext())
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS `public`" in joined
+    assert "DROP TABLE IF EXISTS `public`.`reference__stg`" in joined
+    assert "CREATE TABLE `public`.`reference__stg`" in joined
+    assert "ENGINE = MergeTree" in joined
+    assert "ORDER BY (`id`)" in joined
+
+
+def test_full_refresh_begin_orders_by_tuple_when_no_pk():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    feed.primary_key_columns = []
+    sink.begin_run(feed, RunContext())
+    joined = " | ".join(client.commands)
+    assert "ORDER BY tuple()" in joined
+
+
+def test_full_refresh_write_inserts_into_staging():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    rows = [{"id": 1, "status": "open"}]
+    written = sink.write_batch(feed, RunContext(), rows)
+    assert written == 1
+    call = client.inserts[0]
+    assert call["table"] == "`public`.`reference__stg`"
+    assert call["columns"] == ["id", "status"]
+    assert call["rows"][0] == (1, "open")
+
+
+def test_full_refresh_commit_exchanges_when_target_exists():
+    from sinks.clickhouse import _q as q
+    client = _FakeClient()
+    _stub_table_exists(client, "public", "reference", exists=True)
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    sink.commit_run(feed, RunContext())
+    joined = " | ".join(client.commands)
+    assert "EXCHANGE TABLES `public`.`reference` AND `public`.`reference__stg`" in joined
+    assert "DROP TABLE `public`.`reference__stg`" in joined
+
+
+def test_full_refresh_commit_renames_when_target_absent():
+    client = _FakeClient()
+    _stub_table_exists(client, "public", "reference", exists=False)
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    sink.commit_run(feed, RunContext())
+    joined = " | ".join(client.commands)
+    assert "RENAME TABLE `public`.`reference__stg` TO `public`.`reference`" in joined
+    assert "EXCHANGE TABLES" not in joined
+
+
+def test_full_refresh_rollback_drops_staging():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    sink.rollback_run(feed, RunContext())
+    joined = " | ".join(client.commands)
+    assert "DROP TABLE IF EXISTS `public`.`reference__stg`" in joined

@@ -193,9 +193,71 @@ class ClickHouseSink:
         )
         self._client.command(sql)
 
-    def _begin_full_refresh(self, feed, ctx): raise NotImplementedError
-    def _write_full_refresh(self, feed, ctx, rows): raise NotImplementedError
-    def _commit_full_refresh(self, feed, ctx): raise NotImplementedError
-    def _rollback_full_refresh(self, feed, ctx): raise NotImplementedError
+    def _begin_full_refresh(self, feed, ctx: RunContext) -> None:
+        db = feed.target_schema
+        stg = f"{feed.target_table}__stg"
+        if feed.auto_create_target:
+            self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(db)}")
+        self._client.command(f"DROP TABLE IF EXISTS {_q(db)}.{_q(stg)}")
+        if feed.primary_key_columns:
+            order_by = "(" + ", ".join(_q(c) for c in feed.primary_key_columns) + ")"
+        else:
+            order_by = "tuple()"
+        col_defs = [
+            f"{_q(c.target_column)} {_to_clickhouse_type(c.target_type, c.nullable)}"
+            for c in feed.columns
+        ]
+        sql = (
+            f"CREATE TABLE {_q(db)}.{_q(stg)} (\n  "
+            + ",\n  ".join(col_defs)
+            + "\n)\n"
+            + "ENGINE = MergeTree\n"
+            + f"ORDER BY {order_by}"
+        )
+        self._client.command(sql)
+        logger.info("ClickHouse full_refresh: staging %s.%s ready", db, stg)
+
+    def _write_full_refresh(self, feed, ctx: RunContext, rows: list[dict]) -> int:
+        db = feed.target_schema
+        stg = f"{feed.target_table}__stg"
+        col_names = [c.target_column for c in feed.columns]
+        tuples = [tuple(r.get(c.target_column) for c in feed.columns) for r in rows]
+        self._client.insert(f"{_q(db)}.{_q(stg)}", tuples, column_names=col_names)
+        return len(tuples)
+
+    def _commit_full_refresh(self, feed, ctx: RunContext) -> None:
+        db = feed.target_schema
+        table = feed.target_table
+        stg = f"{table}__stg"
+        if self._table_exists(db, table):
+            self._client.command(
+                f"EXCHANGE TABLES {_q(db)}.{_q(table)} AND {_q(db)}.{_q(stg)}"
+            )
+            self._client.command(f"DROP TABLE {_q(db)}.{_q(stg)}")
+            logger.info("ClickHouse full_refresh: swapped %s.%s", db, table)
+        else:
+            self._client.command(
+                f"RENAME TABLE {_q(db)}.{_q(stg)} TO {_q(db)}.{_q(table)}"
+            )
+            logger.info("ClickHouse full_refresh: promoted staging to %s.%s", db, table)
+
+    def _rollback_full_refresh(self, feed, ctx: RunContext) -> None:
+        db = feed.target_schema
+        stg = f"{feed.target_table}__stg"
+        try:
+            self._client.command(f"DROP TABLE IF EXISTS {_q(db)}.{_q(stg)}")
+        except Exception:
+            logger.warning("ClickHouse: rollback DROP TABLE failed", exc_info=True)
+
+    def _table_exists(self, db: str, table: str) -> bool:
+        result = self._client.command(f"EXISTS TABLE {_q(db)}.{_q(table)}")
+        # clickhouse-connect returns an int (1 or 0) for EXISTS TABLE
+        if isinstance(result, list) and result:
+            row = result[0]
+            if isinstance(row, (list, tuple)) and row:
+                return bool(row[0])
+            return bool(row)
+        return bool(result)
+
     def _begin_incremental(self, feed, ctx): raise NotImplementedError
     def _write_incremental(self, feed, ctx, rows): raise NotImplementedError

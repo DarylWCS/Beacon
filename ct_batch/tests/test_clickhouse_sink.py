@@ -262,9 +262,9 @@ def test_snapshot_append_begin_creates_db_table_and_drops_today():
     assert "CREATE DATABASE IF NOT EXISTS `public`" in joined
     assert "CREATE TABLE IF NOT EXISTS `public`.`pallet_state`" in joined
     assert "ReplacingMergeTree" in joined
-    assert "PARTITION BY snapshot_date" in joined
+    assert "PARTITION BY `snapshot_date`" in joined
     # ORDER BY uses pk columns then snapshot_date
-    assert "ORDER BY (`id`, snapshot_date)" in joined
+    assert "ORDER BY (`id`, `snapshot_date`)" in joined
     # snapshot_date column
     assert "`snapshot_date` Date" in joined
     # column types: id non-null Int32, name nullable String
@@ -282,7 +282,7 @@ def test_snapshot_append_begin_no_pk_orders_by_snapshot_date_only():
     ctx = RunContext(snapshot_date=date(2026, 5, 13))
     sink.begin_run(feed, ctx)
     joined = " | ".join(client.commands)
-    assert "ORDER BY (snapshot_date)" in joined
+    assert "ORDER BY (`snapshot_date`)" in joined
 
 
 def test_snapshot_append_begin_skips_create_when_auto_create_false():
@@ -499,3 +499,22 @@ def test_incremental_write_appends_version_column():
     assert versions[0] == versions[1]
     assert call["rows"][0][:2] == (1, "x")
     assert call["rows"][1][:2] == (2, "y")
+
+
+def test_snapshot_append_honors_snapshot_date_column_override():
+    """When feed.snapshot_date_column is set to a custom name, the DDL uses it
+    consistently in column definition, PARTITION BY, and ORDER BY."""
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    feed.snapshot_date_column = "as_of_date"
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    # Column definition uses the custom name
+    assert "`as_of_date` Date" in joined
+    # PARTITION BY uses the custom name (not literal `snapshot_date`)
+    assert "PARTITION BY `as_of_date`" in joined
+    assert "PARTITION BY snapshot_date" not in joined
+    # ORDER BY uses the custom name
+    assert "ORDER BY (`id`, `as_of_date`)" in joined

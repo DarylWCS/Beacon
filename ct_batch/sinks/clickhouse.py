@@ -180,15 +180,15 @@ class ClickHouseSink:
         ]
         col_defs.append(f"{_q(snap_col)} Date")
         if pk_cols:
-            order_by = "(" + ", ".join(_q(c) for c in pk_cols) + ", snapshot_date)"
+            order_by = "(" + ", ".join(_q(c) for c in pk_cols) + f", {_q(snap_col)})"
         else:
-            order_by = "(snapshot_date)"
+            order_by = f"({_q(snap_col)})"
         sql = (
             f"CREATE TABLE IF NOT EXISTS {_q(db)}.{_q(table)} (\n  "
             + ",\n  ".join(col_defs)
             + "\n)\n"
             + "ENGINE = ReplacingMergeTree\n"
-            + "PARTITION BY snapshot_date\n"
+            + f"PARTITION BY {_q(snap_col)}\n"
             + f"ORDER BY {order_by}"
         )
         self._client.command(sql)

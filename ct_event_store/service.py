@@ -1,5 +1,5 @@
 """Event Store Service — consumes the Redis events stream and persists every
-event to the configured sink (Postgres or Snowflake)."""
+event to the configured sink (Postgres, Snowflake, or ClickHouse)."""
 
 import json
 import logging

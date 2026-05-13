@@ -33,3 +33,11 @@ class Config:
     snowflake_warehouse: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_WAREHOUSE", "CT_INGEST_WH"))
     snowflake_role: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_ROLE", "CT_INGEST_ROLE"))
     snowflake_snapshot_database: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_SNAPSHOT_DATABASE", "ct_snapshots"))
+
+    # ClickHouse (for clickhouse batch sink)
+    clickhouse_host: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_HOST", ""))
+    clickhouse_port: int = field(default_factory=lambda: int(os.getenv("CLICKHOUSE_PORT", "8443")))
+    clickhouse_user: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_USER", ""))
+    clickhouse_password: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_PASSWORD", ""))
+    clickhouse_database: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "default"))
+    clickhouse_secure: bool = field(default_factory=lambda: os.getenv("CLICKHOUSE_SECURE", "true").lower() == "true")

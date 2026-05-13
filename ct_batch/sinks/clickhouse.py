@@ -259,5 +259,38 @@ class ClickHouseSink:
             return bool(row)
         return bool(result)
 
-    def _begin_incremental(self, feed, ctx): raise NotImplementedError
-    def _write_incremental(self, feed, ctx, rows): raise NotImplementedError
+    def _begin_incremental(self, feed, ctx: RunContext) -> None:
+        if not feed.primary_key_columns:
+            raise ValueError(
+                f"Feed {feed.name} load_mode=incremental requires primary_key_columns"
+            )
+        db = feed.target_schema
+        table = feed.target_table
+        if feed.auto_create_target:
+            self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(db)}")
+            col_defs = [
+                f"{_q(c.target_column)} {_to_clickhouse_type(c.target_type, c.nullable)}"
+                for c in feed.columns
+            ]
+            col_defs.append("`_version` DateTime64(3)")
+            order_by = "(" + ", ".join(_q(c) for c in feed.primary_key_columns) + ")"
+            sql = (
+                f"CREATE TABLE IF NOT EXISTS {_q(db)}.{_q(table)} (\n  "
+                + ",\n  ".join(col_defs)
+                + "\n)\n"
+                + "ENGINE = ReplacingMergeTree(_version)\n"
+                + f"ORDER BY {order_by}"
+            )
+            self._client.command(sql)
+
+    def _write_incremental(self, feed, ctx: RunContext, rows: list[dict]) -> int:
+        db = feed.target_schema
+        table = feed.target_table
+        col_names = [c.target_column for c in feed.columns] + ["_version"]
+        version = datetime.utcnow()
+        tuples = [
+            tuple(r.get(c.target_column) for c in feed.columns) + (version,)
+            for r in rows
+        ]
+        self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
+        return len(tuples)

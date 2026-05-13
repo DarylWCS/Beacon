@@ -436,3 +436,66 @@ def test_full_refresh_rollback_drops_staging():
     sink.rollback_run(feed, RunContext())
     joined = " | ".join(client.commands)
     assert "DROP TABLE IF EXISTS `public`.`reference__stg`" in joined
+
+
+from datetime import datetime
+
+
+def _incremental_feed():
+    cols = [
+        _ColStub("id", "id", "INTEGER", nullable=False, is_primary_key=True),
+        _ColStub("data", "data", "TEXT", nullable=True),
+    ]
+    return _FeedStub(
+        name="orders",
+        load_mode="incremental",
+        target_schema="public",
+        target_table="orders",
+        columns=cols,
+        primary_key_columns=["id"],
+        auto_create_target=True,
+    )
+
+
+def test_incremental_begin_creates_replacing_mergetree_with_version():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _incremental_feed()
+    sink.begin_run(feed, RunContext())
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS `public`" in joined
+    assert "CREATE TABLE IF NOT EXISTS `public`.`orders`" in joined
+    assert "ReplacingMergeTree(_version)" in joined
+    assert "ORDER BY (`id`)" in joined
+    assert "`_version` DateTime64(3)" in joined
+
+
+def test_incremental_begin_requires_pk_columns():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _incremental_feed()
+    feed.primary_key_columns = []
+    try:
+        sink.begin_run(feed, RunContext())
+    except ValueError as e:
+        assert "primary_key" in str(e).lower()
+    else:
+        raise AssertionError("expected ValueError")
+
+
+def test_incremental_write_appends_version_column():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _incremental_feed()
+    rows = [{"id": 1, "data": "x"}, {"id": 2, "data": "y"}]
+    written = sink.write_batch(feed, RunContext(), rows)
+    assert written == 2
+    call = client.inserts[0]
+    assert call["table"] == "`public`.`orders`"
+    assert call["columns"] == ["id", "data", "_version"]
+    # All rows in one batch share the same _version (a datetime)
+    versions = [row[2] for row in call["rows"]]
+    assert isinstance(versions[0], datetime)
+    assert versions[0] == versions[1]
+    assert call["rows"][0][:2] == (1, "x")
+    assert call["rows"][1][:2] == (2, "y")

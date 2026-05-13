@@ -63,3 +63,28 @@ def test_ensure_ready_creates_events_table():
     assert "LowCardinality(Nullable(String))" in joined  # source column
     assert "DateTime64(3)" in joined
     assert "PARTITION BY toYYYYMM(timestamp)" in joined
+
+
+def test_write_batch_single_row_inserts_one_row():
+    client = _FakeClient()
+    sink = _make_sink(client)
+    events = [{
+        "event_id": "e1",
+        "event_type": "order_created",
+        "timestamp": "2026-04-11T13:24:55Z",
+        "source": "csnx.scwt_task",
+        "data": {"order_id": "O1"},
+    }]
+    sink.write_batch(events)
+    assert len(client.inserts) == 1
+    call = client.inserts[0]
+    assert call["table"] == "events"
+    assert call["columns"] == ["event_id", "event_type", "timestamp", "source", "data"]
+    assert len(call["rows"]) == 1
+    row = call["rows"][0]
+    assert row[0] == "e1"
+    assert row[1] == "order_created"
+    assert row[2] == "2026-04-11T13:24:55Z"
+    assert row[3] == "csnx.scwt_task"
+    # data column is JSON string of the full event
+    assert json.loads(row[4]) == events[0]

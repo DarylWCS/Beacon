@@ -62,7 +62,23 @@ class ClickHouseSink:
         logger.info("Events table ready (ClickHouse)")
 
     def write_batch(self, events: list[dict]) -> None:
-        raise NotImplementedError  # filled in by Task 3
+        if not events:
+            return
+        rows = [
+            (
+                e["event_id"],
+                e["event_type"],
+                e["timestamp"],
+                e.get("source"),
+                json.dumps(e),
+            )
+            for e in events
+        ]
+        self._client.insert(
+            "events",
+            rows,
+            column_names=["event_id", "event_type", "timestamp", "source", "data"],
+        )
 
     def close(self) -> None:
         try:

@@ -91,6 +91,28 @@ services:
       - ./snowflake_key.p8:/app/snowflake_key.p8:ro
     restart: unless-stopped
 
+  ct-event-store-clickhouse:
+    build:
+      context: ./ct_event_store
+      dockerfile: Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      EVENT_SINK: clickhouse
+      CONSUMER_GROUP: event-store-clickhouse
+      REDIS_URL: redis://redis:6379
+      INPUT_STREAM: ct.events
+      BATCH_SIZE: "500"
+      FLUSH_INTERVAL_S: "10"
+      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST}
+      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8443}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-ct_events}
+      CLICKHOUSE_SECURE: "true"
+    restart: unless-stopped
+
   ct-accumulator:
     build:
       context: ./ct_accumulator

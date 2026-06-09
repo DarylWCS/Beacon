@@ -44,7 +44,7 @@ export function TopNav({
               onChange={onPrefChange} onClose={() => setSettingsOpen(false)} />
           )}
         </div>
-        <button type="button" className={'chat-toggle' + (chatOpen ? ' on' : '')} onClick={onToggleChat} title="Assistant" aria-label="Assistant">
+        <button type="button" className={'chat-toggle' + (chatOpen ? ' on' : '')} onClick={onToggleChat} title="Assistant" aria-label="Assistant" aria-pressed={chatOpen}>
           <Icon name="sparkles" size={15} stroke={2} />
           <span>Assistant</span>
         </button>

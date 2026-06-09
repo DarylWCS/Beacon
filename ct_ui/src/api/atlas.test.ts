@@ -30,4 +30,19 @@ describe('atlasApi', () => {
     await atlasApi.duplicateCard('c1')
     expect(spy).toHaveBeenCalledWith('/cards/c1/duplicate')
   })
+  it('listAlerts GETs /alerts', async () => {
+    const spy = vi.spyOn(apiClient, 'get').mockResolvedValue([])
+    await atlasApi.listAlerts()
+    expect(spy).toHaveBeenCalledWith('/alerts')
+  })
+  it('markAllRead PATCHes /alerts/read-all', async () => {
+    const spy = vi.spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
+    await atlasApi.markAllRead()
+    expect(spy).toHaveBeenCalledWith('/alerts/read-all')
+  })
+  it('markRead PATCHes /alerts/:id/read', async () => {
+    const spy = vi.spyOn(apiClient, 'patch').mockResolvedValue({ status: 'ok' })
+    await atlasApi.markRead('a1')
+    expect(spy).toHaveBeenCalledWith('/alerts/a1/read')
+  })
 })

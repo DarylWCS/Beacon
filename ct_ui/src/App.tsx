@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { AppShell } from './components/shell/AppShell'
 import { Board } from './components/board/Board'
 import { ToastHost } from './components/ui/ToastHost'
-import { IconButton } from './components/ui/IconButton'
+import { AlertsBell } from './components/alerts/AlertsBell'
 import { applyTheme } from './lib/theme'
 import {
   useBoards, useLibrary, useCreateBoard, useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
@@ -67,7 +67,7 @@ export default function App() {
       <AppShell
         boards={boards} activeId={active.id} prefs={prefs}
         onSelectBoard={setActiveId} onNewBoard={newBoard} onPrefChange={setPref}
-        alertsSlot={<IconButton name="bell" label="Alerts" /> /* Plan 6 supplies AlertsBell */}
+        alertsSlot={<AlertsBell />}
       >
         <Board
           board={active}

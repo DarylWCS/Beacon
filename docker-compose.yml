@@ -45,6 +45,17 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  ct-ui:
+    build:
+      context: ./ct_ui
+      dockerfile: Dockerfile
+    ports:
+      - "5174:5174"
+    depends_on:
+      ct-api:
+        condition: service_healthy
+    restart: unless-stopped
+
   cdc-service:
     build:
       context: ./ct_csnx

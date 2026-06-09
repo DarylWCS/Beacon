@@ -17,5 +17,9 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     setupFiles: './src/test/setup.ts',
+    // Allow ?raw CSS imports to pass through as raw text (vitest stubs CSS by
+    // default; including this pattern tells the CSS-disable plugin to leave
+    // these imports alone so Vite's native ?raw handling returns the source).
+    css: { include: [/\.css\?raw$/] },
   },
 })

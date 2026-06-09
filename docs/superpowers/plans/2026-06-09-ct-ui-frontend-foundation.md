@@ -710,11 +710,13 @@ export function Icon({
       stroke="currentColor" strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round"
       style={{ flex: 'none', display: 'block', ...style }} aria-hidden="true"
     >
-      {d && <path d={d} />}
+      <path d={d} />
     </svg>
   )
 }
 ```
+
+(For an unknown name `d` is `undefined`, so React omits the `d` attribute — an invisible, valid, crash-free `<path>`. The test asserts exactly this: `querySelector('path')?.getAttribute('d')` is `null`.)
 
 - [ ] **Step 4: Run to verify it passes**
 

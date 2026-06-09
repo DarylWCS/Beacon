@@ -26,6 +26,7 @@
 
 **Create (all under `ct_ui/`):**
 - `package.json`, `package-lock.json` (generated), `.gitignore`, `.dockerignore`, `tsconfig.json`, `tsconfig.app.json`, `tsconfig.node.json`, `vite.config.ts`, `eslint.config.js`, `index.html`, `Dockerfile`, `nginx.conf`
+- `src/vite-env.d.ts` — `/// <reference types="vite/client" />` (so TS resolves css/asset imports)
 - `src/main.tsx` — providers (QueryClient) + mounts `App`, imports `index.css`
 - `src/index.css` — `@import`s tokens + globals + ui css
 - `src/App.tsx` — **temporary** primitives gallery (replaced in Plan 4)
@@ -161,16 +162,21 @@
 - [ ] **Step 3: Create `ct_ui/vite.config.ts`**
 
 ```ts
-/// <reference types="vitest/config" />
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// Vitest 2.x bundles its own copy of Vite, so importing defineConfig from
+// 'vitest/config' clashes with the project's Vite plugin types, and the
+// 'vitest/config' triple-slash reference doesn't surface `test` on Vite's
+// UserConfig. Keep Vite's defineConfig and suppress the single known error on
+// the test block — Vitest reads it correctly at runtime.
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
     proxy: { '/api': 'http://localhost:8001' },
   },
+  // @ts-expect-error Vitest augments Vite's UserConfig with `test` at runtime.
   test: {
     globals: true,
     environment: 'jsdom',
@@ -212,6 +218,11 @@ dist
 ```
 
 `ct_ui/eslint.config.js`: copy `ct_config/eslint.config.js` verbatim (same React+TS flat config). Read it first and reproduce it exactly.
+
+`ct_ui/src/vite-env.d.ts` (Vite scaffold boilerplate — lets TS resolve `.css`/asset imports in `.tsx`):
+```ts
+/// <reference types="vite/client" />
+```
 
 `ct_ui/src/test/setup.ts`:
 ```ts

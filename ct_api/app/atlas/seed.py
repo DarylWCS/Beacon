@@ -25,3 +25,179 @@ def series_from(seed: int, n: int, base: float, amp: float, trend: float) -> lis
 #   "usdK"   -> f"${v}K"
 #   "divK1"  -> f"{v/1000:.1f}K"
 #   "plainK" -> f"{v}K"
+
+CARD_BUILDERS = {
+    "otd": lambda: {
+        "type": "kpi", "span": 1, "title": "On-time delivery", "icon": "truck",
+        "data": {"value": "94.2", "unit": "%", "delta": 1.8, "deltaLabel": "vs last wk",
+                 "spark": series_from(7, 16, 90, 8, 0.25), "good": "up", "foot": "12,840 shipments"}},
+    "fillrate": lambda: {
+        "type": "kpi", "span": 1, "title": "Order fill rate", "icon": "box",
+        "data": {"value": "97.6", "unit": "%", "delta": -0.4, "deltaLabel": "vs last wk",
+                 "spark": series_from(13, 16, 97, 4, 0), "good": "up", "foot": "target 98.0%"}},
+    "revenue": lambda: {
+        "type": "kpi", "span": 1, "title": "Revenue (MTD)", "icon": "kpi",
+        "data": {"value": "$4.82", "unit": "M", "delta": 6.1, "deltaLabel": "vs last mo",
+                 "spark": series_from(21, 16, 120, 50, 4), "good": "up", "foot": "68% to target"}},
+    "backorders": lambda: {
+        "type": "kpi", "span": 1, "title": "Open backorders", "icon": "alert",
+        "data": {"value": "312", "unit": "", "delta": 14, "deltaLabel": "vs yesterday",
+                 "spark": series_from(31, 16, 240, 90, 5), "good": "down", "foot": "$1.2M value"}},
+    "cycletime": lambda: {
+        "type": "kpi", "span": 1, "title": "Avg cycle time", "icon": "clock",
+        "data": {"value": "2.4", "unit": "d", "delta": -0.3, "deltaLabel": "vs last wk",
+                 "spark": series_from(44, 16, 70, 20, -0.4), "good": "down", "foot": "dock-to-stock"}},
+    "revtrend": lambda: {
+        "type": "line", "span": 2, "title": "Revenue trend", "subtitle": "Last 12 months · USD",
+        "data": {"labels": MONTHS, "series": [
+            {"name": "Actual", "values": series_from(3, 12, 280, 60, 11), "accent": True},
+            {"name": "Plan", "values": series_from(3, 12, 300, 10, 12), "dashed": True}],
+            "yfmt": "usdK"}},
+    "throughput": lambda: {
+        "type": "line", "span": 2, "title": "Warehouse throughput", "subtitle": "Units/day · last 30 days",
+        "data": {"labels": list(range(1, 31)), "series": [
+            {"name": "Outbound", "values": series_from(9, 30, 4200, 1400, 22), "accent": True}],
+            "yfmt": "divK1", "sparse": True}},
+    "invregion": lambda: {
+        "type": "bar", "span": 2, "title": "Inventory by region", "subtitle": "On-hand units · thousands",
+        "data": {"labels": ["West", "Midwest", "South", "NE", "Intl"],
+                 "values": [428, 386, 512, 274, 198], "accent": 2, "yfmt": "plainK"}},
+    "fulfilchan": lambda: {
+        "type": "bar", "span": 2, "title": "Fulfillment by channel", "subtitle": "Orders this week",
+        "data": {"labels": ["Retail", "Wholesale", "D2C", "Marketplace", "B2B"],
+                 "values": [3200, 5400, 8800, 6100, 2400], "accent": 2, "yfmt": "divK1"}},
+    "carriermix": lambda: {
+        "type": "donut", "span": 1, "title": "Carrier mix", "subtitle": "Outbound volume",
+        "data": {"segments": [
+            {"name": "Regional", "value": 42}, {"name": "National", "value": 31},
+            {"name": "LTL freight", "value": 18}, {"name": "Parcel", "value": 9}]}},
+    "topskus": lambda: {
+        "type": "table", "span": 2, "title": "Top SKUs by velocity", "subtitle": "Last 7 days",
+        "data": {
+            "cols": [
+                {"k": "sku", "label": "SKU", "mono": True},
+                {"k": "name", "label": "Product"},
+                {"k": "units", "label": "Units", "align": "right", "mono": True},
+                {"k": "trend", "label": "7d", "align": "right", "type": "spark"},
+                {"k": "status", "label": "Stock", "type": "pill"}],
+            "rows": [
+                {"sku": "SKU-4821", "name": "Cordless Drill 18V", "units": "4,120", "trend": series_from(2, 8, 40, 20, 2), "status": ["ok", "In stock"]},
+                {"sku": "SKU-1190", "name": "Work Gloves L", "units": "3,880", "trend": series_from(5, 8, 40, 16, 1), "status": ["low", "Low"]},
+                {"sku": "SKU-7733", "name": "LED Shop Light", "units": "3,240", "trend": series_from(8, 8, 40, 24, -1), "status": ["ok", "In stock"]},
+                {"sku": "SKU-2056", "name": "Safety Goggles", "units": "2,910", "trend": series_from(11, 8, 40, 12, 0), "status": ["ok", "In stock"]},
+                {"sku": "SKU-9402", "name": "Tarp 12x16", "units": "2,440", "trend": series_from(14, 8, 40, 30, -2), "status": ["out", "Backorder"]},
+                {"sku": "SKU-3318", "name": "Ratchet Set 40pc", "units": "2,180", "trend": series_from(17, 8, 40, 18, 1), "status": ["ok", "In stock"]}]}},
+    "latelanes": lambda: {
+        "type": "table", "span": 2, "title": "Lanes at risk", "subtitle": "Predicted late · next 48h",
+        "data": {
+            "cols": [
+                {"k": "lane", "label": "Lane"},
+                {"k": "carrier", "label": "Carrier"},
+                {"k": "eta", "label": "ETA slip", "align": "right", "mono": True},
+                {"k": "status", "label": "Risk", "type": "pill"}],
+            "rows": [
+                {"lane": "DAL → PHX", "carrier": "Regional", "eta": "+6h", "status": ["out", "High"]},
+                {"lane": "ATL → MIA", "carrier": "National", "eta": "+3h", "status": ["low", "Med"]},
+                {"lane": "CHI → DEN", "carrier": "LTL freight", "eta": "+9h", "status": ["out", "High"]},
+                {"lane": "SEA → SLC", "carrier": "Parcel", "eta": "+1h", "status": ["ok", "Low"]},
+                {"lane": "NWK → BOS", "carrier": "Regional", "eta": "+2h", "status": ["low", "Med"]}]}},
+}
+
+FORM_TEMPLATES = {
+    "supplier": {
+        "type": "form", "span": 2, "title": "New supplier record", "subtitle": "Auto-generated form",
+        "data": {"submitLabel": "Create supplier", "fields": [
+            {"k": "name", "label": "Supplier name", "type": "text", "placeholder": "e.g. Northwind Components", "req": True},
+            {"k": "category", "label": "Category", "type": "select", "options": ["Raw materials", "Packaging", "Components", "Logistics", "Services"]},
+            {"k": "lead", "label": "Lead time (days)", "type": "number", "placeholder": "14"},
+            {"k": "terms", "label": "Payment terms", "type": "select", "options": ["Net 15", "Net 30", "Net 45", "Net 60"]},
+            {"k": "contact", "label": "Primary contact", "type": "text", "placeholder": "name@supplier.com"},
+            {"k": "notes", "label": "Notes", "type": "textarea", "placeholder": "Optional context…"}]}},
+    "maintenance": {
+        "type": "form", "span": 2, "title": "Log maintenance request", "subtitle": "Auto-generated form",
+        "data": {"submitLabel": "Submit request", "fields": [
+            {"k": "asset", "label": "Asset / equipment", "type": "select", "options": ["Forklift #4", "Conveyor B", "Dock leveler 3", "Wrapper #2", "HVAC — Zone 1"], "req": True},
+            {"k": "issue", "label": "Issue summary", "type": "text", "placeholder": "Describe the problem", "req": True},
+            {"k": "priority", "label": "Priority", "type": "segment", "options": ["Low", "Medium", "High", "Critical"]},
+            {"k": "due", "label": "Needed by", "type": "date"},
+            {"k": "notes", "label": "Details", "type": "textarea", "placeholder": "Optional details…"}]}},
+    "inventory": {
+        "type": "form", "span": 2, "title": "Inventory adjustment", "subtitle": "Auto-generated form",
+        "data": {"submitLabel": "Post adjustment", "fields": [
+            {"k": "sku", "label": "SKU", "type": "text", "placeholder": "SKU-0000", "req": True},
+            {"k": "location", "label": "Location", "type": "select", "options": ["DC-West", "DC-Central", "DC-South", "DC-NE"]},
+            {"k": "type", "label": "Adjustment", "type": "segment", "options": ["Count", "Damage", "Return", "Transfer"]},
+            {"k": "qty", "label": "Quantity", "type": "number", "placeholder": "0", "req": True},
+            {"k": "reason", "label": "Reason", "type": "textarea", "placeholder": "Why is this adjustment needed?"}]}},
+}
+
+LIBRARY = [
+    {"group": "Summary stats", "items": [
+        {"key": "otd", "label": "On-time delivery", "icon": "truck", "desc": "KPI · delivery performance"},
+        {"key": "fillrate", "label": "Order fill rate", "icon": "box", "desc": "KPI · fulfillment"},
+        {"key": "revenue", "label": "Revenue (MTD)", "icon": "kpi", "desc": "KPI · sales"},
+        {"key": "backorders", "label": "Open backorders", "icon": "alert", "desc": "KPI · exceptions"},
+        {"key": "cycletime", "label": "Avg cycle time", "icon": "clock", "desc": "KPI · throughput"}]},
+    {"group": "Charts", "items": [
+        {"key": "revtrend", "label": "Revenue trend", "icon": "line", "desc": "Line · 12 months"},
+        {"key": "throughput", "label": "Warehouse throughput", "icon": "line", "desc": "Area · 30 days"},
+        {"key": "invregion", "label": "Inventory by region", "icon": "bar", "desc": "Bar · on-hand"},
+        {"key": "fulfilchan", "label": "Fulfillment by channel", "icon": "bar", "desc": "Bar · orders"},
+        {"key": "carriermix", "label": "Carrier mix", "icon": "donut", "desc": "Donut · share"}]},
+    {"group": "Query results", "items": [
+        {"key": "topskus", "label": "Top SKUs by velocity", "icon": "table", "desc": "Table · 7 days"},
+        {"key": "latelanes", "label": "Lanes at risk", "icon": "table", "desc": "Table · predictive"}]},
+    {"group": "Data entry", "items": [
+        {"key": "form-supplier", "label": "New supplier", "icon": "form", "desc": "Form · create record"},
+        {"key": "form-maintenance", "label": "Maintenance request", "icon": "form", "desc": "Form · log issue"},
+        {"key": "form-inventory", "label": "Inventory adjustment", "icon": "form", "desc": "Form · post change"}]},
+]
+
+ALERTS = [
+    {"id": "al-1", "sev": "high", "icon": "alert", "title": "Stockout risk — SKU-9402 (Tarp 12x16)",
+     "meta": "Inventory · DC-South", "time": "8m ago", "unread": True,
+     "detail": {"summary": "Projected to stock out in 1.4 days at current velocity. 3 open orders (1,240 units) will miss SLA.",
+                "stats": [["Days of cover", "1.4 d"], ["Open demand", "1,240 u"], ["On hand", "420 u"], ["Next inbound", "4 days"]],
+                "series": series_from(9, 14, 900, 200, -55), "seriesLabel": "On-hand units · 14-day projection",
+                "actions": ["Expedite PO #44120", "Reallocate from DC-Central", "Notify planner"]}},
+    {"id": "al-2", "sev": "high", "icon": "truck", "title": "Lane delay — CHI → DEN running +9h",
+     "meta": "Transportation · LTL freight", "time": "22m ago", "unread": True,
+     "detail": {"summary": "Carrier reported weather delay. 6 shipments affected, 2 are priority. Predicted SLA breach on 4 orders.",
+                "stats": [["Shipments", "6"], ["Priority", "2"], ["ETA slip", "+9h"], ["SLA risk", "High"]],
+                "series": series_from(15, 12, 40, 30, 3), "seriesLabel": "Cumulative delay (hrs)",
+                "actions": ["Re-route via National", "Notify customers", "Escalate to carrier"]}},
+    {"id": "al-3", "sev": "med", "icon": "kpi", "title": "Fill rate dipped below 98% target",
+     "meta": "Performance · West region", "time": "1h ago", "unread": True,
+     "detail": {"summary": "Order fill rate fell to 97.6% (target 98.0%) driven by short-picks in DC-West aisle 12.",
+                "stats": [["Current", "97.6%"], ["Target", "98.0%"], ["Gap", "-0.4pp"], ["Root cause", "Short-pick"]],
+                "series": series_from(19, 14, 98, 3, -0.1), "seriesLabel": "Fill rate % · 14 days",
+                "actions": ["View short-pick report", "Assign cycle count", "Acknowledge"]}},
+    {"id": "al-4", "sev": "low", "icon": "box", "title": "Cycle count variance flagged — Aisle 12",
+     "meta": "Inventory · DC-West", "time": "3h ago", "unread": False,
+     "detail": {"summary": "Counted vs system variance of 2.1% in aisle 12. Above 1.5% review threshold.",
+                "stats": [["Variance", "2.1%"], ["Threshold", "1.5%"], ["SKUs", "18"], ["Value", "$8.4K"]],
+                "series": series_from(23, 14, 15, 10, 0), "seriesLabel": "Daily variance flags",
+                "actions": ["Open count task", "Assign auditor", "Dismiss"]}},
+    {"id": "al-5", "sev": "low", "icon": "info", "title": "Weekly ops digest is ready",
+     "meta": "Reports · Scheduled", "time": "5h ago", "unread": False,
+     "detail": {"summary": "Your Monday operations digest compiled 8 metrics across 3 boards. 2 metrics need attention.",
+                "stats": [["Metrics", "8"], ["On track", "6"], ["At risk", "2"], ["Period", "Last week"]],
+                "series": series_from(27, 12, 50, 20, 1), "seriesLabel": "Composite ops score",
+                "actions": ["Open digest", "Pin to board", "Schedule settings"]}},
+]
+
+INITIAL_BOARD_SPECS = [
+    {"name": "Daily operations", "icon": "home", "keys": ["otd", "fillrate", "backorders", "revtrend", "topskus", "invregion"]},
+    {"name": "Fulfillment", "icon": "truck", "keys": ["cycletime", "fillrate", "throughput", "latelanes", "fulfilchan"]},
+    {"name": "Sales & revenue", "icon": "kpi", "keys": ["revenue", "revtrend", "fulfilchan", "carriermix"]},
+]
+
+
+def instantiate(key: str) -> dict:
+    """Return a card spec (no id/position) for a library key. Raises KeyError if unknown."""
+    if key.startswith("form-"):
+        tpl = FORM_TEMPLATES[key[5:]]            # KeyError on unknown form
+        spec = copy.deepcopy(tpl)
+        return {"key": key, **spec}
+    spec = CARD_BUILDERS[key]()                  # KeyError on unknown card
+    return {"key": key, **spec}

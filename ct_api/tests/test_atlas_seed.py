@@ -7,3 +7,50 @@ def test_series_from_is_deterministic_and_matches_prototype():
     assert len(out) == 16
     assert out[:3] == [90, 91, 87]
     assert all(v >= 0 for v in out)
+
+
+from app.atlas.seed import (
+    instantiate, LIBRARY, ALERTS, INITIAL_BOARD_SPECS, CARD_BUILDERS, FORM_TEMPLATES,
+)
+
+
+def test_instantiate_kpi_card():
+    card = instantiate("otd")
+    assert card["key"] == "otd"
+    assert card["type"] == "kpi"
+    assert card["title"] == "On-time delivery"
+    assert card["span"] == 1
+    assert card["data"]["value"] == "94.2"
+    assert len(card["data"]["spark"]) == 16
+
+
+def test_instantiate_form_card():
+    card = instantiate("form-maintenance")
+    assert card["key"] == "form-maintenance"
+    assert card["type"] == "form"
+    assert card["data"]["submitLabel"] == "Submit request"
+    assert card["data"]["fields"][0]["k"] == "asset"
+
+
+def test_instantiate_form_returns_independent_copies():
+    a = instantiate("form-supplier")
+    b = instantiate("form-supplier")
+    a["data"]["fields"][0]["label"] = "MUTATED"
+    assert b["data"]["fields"][0]["label"] == "Supplier name"
+
+
+def test_instantiate_unknown_key_raises_keyerror():
+    import pytest
+    with pytest.raises(KeyError):
+        instantiate("does-not-exist")
+
+
+def test_library_and_alerts_shapes():
+    keys = {item["key"] for group in LIBRARY for item in group["items"]}
+    assert "otd" in keys and "form-maintenance" in keys
+    assert len(ALERTS) == 5
+    assert ALERTS[0]["sev"] == "high"
+    assert len(ALERTS[0]["detail"]["stats"]) == 4
+    assert len(INITIAL_BOARD_SPECS) == 3
+    assert INITIAL_BOARD_SPECS[0]["name"] == "Daily operations"
+    assert set(CARD_BUILDERS) and set(FORM_TEMPLATES) == {"supplier", "maintenance", "inventory"}

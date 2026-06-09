@@ -940,6 +940,8 @@ export function Board({
 
   const add = (key: string) => { onAddCard(key); push('Card added', 'ok') }
   const remove = (id: string) => { onRemoveCard(id); push('Card removed', 'neutral') }
+  const duplicate = (id: string) => { onDuplicateCard(id); push('Card duplicated', 'ok') }
+  const refresh = (id: string) => { onRefreshCard(id); push('Refreshed just now', 'ok') }
 
   return (
     <div className="board-wrap">
@@ -979,9 +981,9 @@ export function Board({
                   <SortableCard
                     key={c.id} card={c} aiBadge={c.id === justAddedId}
                     onExpand={() => setExpand(c)}
-                    onDuplicate={() => onDuplicateCard(c.id)}
+                    onDuplicate={() => duplicate(c.id)}
                     onRemove={() => remove(c.id)}
-                    onRefresh={() => onRefreshCard(c.id)}
+                    onRefresh={() => refresh(c.id)}
                   />
                 ))}
               </div>

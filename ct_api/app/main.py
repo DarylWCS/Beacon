@@ -6,6 +6,7 @@ from app.models import Base
 from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, entity_trackers, entities, batch_feeds,
+    atlas_boards,
 )
 from app.api.routes.entities import close_ct_data_connector
 
@@ -43,6 +44,7 @@ app.include_router(cdc_mappings.router, prefix="/api/v1")
 app.include_router(entity_trackers.router, prefix="/api/v1")
 app.include_router(entities.router, prefix="/api/v1")
 app.include_router(batch_feeds.router, prefix="/api/v1")
+app.include_router(atlas_boards.router, prefix="/api/v1")
 
 
 @app.get("/health")

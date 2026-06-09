@@ -1,4 +1,4 @@
-import { useRef, useState, type HTMLAttributes } from 'react'
+import { useCallback, useRef, useState, type HTMLAttributes } from 'react'
 import { Icon, type IconName } from '../ui/Icon'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
@@ -27,6 +27,8 @@ export function CardShell({
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
+  // stable so Popover's effect doesn't re-subscribe on every render of a big board
+  const closeMenu = useCallback(() => setMenu(false), [])
 
   const refresh = () => { if (onRefresh) onRefresh(); else push('Refreshed just now', 'ok') }
 
@@ -36,14 +38,13 @@ export function CardShell({
       opacity: isDragging ? 0.35 : 1,
       animation: card._new ? 'card-land .45s cubic-bezier(.2,.8,.2,1)' : 'none',
     }}>
-      <div className="opcard-inner" style={{
-        boxShadow: isDragging ? 'var(--shadow-drag)' : 'var(--shadow-card)',
+      <div className={'opcard-inner' + (isDragging ? ' is-dragging' : '')} style={{
         outline: isDragOver ? '2px solid var(--accent)' : 'none',
         outlineOffset: 2,
         borderColor: aiBadge ? 'var(--accent-ring)' : 'var(--border)',
       }}>
         <div className="opcard-head">
-          <button className="drag-handle" aria-label="Drag to reorder" title="Drag to reorder" {...dragHandleProps}>
+          <button type="button" className="drag-handle" aria-label="Drag to reorder" title="Drag to reorder" {...dragHandleProps}>
             <Icon name="drag" size={15} />
           </button>
           <div className="card-type-chip"><Icon name={TYPE_ICON[card.type]} size={14} stroke={1.9} /></div>
@@ -57,7 +58,7 @@ export function CardShell({
           <div ref={menuAnchor} style={{ position: 'relative', flex: 'none' }}>
             <IconButton name="more" label="Card options" size={16} onClick={() => setMenu((m) => !m)} />
             {menu && (
-              <Popover onClose={() => setMenu(false)} triggerRef={menuAnchor} className="menu-pop">
+              <Popover onClose={closeMenu} triggerRef={menuAnchor} className="menu-pop">
                 <button type="button" onClick={() => { setMenu(false); onExpand() }}><Icon name="expand" size={15} />Open fullscreen</button>
                 <button type="button" onClick={() => { setMenu(false); onDuplicate() }}><Icon name="duplicate" size={15} />Duplicate</button>
                 <button type="button" onClick={() => { setMenu(false); refresh() }}><Icon name="refresh" size={15} />Refresh data</button>

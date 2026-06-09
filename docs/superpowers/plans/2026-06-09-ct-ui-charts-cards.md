@@ -1128,15 +1128,18 @@ git commit -m "feat(ct_ui): card wrappers + CardBody type switch"
 .opcard-inner {
   background: var(--surface); border: var(--card-border-w) solid var(--border); border-radius: var(--radius);
   padding: var(--card-pad); height: 100%; display: flex; flex-direction: column;
+  box-shadow: var(--shadow-card);
   transition: box-shadow .16s, border-color .16s; position: relative;
 }
-.opcard-inner:hover { box-shadow: var(--shadow-pop) !important; }
+.opcard-inner:hover { box-shadow: var(--shadow-pop); }
+/* dragging beats hover so the lifted shadow shows while a card is grabbed */
+.opcard-inner.is-dragging { box-shadow: var(--shadow-drag) !important; }
 .opcard[data-span="1"] .opcard-inner { min-height: 168px; }
 .opcard-head { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
 .opcard-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
 .opcard[data-span="1"] .opcard-body { justify-content: flex-end; }
 .drag-handle {
-  width: 20px; margin-left: -4px; border: none; background: transparent; color: var(--text-faint);
+  width: 20px; height: 24px; margin-left: -4px; border: none; background: transparent; color: var(--text-faint);
   cursor: grab; opacity: 0; transition: opacity .14s; display: grid; place-items: center; flex: none;
 }
 .opcard-inner:hover .drag-handle { opacity: 1; }
@@ -1216,7 +1219,7 @@ Expected: FAIL — cannot resolve `./CardShell`.
 
 - [ ] **Step 5: Implement `ct_ui/src/components/cards/CardShell.tsx`** (reuses `Popover` + `Icon`; dnd-agnostic via `dragHandleProps`):
 ```tsx
-import { useRef, useState, type HTMLAttributes } from 'react'
+import { useCallback, useRef, useState, type HTMLAttributes } from 'react'
 import { Icon, type IconName } from '../ui/Icon'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
@@ -1245,6 +1248,8 @@ export function CardShell({
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
+  // stable so Popover's effect doesn't re-subscribe on every render of a big board
+  const closeMenu = useCallback(() => setMenu(false), [])
 
   const refresh = () => { if (onRefresh) onRefresh(); else push('Refreshed just now', 'ok') }
 
@@ -1254,14 +1259,13 @@ export function CardShell({
       opacity: isDragging ? 0.35 : 1,
       animation: card._new ? 'card-land .45s cubic-bezier(.2,.8,.2,1)' : 'none',
     }}>
-      <div className="opcard-inner" style={{
-        boxShadow: isDragging ? 'var(--shadow-drag)' : 'var(--shadow-card)',
+      <div className={'opcard-inner' + (isDragging ? ' is-dragging' : '')} style={{
         outline: isDragOver ? '2px solid var(--accent)' : 'none',
         outlineOffset: 2,
         borderColor: aiBadge ? 'var(--accent-ring)' : 'var(--border)',
       }}>
         <div className="opcard-head">
-          <button className="drag-handle" aria-label="Drag to reorder" title="Drag to reorder" {...dragHandleProps}>
+          <button type="button" className="drag-handle" aria-label="Drag to reorder" title="Drag to reorder" {...dragHandleProps}>
             <Icon name="drag" size={15} />
           </button>
           <div className="card-type-chip"><Icon name={TYPE_ICON[card.type]} size={14} stroke={1.9} /></div>
@@ -1275,7 +1279,7 @@ export function CardShell({
           <div ref={menuAnchor} style={{ position: 'relative', flex: 'none' }}>
             <IconButton name="more" label="Card options" size={16} onClick={() => setMenu((m) => !m)} />
             {menu && (
-              <Popover onClose={() => setMenu(false)} triggerRef={menuAnchor} className="menu-pop">
+              <Popover onClose={closeMenu} triggerRef={menuAnchor} className="menu-pop">
                 <button type="button" onClick={() => { setMenu(false); onExpand() }}><Icon name="expand" size={15} />Open fullscreen</button>
                 <button type="button" onClick={() => { setMenu(false); onDuplicate() }}><Icon name="duplicate" size={15} />Duplicate</button>
                 <button type="button" onClick={() => { setMenu(false); refresh() }}><Icon name="refresh" size={15} />Refresh data</button>
@@ -1401,7 +1405,9 @@ git commit -m "chore(ct_ui): charts + cards green (tests + build + lint)" || ech
 
 ## Notes for Plan 4 (board + shell)
 
-- **Render a card:** `<CardShell card={card} aiBadge={card.id === justAddedId} dragHandleProps={...} isDragging isDragOver onExpand onDuplicate onRemove onRefresh />`. The board supplies dnd-kit `useSortable` listeners/attributes as `dragHandleProps` and the `isDragging`/`isDragOver` flags.
+- **Render a card:** `<CardShell card={card} aiBadge={card.id === justAddedId} dragHandleProps={...} isDragging isDragOver onExpand onDuplicate onRemove onRefresh />`. The board supplies dnd-kit `useSortable` listeners/attributes as `dragHandleProps` and the `isDragging`/`isDragOver` flags. The drag handle is a native `<button type="button">`; dnd-kit's `attributes` include `role="button"` — when spreading them, strip `role` (and `aria-pressed`/`tabIndex` if present) to avoid a duplicate-role a11y collision, or pass only `listeners`. Set the `dragHandleProps` type to dnd-kit's `DraggableSyntheticListeners`/attributes shape at the call site.
+- **Clear `_new`:** the board store must clear `card._new` after first mount (e.g. a short timeout or on the next board fetch), or the `card-land` animation + AI badge re-fire on reload.
+- **Drag shadow:** CardShell adds the `is-dragging` class (CSS `.opcard-inner.is-dragging` uses `--shadow-drag !important` to beat the `:hover` shadow). Pass `isDragging` from `useSortable`.
 - **ExpandModal** = the Plan 2 `Modal` wrapping `<CardBody card={card} />` (scale KPI 1.1× per design `07`).
 - **Card data from the API:** `GET /api/v1/boards` returns `BoardResponse[]` whose `cards[]` match the `Card` type here (server `position`, no `_new`). The client sets `_new` locally when the assistant adds a card.
 - **AddCardMenu** uses `.lib-pop` (ported in Plan 2) + `GET /api/v1/library`.

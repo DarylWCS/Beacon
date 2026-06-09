@@ -1,0 +1,99 @@
+import { useRef, useState } from 'react'
+import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable'
+import { Button } from '../ui/Button'
+import { Icon } from '../ui/Icon'
+import { SortableCard } from './SortableCard'
+import { AddCardMenu } from './AddCardMenu'
+import { ExpandModal } from './ExpandModal'
+import { reorderCards } from '../../lib/reorder'
+import { useToastStore } from '../../store/toast'
+import type { Board as BoardT, LibraryGroup } from '../../types/board'
+import type { Card } from '../../types/card'
+
+export function Board({
+  board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder,
+}: {
+  board: BoardT
+  library: LibraryGroup[]
+  justAddedId?: string | null
+  onAddCard: (key: string) => void
+  onRemoveCard: (cardId: string) => void
+  onDuplicateCard: (cardId: string) => void
+  onRefreshCard: (cardId: string) => void
+  onReorder: (items: { id: string; position: number }[]) => void
+}) {
+  const [addOpen, setAddOpen] = useState(false)
+  const [expand, setExpand] = useState<Card | null>(null)
+  const addAnchor = useRef<HTMLDivElement>(null)
+  const push = useToastStore((s) => s.push)
+  const cards = board.cards
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e
+    if (!over || active.id === over.id) return
+    const next = reorderCards(cards, String(active.id), String(over.id))
+    onReorder(next.map((c) => ({ id: c.id, position: c.position })))
+  }
+
+  const add = (key: string) => { onAddCard(key); push('Card added', 'ok') }
+  const remove = (id: string) => { onRemoveCard(id); push('Card removed', 'neutral') }
+
+  return (
+    <div className="board-wrap">
+      <div className="board-toolbar">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+          <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'grid', placeItems: 'center', flex: 'none' }}>
+            <Icon name={board.icon as never} size={16} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
+            <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{cards.length} card{cards.length !== 1 ? 's' : ''} · updated just now</div>
+          </div>
+        </div>
+        <div ref={addAnchor} style={{ position: 'relative' }}>
+          <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
+          {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
+        </div>
+      </div>
+
+      <div className="board-scroll scroll">
+        {cards.length === 0 ? (
+          <div className="board-empty">
+            <div style={{ width: 54, height: 54, borderRadius: 15, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center' }}>
+              <Icon name="grid" size={26} stroke={1.6} />
+            </div>
+            <div style={{ fontWeight: 700, fontSize: 15, marginTop: 14 }}>This board is empty</div>
+            <p style={{ fontSize: 13, color: 'var(--text-soft)', maxWidth: 300, lineHeight: 1.5, margin: '6px 0 16px' }}>
+              Add a card from the library, or ask the assistant to build one for you in plain language.
+            </p>
+            <Button onClick={() => setAddOpen(true)}><Icon name="plus" size={16} />Add your first card</Button>
+          </div>
+        ) : (
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <SortableContext items={cards.map((c) => c.id)} strategy={rectSortingStrategy}>
+              <div className="board-grid">
+                {cards.map((c) => (
+                  <SortableCard
+                    key={c.id} card={c} aiBadge={c.id === justAddedId}
+                    onExpand={() => setExpand(c)}
+                    onDuplicate={() => onDuplicateCard(c.id)}
+                    onRemove={() => remove(c.id)}
+                    onRefresh={() => onRefreshCard(c.id)}
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
+        )}
+      </div>
+
+      {expand && <ExpandModal card={expand} onClose={() => setExpand(null)} />}
+    </div>
+  )
+}

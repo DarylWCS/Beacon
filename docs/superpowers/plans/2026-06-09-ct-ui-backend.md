@@ -104,8 +104,12 @@ async def db_session():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
+    # batch_feeds (a pre-existing table) uses postgresql.ARRAY, which cannot
+    # compile on SQLite. The atlas tests only need the atlas_* tables, so we
+    # create exactly those rather than the whole metadata.
     async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+        atlas_tables = [t for name, t in Base.metadata.tables.items() if name.startswith("atlas_")]
+        await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=atlas_tables))
     SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with SessionLocal() as session:
         yield session

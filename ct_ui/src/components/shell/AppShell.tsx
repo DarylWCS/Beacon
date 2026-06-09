@@ -1,0 +1,38 @@
+import type { ReactNode } from 'react'
+import { TopNav } from './TopNav'
+import { LeftRail } from './LeftRail'
+import { ChatDock } from './ChatDock'
+import type { Board, Prefs, PrefsUpdate } from '../../types/board'
+
+export function AppShell({
+  boards, activeId, prefs, onSelectBoard, onNewBoard, onPrefChange, alertsSlot, children,
+}: {
+  boards: Board[]
+  activeId: string
+  prefs: Prefs
+  onSelectBoard: (id: string) => void
+  onNewBoard: () => void
+  onPrefChange: (patch: PrefsUpdate) => void
+  alertsSlot?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className="app-shell" data-chat={prefs.chat_open ? 'open' : 'closed'}
+      data-chatside={prefs.chat_side} data-dotgrid={String(prefs.dotgrid)}>
+      <TopNav
+        prefs={prefs} onPrefChange={onPrefChange} chatOpen={prefs.chat_open}
+        onToggleRail={() => onPrefChange({ rail_open: !prefs.rail_open })}
+        onToggleChat={() => onPrefChange({ chat_open: !prefs.chat_open })}
+        onOpenChat={() => onPrefChange({ chat_open: true })}
+        alertsSlot={alertsSlot}
+      />
+      <div className="app-body">
+        <LeftRail boards={boards} activeId={activeId} open={prefs.rail_open} onSelect={onSelectBoard} onNewBoard={onNewBoard} />
+        <main className="main-area">{children}</main>
+        {prefs.chat_open && (
+          <ChatDock side={prefs.chat_side} onCollapse={() => onPrefChange({ chat_open: false })} />
+        )}
+      </div>
+    </div>
+  )
+}

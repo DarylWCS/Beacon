@@ -32,3 +32,27 @@
 .pill-warn { background: var(--warn-soft); color: var(--warn); }
 .pill-neutral { background: var(--gray-100); color: var(--text-soft); }
 .pill-accent { background: var(--accent-soft); color: var(--accent-strong); }
+
+/* ---------- popovers ---------- */
+.menu-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; min-width: 180px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-pop); padding: 5px; display: flex; flex-direction: column; gap: 1px;
+}
+.menu-pop button {
+  display: flex; align-items: center; gap: 10px; padding: 8px 9px; border: none; background: transparent;
+  color: var(--text); font-size: 13px; border-radius: 6px; text-align: left; transition: background .1s;
+}
+.menu-pop button:hover { background: var(--gray-100); }
+.menu-pop button.danger { color: var(--neg); }
+.menu-pop button.danger:hover { background: var(--neg-soft); }
+.menu-pop button svg { color: var(--text-faint); }
+.menu-pop button.danger svg { color: var(--neg); }
+.lib-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 45; width: 320px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); overflow: hidden;
+}
+.alerts-pop {
+  position: absolute; right: 0; top: calc(100% + 10px); z-index: 50; width: 380px; max-width: 90vw;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); overflow: hidden;
+}

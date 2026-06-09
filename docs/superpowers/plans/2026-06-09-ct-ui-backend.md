@@ -835,6 +835,15 @@ async def test_reorder_cards(client):
     assert r.status_code == 200
     cards = (await client.get("/api/v1/boards")).json()[0]["cards"]
     assert [c["key"] for c in cards] == ["fillrate", "otd"]
+
+
+async def test_reorder_rejects_card_not_on_board(client):
+    bid = (await client.post("/api/v1/boards", json={"name": "B"})).json()["id"]
+    await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "otd"})
+    # an id that isn't a card on this board must be rejected, not silently ignored
+    r = await client.patch(f"/api/v1/boards/{bid}/cards",
+                           json=[{"id": "not-a-real-card", "position": 0}])
+    assert r.status_code == 422
 ```
 
 - [ ] **Step 2: Run to verify they fail**
@@ -882,6 +891,12 @@ def _card_from_spec(board_id: str, spec: dict, position: int) -> Card:
     )
 
 
+def _next_position(board: Board) -> int:
+    """Append position that is gap-safe: max existing + 1 (0 when empty).
+    Using len(cards) would collide after a delete leaves a gap in positions."""
+    return max((c.position for c in board.cards), default=-1) + 1
+
+
 @router.get("/library", response_model=list[LibraryGroup])
 async def get_library():
     return seed.LIBRARY
@@ -919,8 +934,7 @@ async def add_card(board_id: str, data: CardCreate, db: AsyncSession = Depends(g
         spec = seed.instantiate(data.key)
     except KeyError:
         raise HTTPException(404, f"Unknown card key: {data.key}")
-    position = len(board.cards)
-    card = _card_from_spec(board.id, spec, position)
+    card = _card_from_spec(board.id, spec, _next_position(board))
     db.add(card)
     await db.commit()
     await db.refresh(card)
@@ -932,9 +946,11 @@ async def reorder_cards(board_id: str, items: list[ReorderItem],
                         db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     board = await _load_board(db, board_id, owner)
     by_id = {c.id: c for c in board.cards}
+    unknown = [item.id for item in items if item.id not in by_id]
+    if unknown:
+        raise HTTPException(422, f"Cards not on this board: {', '.join(unknown)}")
     for item in items:
-        if item.id in by_id:
-            by_id[item.id].position = item.position
+        by_id[item.id].position = item.position
     await db.commit()
     await db.refresh(board, ["cards"])
     return sorted(board.cards, key=lambda c: c.position)
@@ -1521,10 +1537,11 @@ async def assistant_message(req: AssistantRequest,
         return AssistantResponse(trace=[], reply=intent["reply"], card=None, chips=intent["chips"])
 
     spec = seed.instantiate(intent["key"])
+    next_pos = max((c.position for c in board.cards), default=-1) + 1   # gap-safe append
     card = Card(
         board_id=board.id, key=spec["key"], type=spec["type"], title=spec["title"],
         subtitle=spec.get("subtitle"), icon=spec.get("icon"),
-        span=spec.get("span", 1), position=len(board.cards), data=spec["data"],
+        span=spec.get("span", 1), position=next_pos, data=spec["data"],
     )
     db.add(card)
     await db.commit()

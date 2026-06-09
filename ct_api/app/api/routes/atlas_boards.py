@@ -33,6 +33,12 @@ def _card_from_spec(board_id: str, spec: dict, position: int) -> Card:
     )
 
 
+def _next_position(board: Board) -> int:
+    """Append position that is gap-safe: max existing + 1 (0 when empty).
+    Using len(cards) would collide after a delete leaves a gap in positions."""
+    return max((c.position for c in board.cards), default=-1) + 1
+
+
 @router.get("/library", response_model=list[LibraryGroup])
 async def get_library():
     return seed.LIBRARY
@@ -70,8 +76,7 @@ async def add_card(board_id: str, data: CardCreate, db: AsyncSession = Depends(g
         spec = seed.instantiate(data.key)
     except KeyError:
         raise HTTPException(404, f"Unknown card key: {data.key}")
-    position = len(board.cards)
-    card = _card_from_spec(board.id, spec, position)
+    card = _card_from_spec(board.id, spec, _next_position(board))
     db.add(card)
     await db.commit()
     await db.refresh(card)
@@ -83,9 +88,11 @@ async def reorder_cards(board_id: str, items: list[ReorderItem],
                         db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     board = await _load_board(db, board_id, owner)
     by_id = {c.id: c for c in board.cards}
+    unknown = [item.id for item in items if item.id not in by_id]
+    if unknown:
+        raise HTTPException(422, f"Cards not on this board: {', '.join(unknown)}")
     for item in items:
-        if item.id in by_id:
-            by_id[item.id].position = item.position
+        by_id[item.id].position = item.position
     await db.commit()
     await db.refresh(board, ["cards"])
     return sorted(board.cards, key=lambda c: c.position)

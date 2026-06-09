@@ -70,3 +70,13 @@ async def test_reorder_cards(client):
     assert r.status_code == 200
     cards = (await client.get("/api/v1/boards")).json()[0]["cards"]
     assert [c["key"] for c in cards] == ["fillrate", "otd"]
+
+
+@pytest.mark.asyncio
+async def test_reorder_rejects_card_not_on_board(client):
+    bid = (await client.post("/api/v1/boards", json={"name": "B"})).json()["id"]
+    await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "otd"})
+    # an id that isn't a card on this board must be rejected, not silently ignored
+    r = await client.patch(f"/api/v1/boards/{bid}/cards",
+                           json=[{"id": "not-a-real-card", "position": 0}])
+    assert r.status_code == 422

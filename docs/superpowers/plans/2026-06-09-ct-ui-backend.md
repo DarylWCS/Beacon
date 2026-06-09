@@ -10,6 +10,8 @@
 
 **Spec:** `docs/superpowers/specs/2026-06-09-ct-ui-atlas-ops-design.md` (§4 backend data model & API).
 
+> **Pre-existing Alembic caveat (not introduced by this work):** the repo's two `004_*` migrations both declare `revision = "004"`, so `alembic upgrade head` already errors (`RevisionError`) independent of this feature. This project does not drive schema via Alembic in practice — `app/main.py`'s lifespan runs `Base.metadata.create_all` on startup, which auto-creates the new `atlas_*` tables (they're registered on `Base.metadata`). The `006_add_atlas_tables` migration is included for parity/documentation and correctly chains off `005`; it becomes usable once someone resolves the legacy duplicate-`004` collision (renumber one `004` and repoint `005.down_revision`). Tracked as a separate cleanup, out of scope for this plan.
+
 ---
 
 ## File Structure

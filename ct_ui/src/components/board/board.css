@@ -25,11 +25,13 @@
 .lib-item:hover { background: var(--gray-100); }
 .lib-item:hover svg:last-child { color: var(--accent); }
 
+/* Target the direct grid child (the SortableCard wrapper, not the nested
+   .opcard) so the responsive span override actually applies. */
 @media (max-width: 1180px) {
   .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .board-grid .opcard { grid-column: span 2 !important; }
+  .board-grid > * { grid-column: span 2 !important; }
 }
 @media (max-width: 720px) {
   .board-grid { grid-template-columns: 1fr; }
-  .board-grid .opcard { grid-column: span 1 !important; }
+  .board-grid > * { grid-column: span 1 !important; }
 }

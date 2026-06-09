@@ -546,13 +546,15 @@ git commit -m "feat(ct_ui): dnd-kit + reorderCards helper"
 .lib-item:hover { background: var(--gray-100); }
 .lib-item:hover svg:last-child { color: var(--accent); }
 
+/* Target the direct grid child (the SortableCard wrapper, not the nested
+   .opcard) so the responsive span override actually applies. */
 @media (max-width: 1180px) {
   .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .board-grid .opcard { grid-column: span 2 !important; }
+  .board-grid > * { grid-column: span 2 !important; }
 }
 @media (max-width: 720px) {
   .board-grid { grid-template-columns: 1fr; }
-  .board-grid .opcard { grid-column: span 1 !important; }
+  .board-grid > * { grid-column: span 1 !important; }
 }
 ```
 
@@ -931,6 +933,8 @@ export function Board({
     const { active, over } = e
     if (!over || active.id === over.id) return
     const next = reorderCards(cards, String(active.id), String(over.id))
+    // No optimistic update yet (deferred): the boards query refetches after the
+    // PATCH, so the grid may briefly snap back before showing the new order.
     onReorder(next.map((c) => ({ id: c.id, position: c.position })))
   }
 

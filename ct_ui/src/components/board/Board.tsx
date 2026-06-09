@@ -38,6 +38,8 @@ export function Board({
     const { active, over } = e
     if (!over || active.id === over.id) return
     const next = reorderCards(cards, String(active.id), String(over.id))
+    // No optimistic update yet (deferred): the boards query refetches after the
+    // PATCH, so the grid may briefly snap back before showing the new order.
     onReorder(next.map((c) => ({ id: c.id, position: c.position })))
   }
 

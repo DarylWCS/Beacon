@@ -1,0 +1,35 @@
+/* ---------- board ---------- */
+.board-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.board-toolbar {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.board-scroll { flex: 1; overflow-y: auto; padding: 22px; }
+.app-shell[data-dotgrid="true"] .board-scroll {
+  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+.board-grid {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--board-gap); align-items: stretch;
+  max-width: 1500px; margin: 0 auto;
+}
+.board-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  min-height: 60vh; animation: fade-in .3s ease;
+}
+/* ---------- add-card library ---------- */
+.lib-search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
+.lib-search input { flex: 1; border: none; background: transparent; outline: none; font-family: inherit; font-size: 13px; color: var(--text); }
+.lib-list { max-height: 360px; overflow-y: auto; padding: 0 5px 8px; }
+.lib-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 7px; border: none; background: transparent; border-radius: var(--radius-sm); transition: background .12s; }
+.lib-item:hover { background: var(--gray-100); }
+.lib-item:hover svg:last-child { color: var(--accent); }
+
+@media (max-width: 1180px) {
+  .board-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board-grid .opcard { grid-column: span 2 !important; }
+}
+@media (max-width: 720px) {
+  .board-grid { grid-template-columns: 1fr; }
+  .board-grid .opcard { grid-column: span 1 !important; }
+}

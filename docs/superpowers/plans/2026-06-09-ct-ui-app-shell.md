@@ -237,10 +237,12 @@ const ACCENTS = [
 ]
 
 function Seg<T extends string>({ value, options, onPick }: { value: T; options: T[]; onPick: (v: T) => void }) {
+  // Segmented toggle buttons (aria-pressed). Kept as <button>s — not role="radio" —
+  // so tests can query options by their button role and labels.
   return (
-    <div className="set-seg" role="radiogroup">
+    <div className="set-seg">
       {options.map((o) => (
-        <button key={o} type="button" role="radio" aria-checked={o === value}
+        <button key={o} type="button" aria-pressed={o === value}
           className={o === value ? 'on' : ''} onClick={() => onPick(o)}>{o}</button>
       ))}
     </div>
@@ -341,9 +343,9 @@ describe('TopNav', () => {
   })
   it('opens the Settings popover from the settings button', async () => {
     render(<TopNav {...props()} />)
-    expect(screen.queryByRole('radiogroup')).not.toBeInTheDocument()
+    expect(screen.queryByRole('switch', { name: /dotted grid/i })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(screen.getAllByRole('radiogroup').length).toBeGreaterThan(0)
+    expect(screen.getByRole('switch', { name: /dotted grid/i })).toBeInTheDocument()
   })
   it('renders the alerts slot', () => {
     render(<TopNav {...props({ alertsSlot: <button>BELL</button> })} />)

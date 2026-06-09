@@ -13,7 +13,7 @@ export function useLibrary() {
   return useQuery({ queryKey: [LIBRARY], queryFn: () => atlasApi.getLibrary() })
 }
 
-function useBoardsMutation<V>(fn: (vars: V) => Promise<unknown>) {
+function useBoardsMutation<V, D = unknown>(fn: (vars: V) => Promise<D>) {
   const qc = useQueryClient()
   return useMutation({
     mutationFn: fn,

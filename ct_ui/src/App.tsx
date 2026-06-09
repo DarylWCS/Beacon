@@ -1,70 +1,85 @@
 import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { AppShell } from './components/shell/AppShell'
 import { Board } from './components/board/Board'
 import { ToastHost } from './components/ui/ToastHost'
+import { IconButton } from './components/ui/IconButton'
 import { applyTheme } from './lib/theme'
 import {
-  useBoards, useLibrary, useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
+  useBoards, useLibrary, useCreateBoard, useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
 } from './hooks/useBoards'
-import { usePrefs } from './hooks/usePrefs'
+import { usePrefs, useUpdatePrefs } from './hooks/usePrefs'
 import { useToastStore } from './store/toast'
+import type { Prefs, PrefsUpdate } from './types/board'
 
 export default function App() {
+  const qc = useQueryClient()
   const boardsQ = useBoards()
   const libraryQ = useLibrary()
   const prefsQ = usePrefs()
+  const createBoard = useCreateBoard()
   const addCard = useAddCard()
   const removeCard = useRemoveCard()
   const duplicateCard = useDuplicateCard()
   const refreshCard = useRefreshCard()
   const reorder = useReorderCards()
+  const updatePrefs = useUpdatePrefs()
   const push = useToastStore((s) => s.push)
 
   const [activeId, setActiveId] = useState<string | null>(null)
   const boards = boardsQ.data ?? []
   const active = boards.find((b) => b.id === activeId) ?? boards[0]
+  const prefs = prefsQ.data
 
-  // apply persisted theme on boot
+  // apply persisted theme on first load
   useEffect(() => {
-    const p = prefsQ.data
-    if (p) applyTheme({ theme: p.theme, accent: p.accent, density: p.density })
-  }, [prefsQ.data])
+    if (prefs) applyTheme({ theme: prefs.theme, accent: prefs.accent, density: prefs.density })
+  }, [prefs])
 
-  if (boardsQ.isLoading || libraryQ.isLoading) {
+  if (boardsQ.isLoading || libraryQ.isLoading || prefsQ.isLoading) {
     return <div style={{ padding: 32, color: 'var(--text-soft)' }}>Loading…</div>
   }
   if (boardsQ.isError) {
     return <div style={{ padding: 32, color: 'var(--neg)' }}>Failed to load boards: {(boardsQ.error as Error).message}</div>
   }
-  if (!active) {
+  if (!prefs || !active) {
     return <div style={{ padding: 32, color: 'var(--text-soft)' }}>No boards yet. Seed the backend (python -m app.seed_atlas).</div>
   }
 
   const mutErr = (e: unknown) => push((e as Error).message || 'Action failed', 'warn')
 
+  const setPref = (patch: PrefsUpdate) => {
+    const merged: Prefs = { ...prefs, ...patch }
+    qc.setQueryData(['prefs'], merged)                       // optimistic — instant UI
+    if (patch.theme || patch.accent || patch.density) {
+      applyTheme({ theme: merged.theme, accent: merged.accent, density: merged.density })
+    }
+    updatePrefs.mutate(patch, { onError: mutErr })
+  }
+
+  const newBoard = () => createBoard.mutate('New board', {
+    onSuccess: (b) => setActiveId(b.id),
+    onError: mutErr,
+  })
+
   return (
-    <div className="app-shell" style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
-      {/* temporary board switcher — replaced by the rail in Plan 5 */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '10px 16px', borderBottom: '1px solid var(--border)' }}>
-        <span className="eyebrow" style={{ fontSize: 11, color: 'var(--text-faint)' }}>Board</span>
-        <select value={active.id} onChange={(e) => setActiveId(e.target.value)}
-          style={{ padding: '6px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-strong)', background: 'var(--surface)', color: 'var(--text)' }}>
-          {boards.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-      </div>
-      <div className="app-body" style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <main className="main-area" style={{ flex: 1, minWidth: 0, display: 'flex' }}>
-          <Board
-            board={active}
-            library={libraryQ.data ?? []}
-            onAddCard={(key) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr })}
-            onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}
-            onDuplicateCard={(id) => duplicateCard.mutate(id, { onError: mutErr })}
-            onRefreshCard={(id) => refreshCard.mutate(id, { onError: mutErr })}
-            onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
-          />
-        </main>
-      </div>
+    <>
+      <AppShell
+        boards={boards} activeId={active.id} prefs={prefs}
+        onSelectBoard={setActiveId} onNewBoard={newBoard} onPrefChange={setPref}
+        alertsSlot={<IconButton name="bell" label="Alerts" /> /* Plan 6 supplies AlertsBell */}
+      >
+        <Board
+          board={active}
+          library={libraryQ.data ?? []}
+          onAddCard={(key) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr })}
+          onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}
+          onDuplicateCard={(id) => duplicateCard.mutate(id, { onError: mutErr })}
+          onRefreshCard={(id) => refreshCard.mutate(id, { onError: mutErr })}
+          onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
+        />
+      </AppShell>
       <ToastHost />
-    </div>
+    </>
   )
 }

@@ -37,4 +37,8 @@ describe('AppShell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Toggle boards' }))
     expect(p.onPrefChange).toHaveBeenCalledWith({ rail_open: false })
   })
+  it('renders the chatPanel slot inside the dock when chat_open', () => {
+    render(<AppShell {...props({ chatPanel: <div>CHAT-BODY</div> })}><div /></AppShell>)
+    expect(screen.getByText('CHAT-BODY')).toBeInTheDocument()
+  })
 })

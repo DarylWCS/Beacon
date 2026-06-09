@@ -969,8 +969,25 @@ describe('Popover', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledOnce()
   })
+  it('does NOT close on mousedown on the registered trigger', () => {
+    const onClose = vi.fn()
+    function Harness() {
+      const triggerRef = useRef<HTMLButtonElement>(null)
+      return (
+        <div>
+          <button ref={triggerRef} data-testid="trigger">toggle</button>
+          <Popover onClose={onClose} triggerRef={triggerRef}><button>item</button></Popover>
+        </div>
+      )
+    }
+    render(<Harness />)
+    fireEvent.mouseDown(screen.getByTestId('trigger'))
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })
 ```
+
+(The test file imports `useRef` from `react` alongside the testing-library imports.)
 
 - [ ] **Step 2: Run to verify it fails**
 
@@ -979,10 +996,14 @@ Expected: FAIL — cannot find `./Popover`.
 
 - [ ] **Step 3: Implement `Popover.tsx`** (the consumer renders the trigger and toggles `open`; this primitive only renders the panel + handles outside-click/Escape):
 ```tsx
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
 
-export function Popover({ onClose, className = '', role = 'menu', children }: {
+export function Popover({ onClose, triggerRef, className = '', role = 'menu', children }: {
   onClose: () => void
+  /** The element that toggles the popover. Mousedowns on it are ignored so the
+   *  trigger's own click handler can close it, instead of this closing it and
+   *  the trigger immediately re-opening it. */
+  triggerRef?: RefObject<HTMLElement | null>
   className?: string
   role?: string
   children: ReactNode
@@ -990,7 +1011,10 @@ export function Popover({ onClose, className = '', role = 'menu', children }: {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+      const target = e.target as Node
+      if (ref.current?.contains(target)) return
+      if (triggerRef?.current?.contains(target)) return
+      onClose()
     }
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
     // capture phase so it runs before React's bubbling handlers
@@ -1000,7 +1024,7 @@ export function Popover({ onClose, className = '', role = 'menu', children }: {
       document.removeEventListener('mousedown', onDown, true)
       document.removeEventListener('keydown', onKey)
     }
-  }, [onClose])
+  }, [onClose, triggerRef])
 
   return (
     <div ref={ref} role={role} className={className} style={{ animation: 'pop-in .14s ease' }}>
@@ -1009,6 +1033,8 @@ export function Popover({ onClose, className = '', role = 'menu', children }: {
   )
 }
 ```
+
+Consumers that render a toggle trigger should pass its ref as `triggerRef` so clicking the trigger while open cleanly closes (rather than close-then-reopen). The gallery (Task 11) and Plan 3/4/5 consumers (CardShell menu, AddCardMenu, AlertsDropdown) use this.
 
 - [ ] **Step 4: Append popover styles to `ui.css`** (ported `.menu-pop` + `.lib-pop` + `.alerts-pop` — used by Plan 3/4/5 consumers):
 ```css
@@ -1460,7 +1486,7 @@ git commit -m "feat(ct_ui): Toast store + ToastHost"
 
 - [ ] **Step 1: Replace `ct_ui/src/App.tsx`** with a temporary gallery that exercises every primitive and the theme system:
 ```tsx
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { applyTheme, type ThemeName, type Density } from './lib/theme'
 import { Button } from './components/ui/Button'
 import { IconButton } from './components/ui/IconButton'
@@ -1480,6 +1506,7 @@ export default function App() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [modalOpen, setModalOpen] = useState(false)
+  const menuAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
 
   useEffect(() => { applyTheme({ theme, accent: ACCENT, density }) }, [theme, density])
@@ -1509,10 +1536,10 @@ export default function App() {
       </section>
 
       <section style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <div style={{ position: 'relative' }}>
+        <div ref={menuAnchor} style={{ position: 'relative' }}>
           <Button variant="outline" size="sm" onClick={() => setMenuOpen((o) => !o)}>Menu ▾</Button>
           {menuOpen && (
-            <Popover onClose={() => setMenuOpen(false)} className="menu-pop">
+            <Popover onClose={() => setMenuOpen(false)} triggerRef={menuAnchor} className="menu-pop">
               <button onClick={() => { push('Refreshed'); setMenuOpen(false) }}><Icon name="refresh" size={15} /> Refresh</button>
               <button onClick={() => setMenuOpen(false)}><Icon name="duplicate" size={15} /> Duplicate</button>
               <button className="danger" onClick={() => setMenuOpen(false)}><Icon name="trash" size={15} /> Remove</button>

@@ -1,0 +1,32 @@
+export type CardType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'form'
+
+export interface KpiData {
+  value: string; unit: string; delta: number; deltaLabel: string
+  spark: number[]; good: 'up' | 'down'; foot: string
+}
+export interface SeriesItem { name: string; values: number[]; accent?: boolean; dashed?: boolean }
+export interface LineData { labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean }
+export interface BarData { labels: string[]; values: number[]; yfmt?: string; accent?: number }
+export interface DonutSegment { name: string; value: number }
+export interface DonutData { segments: DonutSegment[] }
+export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' }
+export interface TableData { cols: TableCol[]; rows: Record<string, unknown>[] }
+export type FormFieldType = 'text' | 'number' | 'date' | 'textarea' | 'select' | 'segment'
+export interface FormField { k: string; label: string; type: FormFieldType; placeholder?: string; req?: boolean; options?: string[] }
+export interface FormData { submitLabel: string; fields: FormField[] }
+
+export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData
+
+export interface Card {
+  id: string
+  key: string
+  type: CardType
+  title: string
+  subtitle?: string | null
+  icon?: string | null
+  span: 1 | 2
+  position: number
+  data: CardData
+  /** set client-side when the assistant just added the card → plays card-land + AI badge once */
+  _new?: boolean
+}

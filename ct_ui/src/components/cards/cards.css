@@ -1,0 +1,30 @@
+/* ---------- card shell ---------- */
+.opcard { min-width: 0; }
+.opcard-inner {
+  background: var(--surface); border: var(--card-border-w) solid var(--border); border-radius: var(--radius);
+  padding: var(--card-pad); height: 100%; display: flex; flex-direction: column;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow .16s, border-color .16s; position: relative;
+}
+.opcard-inner:hover { box-shadow: var(--shadow-pop); }
+/* dragging beats hover so the lifted shadow shows while a card is grabbed */
+.opcard-inner.is-dragging { box-shadow: var(--shadow-drag) !important; }
+.opcard[data-span="1"] .opcard-inner { min-height: 168px; }
+.opcard-head { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
+.opcard-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.opcard[data-span="1"] .opcard-body { justify-content: flex-end; }
+.drag-handle {
+  width: 20px; height: 24px; margin-left: -4px; border: none; background: transparent; color: var(--text-faint);
+  cursor: grab; opacity: 0; transition: opacity .14s; display: grid; place-items: center; flex: none;
+}
+.opcard-inner:hover .drag-handle { opacity: 1; }
+.drag-handle:active { cursor: grabbing; }
+.card-type-chip {
+  width: 24px; height: 24px; border-radius: 7px; background: var(--accent-softer); color: var(--accent);
+  display: grid; place-items: center; flex: none;
+}
+.ai-chip {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em;
+  padding: 1px 6px 1px 5px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); flex: none;
+}
+.tr-hover:hover td { background: var(--surface-2); }

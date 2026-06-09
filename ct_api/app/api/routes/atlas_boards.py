@@ -1,0 +1,167 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
+
+from app.db import get_db
+from app.atlas.deps import current_user
+from app.atlas import seed
+from app.models.atlas import Board, Card
+from app.schemas.atlas import (
+    BoardResponse, BoardCreate, CardResponse, CardCreate, CardUpdate, ReorderItem, LibraryGroup,
+)
+
+router = APIRouter(tags=["atlas"])
+
+
+async def _load_board(db: AsyncSession, board_id: str, owner: str) -> Board:
+    result = await db.execute(
+        select(Board).options(selectinload(Board.cards))
+        .where(Board.id == board_id, Board.owner == owner)
+    )
+    board = result.scalar_one_or_none()
+    if not board:
+        raise HTTPException(404, "Board not found")
+    return board
+
+
+def _card_from_spec(board_id: str, spec: dict, position: int) -> Card:
+    return Card(
+        board_id=board_id, key=spec["key"], type=spec["type"], title=spec["title"],
+        subtitle=spec.get("subtitle"), icon=spec.get("icon"),
+        span=spec.get("span", 1), position=position, data=spec["data"],
+    )
+
+
+def _next_position(board: Board) -> int:
+    """Append position that is gap-safe: max existing + 1 (0 when empty).
+    Using len(cards) would collide after a delete leaves a gap in positions."""
+    return max((c.position for c in board.cards), default=-1) + 1
+
+
+@router.get("/library", response_model=list[LibraryGroup])
+async def get_library():
+    return seed.LIBRARY
+
+
+@router.get("/boards", response_model=list[BoardResponse])
+async def list_boards(db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    result = await db.execute(
+        select(Board).options(selectinload(Board.cards))
+        .where(Board.owner == owner).order_by(Board.position)
+    )
+    return result.scalars().all()
+
+
+@router.post("/boards", response_model=BoardResponse, status_code=201)
+async def create_board(data: BoardCreate, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    max_pos = await db.scalar(select(func.max(Board.position)).where(Board.owner == owner))
+    board = Board(name=data.name, icon=data.icon, owner=owner, position=(max_pos + 1) if max_pos is not None else 0)
+    db.add(board)
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
+@router.get("/boards/{board_id}/cards", response_model=list[CardResponse])
+async def list_cards(board_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    board = await _load_board(db, board_id, owner)
+    return sorted(board.cards, key=lambda c: c.position)
+
+
+@router.post("/boards/{board_id}/cards", response_model=CardResponse, status_code=201)
+async def add_card(board_id: str, data: CardCreate, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    board = await _load_board(db, board_id, owner)
+    try:
+        spec = seed.instantiate(data.key)
+    except KeyError:
+        raise HTTPException(404, f"Unknown card key: {data.key}")
+    card = _card_from_spec(board.id, spec, _next_position(board))
+    db.add(card)
+    await db.commit()
+    await db.refresh(card)
+    return card
+
+
+@router.patch("/boards/{board_id}/cards", response_model=list[CardResponse])
+async def reorder_cards(board_id: str, items: list[ReorderItem],
+                        db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    board = await _load_board(db, board_id, owner)
+    by_id = {c.id: c for c in board.cards}
+    unknown = [item.id for item in items if item.id not in by_id]
+    if unknown:
+        raise HTTPException(422, f"Cards not on this board: {', '.join(unknown)}")
+    # Apply the client's intended positions, then normalize to a dense 0..n-1
+    # sequence so a partial or duplicate-valued payload can't leave two cards
+    # sharing a position. A full reorder (the frontend's normal case) is a no-op
+    # through normalization.
+    overrides = {item.id: item.position for item in items}
+    # At a tied target position, a card the client explicitly moved wins the slot
+    # over one that merely kept its old position; remaining ties fall back to the
+    # prior order. Guarantees a deterministic, dense 0..n-1 result.
+    ordered = sorted(
+        board.cards,
+        key=lambda c: (overrides.get(c.id, c.position), 0 if c.id in overrides else 1, c.position),
+    )
+    for i, c in enumerate(ordered):
+        c.position = i
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return sorted(board.cards, key=lambda c: c.position)
+
+
+async def _load_card(db: AsyncSession, card_id: str, owner: str) -> Card:
+    result = await db.execute(
+        select(Card).join(Board, Card.board_id == Board.id)
+        .where(Card.id == card_id, Board.owner == owner)
+    )
+    card = result.scalar_one_or_none()
+    if not card:
+        raise HTTPException(404, "Card not found")
+    return card
+
+
+@router.patch("/cards/{card_id}", response_model=CardResponse)
+async def update_card(card_id: str, data: CardUpdate,
+                      db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    card = await _load_card(db, card_id, owner)
+    if data.refresh:
+        try:
+            card.data = seed.instantiate(card.key)["data"]
+        except KeyError:
+            raise HTTPException(404, f"Unknown card key: {card.key}")
+    if data.title is not None:
+        card.title = data.title
+    if data.subtitle is not None:
+        card.subtitle = data.subtitle
+    if data.span is not None:
+        card.span = data.span
+    await db.commit()
+    await db.refresh(card)
+    return card
+
+
+@router.post("/cards/{card_id}/duplicate", response_model=CardResponse, status_code=201)
+async def duplicate_card(card_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    card = await _load_card(db, card_id, owner)
+    board = await _load_board(db, card.board_id, owner)
+    # shift everything after the source down one slot, insert the copy right after.
+    for c in board.cards:
+        if c.position > card.position:
+            c.position += 1
+    copy_card = Card(
+        board_id=card.board_id, key=card.key, type=card.type, title=card.title,
+        subtitle=card.subtitle, icon=card.icon, span=card.span,
+        position=card.position + 1, data=card.data,
+    )
+    db.add(copy_card)
+    await db.commit()
+    await db.refresh(copy_card)
+    return copy_card
+
+
+@router.delete("/cards/{card_id}", status_code=204)
+async def delete_card(card_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    card = await _load_card(db, card_id, owner)
+    await db.delete(card)
+    await db.commit()

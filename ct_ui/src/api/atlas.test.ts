@@ -45,4 +45,9 @@ describe('atlasApi', () => {
     await atlasApi.markRead('a1')
     expect(spy).toHaveBeenCalledWith('/alerts/a1/read')
   })
+  it('sendAssistantMessage POSTs text + board_id to /assistant/message', async () => {
+    const spy = vi.spyOn(apiClient, 'post').mockResolvedValue({ trace: [], reply: '', card: null, chips: null })
+    await atlasApi.sendAssistantMessage('on-time delivery', 'b1')
+    expect(spy).toHaveBeenCalledWith('/assistant/message', { text: 'on-time delivery', board_id: 'b1' })
+  })
 })

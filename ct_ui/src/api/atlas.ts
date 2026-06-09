@@ -2,6 +2,7 @@ import { apiClient } from '../lib/api'
 import type { Card } from '../types/card'
 import type { Board, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
 import type { Alert } from '../types/alert'
+import type { AssistantResponse } from '../types/chat'
 
 export const atlasApi = {
   // boards
@@ -22,4 +23,7 @@ export const atlasApi = {
   listAlerts: () => apiClient.get<Alert[]>('/alerts'),
   markAllRead: () => apiClient.patch<{ status: string }>('/alerts/read-all'),
   markRead: (id: string) => apiClient.patch<{ status: string }>(`/alerts/${id}/read`),
+  // assistant
+  sendAssistantMessage: (text: string, boardId: string) =>
+    apiClient.post<AssistantResponse>('/assistant/message', { text, board_id: boardId }),
 }

@@ -1412,6 +1412,21 @@ async def test_assistant_fallback_no_card(client):
     body = r.json()
     assert body["card"] is None and body["chips"]
     assert (await client.get(f"/api/v1/boards/{bid}/cards")).json() == []
+
+
+async def test_assistant_unknown_key_from_resolver_returns_404(client, monkeypatch):
+    # A future LLM resolver could emit a key outside the catalog; the endpoint
+    # must 404 (like add_card) rather than 500 on seed.instantiate's KeyError.
+    import app.api.routes.atlas_assistant as mod
+    monkeypatch.setattr(
+        mod, "resolve_intent",
+        lambda text: {"kind": "card", "key": "bogus-key", "title": "X",
+                      "steps": ["s"], "reply": "r"},
+    )
+    bid = (await client.post("/api/v1/boards", json={"name": "B"})).json()["id"]
+    r = await client.post("/api/v1/assistant/message", json={"text": "anything", "board_id": bid})
+    assert r.status_code == 404
+    assert (await client.get(f"/api/v1/boards/{bid}/cards")).json() == []
 ```
 
 - [ ] **Step 2: Run to verify they fail**
@@ -1497,7 +1512,8 @@ def resolve_intent(raw: str) -> dict:
     if has("revenue", "sales", "sell"):
         return _card("revenue", "Revenue (MTD)", ["Parsed metric: revenue MTD", "Source: gl_revenue", "Building KPI card"])
 
-    return FALLBACK
+    # Fresh copy so a caller mutating the result can't corrupt the shared default.
+    return {**FALLBACK, "chips": list(FALLBACK["chips"])}
 ```
 
 > Note: `revtrend` is matched before the generic `revenue` KPI (mirrors the prototype's ordering), so "revenue trend" → the line chart and bare "revenue" → the KPI.
@@ -1509,14 +1525,12 @@ Create `ct_api/app/api/routes/atlas_assistant.py`:
 ```python
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
 from app.db import get_db
 from app.atlas.deps import current_user
 from app.atlas import seed
 from app.atlas.intent import resolve_intent
-from app.models.atlas import Board, Card
+from app.api.routes.atlas_boards import _load_board, _card_from_spec, _next_position
 from app.schemas.atlas import AssistantRequest, AssistantResponse, CardResponse
 
 router = APIRouter(tags=["atlas-assistant"])
@@ -1525,24 +1539,18 @@ router = APIRouter(tags=["atlas-assistant"])
 @router.post("/assistant/message", response_model=AssistantResponse)
 async def assistant_message(req: AssistantRequest,
                             db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
-    board = (await db.execute(
-        select(Board).options(selectinload(Board.cards))
-        .where(Board.id == req.board_id, Board.owner == owner)
-    )).scalar_one_or_none()
-    if not board:
-        raise HTTPException(404, "Board not found")
+    board = await _load_board(db, req.board_id, owner)
 
     intent = resolve_intent(req.text)
     if intent["kind"] == "talk":
         return AssistantResponse(trace=[], reply=intent["reply"], card=None, chips=intent["chips"])
 
-    spec = seed.instantiate(intent["key"])
-    next_pos = max((c.position for c in board.cards), default=-1) + 1   # gap-safe append
-    card = Card(
-        board_id=board.id, key=spec["key"], type=spec["type"], title=spec["title"],
-        subtitle=spec.get("subtitle"), icon=spec.get("icon"),
-        span=spec.get("span", 1), position=next_pos, data=spec["data"],
-    )
+    # A real LLM resolver could return a key outside the catalog; guard like add_card.
+    try:
+        spec = seed.instantiate(intent["key"])
+    except KeyError:
+        raise HTTPException(404, f"Unknown card key: {intent['key']}")
+    card = _card_from_spec(board.id, spec, _next_position(board))
     db.add(card)
     await db.commit()
     await db.refresh(card)
@@ -1551,6 +1559,8 @@ async def assistant_message(req: AssistantRequest,
         card=CardResponse.model_validate(card), chips=None,
     )
 ```
+
+The endpoint reuses `_load_board`, `_card_from_spec`, and `_next_position` from `atlas_boards` (DRY — one definition of board-load, card-construction, and gap-safe append).
 
 - [ ] **Step 5: Register in `main.py`**
 

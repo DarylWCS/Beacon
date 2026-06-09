@@ -37,3 +37,18 @@ async def test_assistant_fallback_no_card(client):
     body = r.json()
     assert body["card"] is None and body["chips"]
     assert (await client.get(f"/api/v1/boards/{bid}/cards")).json() == []
+
+
+async def test_assistant_unknown_key_from_resolver_returns_404(client, monkeypatch):
+    # A future LLM resolver could emit a key outside the catalog; the endpoint
+    # must 404 (like add_card) rather than 500 on seed.instantiate's KeyError.
+    import app.api.routes.atlas_assistant as mod
+    monkeypatch.setattr(
+        mod, "resolve_intent",
+        lambda text: {"kind": "card", "key": "bogus-key", "title": "X",
+                      "steps": ["s"], "reply": "r"},
+    )
+    bid = (await client.post("/api/v1/boards", json={"name": "B"})).json()["id"]
+    r = await client.post("/api/v1/assistant/message", json={"text": "anything", "board_id": bid})
+    assert r.status_code == 404
+    assert (await client.get(f"/api/v1/boards/{bid}/cards")).json() == []

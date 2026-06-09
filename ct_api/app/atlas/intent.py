@@ -73,4 +73,5 @@ def resolve_intent(raw: str) -> dict:
     if has("revenue", "sales", "sell"):
         return _card("revenue", "Revenue (MTD)", ["Parsed metric: revenue MTD", "Source: gl_revenue", "Building KPI card"])
 
-    return FALLBACK
+    # Fresh copy so a caller mutating the result can't corrupt the shared default.
+    return {**FALLBACK, "chips": list(FALLBACK["chips"])}

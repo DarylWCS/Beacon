@@ -9,8 +9,21 @@ import { Modal } from './components/ui/Modal'
 import { ToastHost } from './components/ui/ToastHost'
 import { Icon } from './components/ui/Icon'
 import { useToastStore } from './store/toast'
+import { CardShell } from './components/cards/CardShell'
+import type { Card } from './types/card'
 
 const ACCENT = 'oklch(0.58 0.15 252)'
+
+const DEMO_CARDS: Card[] = [
+  { id: 'k1', key: 'otd', type: 'kpi', title: 'On-time delivery', subtitle: 'last 14d', span: 1, position: 0,
+    data: { value: '94.2', unit: '%', delta: 1.8, deltaLabel: 'vs last wk', spark: [90, 91, 89, 93, 95, 94, 96], good: 'up', foot: '12,840 shipments' } },
+  { id: 'd1', key: 'carriermix', type: 'donut', title: 'Carrier mix', subtitle: 'Outbound volume', span: 1, position: 1,
+    data: { segments: [{ name: 'Regional', value: 42 }, { name: 'National', value: 31 }, { name: 'LTL freight', value: 18 }, { name: 'Parcel', value: 9 }] } },
+  { id: 'l1', key: 'revtrend', type: 'line', title: 'Revenue trend', subtitle: 'Last 12 months · USD', span: 2, position: 2,
+    data: { labels: ['Jan','Feb','Mar','Apr','May','Jun'], series: [{ name: 'Actual', values: [280, 300, 320, 360, 400, 440], accent: true }, { name: 'Plan', values: [300, 312, 324, 336, 348, 360], dashed: true }], yfmt: 'usdK' } },
+  { id: 'b1', key: 'invregion', type: 'bar', title: 'Inventory by region', subtitle: 'On-hand units · thousands', span: 2, position: 3,
+    data: { labels: ['West','Midwest','South','NE','Intl'], values: [428, 386, 512, 274, 198], yfmt: 'plainK' } },
+]
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeName>('calm')
@@ -76,6 +89,15 @@ export default function App() {
           Fullscreen card body goes here (Plan 3).
         </div>
       </Modal>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 18, alignItems: 'stretch' }}>
+        {DEMO_CARDS.map((c) => (
+          <CardShell key={c.id} card={c} aiBadge={c.id === 'k1'}
+            onExpand={() => push('Fullscreen (Plan 4)', 'neutral')}
+            onDuplicate={() => push('Duplicated (Plan 4)', 'ok')}
+            onRemove={() => push('Removed (Plan 4)', 'neutral')} />
+        ))}
+      </div>
 
       <ToastHost />
     </div>

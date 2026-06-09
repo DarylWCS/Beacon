@@ -38,7 +38,9 @@ export function useAssistant(boardId: string | undefined) {
               : b)))
           setJustAddedId(card.id)
           const t2 = setTimeout(() => {
-            setJustAddedId(null)
+            // only clear if this card is still the highlighted one — a newer
+            // assistant add within the badge window owns the badge now
+            setJustAddedId((cur) => (cur === card.id ? null : cur))
             qc.setQueryData<Board[]>(['boards'], (prev) =>
               prev?.map((b) => (b.id === boardId
                 ? { ...b, cards: b.cards.map((c) => (c.id === card.id ? { ...c, _new: false } : c)) }

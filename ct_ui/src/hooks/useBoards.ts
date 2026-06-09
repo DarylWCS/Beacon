@@ -1,0 +1,29 @@
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { atlasApi } from '../api/atlas'
+import type { ReorderItem } from '../types/board'
+
+const BOARDS = 'boards'
+const LIBRARY = 'library'
+
+export function useBoards() {
+  return useQuery({ queryKey: [BOARDS], queryFn: () => atlasApi.listBoards() })
+}
+
+export function useLibrary() {
+  return useQuery({ queryKey: [LIBRARY], queryFn: () => atlasApi.getLibrary() })
+}
+
+function useBoardsMutation<V>(fn: (vars: V) => Promise<unknown>) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: () => { qc.invalidateQueries({ queryKey: [BOARDS] }) },
+  })
+}
+
+export const useCreateBoard = () => useBoardsMutation((name: string) => atlasApi.createBoard(name))
+export const useAddCard = () => useBoardsMutation(({ boardId, key }: { boardId: string; key: string }) => atlasApi.addCard(boardId, key))
+export const useRemoveCard = () => useBoardsMutation((cardId: string) => atlasApi.removeCard(cardId))
+export const useDuplicateCard = () => useBoardsMutation((cardId: string) => atlasApi.duplicateCard(cardId))
+export const useRefreshCard = () => useBoardsMutation((cardId: string) => atlasApi.refreshCard(cardId))
+export const useReorderCards = () => useBoardsMutation(({ boardId, items }: { boardId: string; items: ReorderItem[] }) => atlasApi.reorderCards(boardId, items))

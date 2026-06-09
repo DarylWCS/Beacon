@@ -1,0 +1,20 @@
+import { apiClient } from '../lib/api'
+import type { Card } from '../types/card'
+import type { Board, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
+
+export const atlasApi = {
+  // boards
+  listBoards: () => apiClient.get<Board[]>('/boards'),
+  createBoard: (name: string, icon = 'grid') => apiClient.post<Board>('/boards', { name, icon }),
+  // library
+  getLibrary: () => apiClient.get<LibraryGroup[]>('/library'),
+  // cards
+  addCard: (boardId: string, key: string) => apiClient.post<Card>(`/boards/${boardId}/cards`, { key }),
+  reorderCards: (boardId: string, items: ReorderItem[]) => apiClient.patch<Card[]>(`/boards/${boardId}/cards`, items),
+  refreshCard: (cardId: string) => apiClient.patch<Card>(`/cards/${cardId}`, { refresh: true }),
+  duplicateCard: (cardId: string) => apiClient.post<Card>(`/cards/${cardId}/duplicate`),
+  removeCard: (cardId: string) => apiClient.delete(`/cards/${cardId}`),
+  // prefs
+  getPrefs: () => apiClient.get<Prefs>('/prefs'),
+  updatePrefs: (patch: PrefsUpdate) => apiClient.patch<Prefs>('/prefs', patch),
+}

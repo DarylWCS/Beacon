@@ -7,6 +7,7 @@ from app.models.cdc_mapping import CDCMapping, FieldMapping
 from app.models.entity_tracker import EntityTracker, EntityState
 from app.models.entity import Entity
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
+from app.models.atlas import Board, Card, Alert, AlertRead, UserPref
 
 __all__ = [
     "Base",
@@ -18,4 +19,5 @@ __all__ = [
     "EntityTracker", "EntityState",
     "Entity",
     "BatchFeed", "BatchFeedColumn", "BatchFeedRun",
+    "Board", "Card", "Alert", "AlertRead", "UserPref",
 ]

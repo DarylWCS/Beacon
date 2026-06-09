@@ -8,7 +8,7 @@ from app.atlas.deps import current_user
 from app.atlas import seed
 from app.models.atlas import Board, Card
 from app.schemas.atlas import (
-    BoardResponse, BoardCreate, CardResponse, CardCreate, ReorderItem, LibraryGroup,
+    BoardResponse, BoardCreate, CardResponse, CardCreate, CardUpdate, ReorderItem, LibraryGroup,
 )
 
 router = APIRouter(tags=["atlas"])
@@ -96,3 +96,57 @@ async def reorder_cards(board_id: str, items: list[ReorderItem],
     await db.commit()
     await db.refresh(board, ["cards"])
     return sorted(board.cards, key=lambda c: c.position)
+
+
+async def _load_card(db: AsyncSession, card_id: str, owner: str) -> Card:
+    result = await db.execute(
+        select(Card).join(Board, Card.board_id == Board.id)
+        .where(Card.id == card_id, Board.owner == owner)
+    )
+    card = result.scalar_one_or_none()
+    if not card:
+        raise HTTPException(404, "Card not found")
+    return card
+
+
+@router.patch("/cards/{card_id}", response_model=CardResponse)
+async def update_card(card_id: str, data: CardUpdate,
+                      db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    card = await _load_card(db, card_id, owner)
+    if data.refresh:
+        card.data = seed.instantiate(card.key)["data"]
+    if data.title is not None:
+        card.title = data.title
+    if data.subtitle is not None:
+        card.subtitle = data.subtitle
+    if data.span is not None:
+        card.span = data.span
+    await db.commit()
+    await db.refresh(card)
+    return card
+
+
+@router.post("/cards/{card_id}/duplicate", response_model=CardResponse, status_code=201)
+async def duplicate_card(card_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    card = await _load_card(db, card_id, owner)
+    board = await _load_board(db, card.board_id, owner)
+    # shift everything after the source down one slot, insert the copy right after.
+    for c in board.cards:
+        if c.position > card.position:
+            c.position += 1
+    copy_card = Card(
+        board_id=card.board_id, key=card.key, type=card.type, title=card.title,
+        subtitle=card.subtitle, icon=card.icon, span=card.span,
+        position=card.position + 1, data=card.data,
+    )
+    db.add(copy_card)
+    await db.commit()
+    await db.refresh(copy_card)
+    return copy_card
+
+
+@router.delete("/cards/{card_id}", status_code=204)
+async def delete_card(card_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    card = await _load_card(db, card_id, owner)
+    await db.delete(card)
+    await db.commit()

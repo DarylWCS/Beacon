@@ -1,0 +1,101 @@
+from typing import Any
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class CardResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    key: str
+    type: str
+    title: str
+    subtitle: str | None = None
+    icon: str | None = None
+    span: int
+    position: int
+    data: dict[str, Any]
+
+
+class BoardResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    icon: str
+    position: int
+    cards: list[CardResponse] = []
+
+
+class BoardCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    icon: str = "home"
+
+
+class CardCreate(BaseModel):
+    key: str
+
+
+class CardUpdate(BaseModel):
+    title: str | None = None
+    subtitle: str | None = None
+    span: int | None = Field(default=None, ge=1, le=2)
+    refresh: bool = False
+
+
+class ReorderItem(BaseModel):
+    id: str
+    position: int
+
+
+class LibraryItem(BaseModel):
+    key: str
+    label: str
+    icon: str
+    desc: str
+
+
+class LibraryGroup(BaseModel):
+    group: str
+    items: list[LibraryItem]
+
+
+class AlertResponse(BaseModel):
+    id: str
+    sev: str
+    icon: str
+    title: str
+    meta: str
+    time: str
+    detail: dict[str, Any]
+    unread: bool
+
+
+class PrefsResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    theme: str
+    accent: str
+    density: str
+    chat_side: str
+    rail_open: bool
+    chat_open: bool
+    dotgrid: bool
+
+
+class PrefsUpdate(BaseModel):
+    theme: str | None = None
+    accent: str | None = None
+    density: str | None = None
+    chat_side: str | None = None
+    rail_open: bool | None = None
+    chat_open: bool | None = None
+    dotgrid: bool | None = None
+
+
+class AssistantRequest(BaseModel):
+    text: str
+    board_id: str
+
+
+class AssistantResponse(BaseModel):
+    trace: list[str]
+    reply: str
+    card: CardResponse | None = None
+    chips: list[str] | None = None

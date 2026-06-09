@@ -951,8 +951,17 @@ async def reorder_cards(board_id: str, items: list[ReorderItem],
     unknown = [item.id for item in items if item.id not in by_id]
     if unknown:
         raise HTTPException(422, f"Cards not on this board: {', '.join(unknown)}")
-    for item in items:
-        by_id[item.id].position = item.position
+    # Apply the client's intended positions, then normalize to a dense 0..n-1
+    # sequence so a partial or duplicate-valued payload can't leave two cards
+    # sharing a position. At a tied target position, a card the client explicitly
+    # moved wins the slot; remaining ties fall back to the prior order.
+    overrides = {item.id: item.position for item in items}
+    ordered = sorted(
+        board.cards,
+        key=lambda c: (overrides.get(c.id, c.position), 0 if c.id in overrides else 1, c.position),
+    )
+    for i, c in enumerate(ordered):
+        c.position = i
     await db.commit()
     await db.refresh(board, ["cards"])
     return sorted(board.cards, key=lambda c: c.position)
@@ -1045,6 +1054,31 @@ async def test_mutations_on_missing_card_404(client):
     assert (await client.patch("/api/v1/cards/nope", json={"title": "x"})).status_code == 404
     assert (await client.delete("/api/v1/cards/nope")).status_code == 404
     assert (await client.post("/api/v1/cards/nope/duplicate")).status_code == 404
+
+
+async def test_add_after_delete_has_no_position_collision(client):
+    bid = (await client.post("/api/v1/boards", json={"name": "B"})).json()["id"]
+    a = (await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "otd"})).json()
+    (await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "fillrate"})).json()
+    (await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "revenue"})).json()
+    await client.delete(f"/api/v1/cards/{a['id']}")  # positions left: fillrate=1, revenue=2
+    new = (await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "backorders"})).json()
+    cards = (await client.get(f"/api/v1/boards/{bid}/cards")).json()
+    positions = [c["position"] for c in cards]
+    assert len(positions) == len(set(positions)), f"duplicate positions: {positions}"
+    assert new["position"] == 3  # max(1,2)+1, not len(cards)==3 which would collide with revenue
+
+
+async def test_partial_reorder_normalizes_without_collision(client):
+    bid = (await client.post("/api/v1/boards", json={"name": "B"})).json()["id"]
+    await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "otd"})
+    await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "fillrate"})
+    c3 = (await client.post(f"/api/v1/boards/{bid}/cards", json={"key": "revenue"})).json()
+    r = await client.patch(f"/api/v1/boards/{bid}/cards", json=[{"id": c3["id"], "position": 0}])
+    assert r.status_code == 200
+    cards = (await client.get(f"/api/v1/boards/{bid}/cards")).json()
+    assert [c["position"] for c in cards] == [0, 1, 2]
+    assert cards[0]["key"] == "revenue"
 ```
 
 - [ ] **Step 2: Run to verify they fail**
@@ -1076,7 +1110,10 @@ async def update_card(card_id: str, data: CardUpdate,
                       db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     card = await _load_card(db, card_id, owner)
     if data.refresh:
-        card.data = seed.instantiate(card.key)["data"]
+        try:
+            card.data = seed.instantiate(card.key)["data"]
+        except KeyError:
+            raise HTTPException(404, f"Unknown card key: {card.key}")
     if data.title is not None:
         card.title = data.title
     if data.subtitle is not None:
@@ -1804,3 +1841,5 @@ git commit -m "test(ct_api): full atlas backend suite green" || echo "nothing to
 - **yfmt tokens:** the chart components (Plan 3) need a formatter registry: `usdK → \`$${v}K\``, `divK1 → \`${(v/1000).toFixed(1)}K\``, `plainK → \`${v}K\``.
 - **AI badge:** `POST /assistant/message` returns the persisted `card`; the client adds it to the board with the one-time "AI" badge + `card-land` entrance (mirrors the prototype's `justAdded`).
 - **Card envelope:** API `CardResponse` matches the design's `03` envelope except it carries a server `position` instead of array order and omits `_new` (the client sets `_new`/AI-badge locally).
+- **Forms ride in `card`:** `POST /assistant/message` returns a generated form as a normal `card` with `type: "form"` (there is no separate `form` field on `AssistantResponse`). The client branches on `card.type === "form"` to render `FormCard`. This unifies the persistence path — a form is just a card on the board.
+- **Reorder contract:** `PATCH /boards/:id/cards` normalizes to dense `0..n-1` positions server-side. The frontend should send the full reordered card list (each with its new index); partial payloads still work but their exact tiebreak is server-defined. Unknown card ids → 422.

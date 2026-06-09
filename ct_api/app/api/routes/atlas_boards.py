@@ -91,8 +91,20 @@ async def reorder_cards(board_id: str, items: list[ReorderItem],
     unknown = [item.id for item in items if item.id not in by_id]
     if unknown:
         raise HTTPException(422, f"Cards not on this board: {', '.join(unknown)}")
-    for item in items:
-        by_id[item.id].position = item.position
+    # Apply the client's intended positions, then normalize to a dense 0..n-1
+    # sequence so a partial or duplicate-valued payload can't leave two cards
+    # sharing a position. A full reorder (the frontend's normal case) is a no-op
+    # through normalization.
+    overrides = {item.id: item.position for item in items}
+    # At a tied target position, a card the client explicitly moved wins the slot
+    # over one that merely kept its old position; remaining ties fall back to the
+    # prior order. Guarantees a deterministic, dense 0..n-1 result.
+    ordered = sorted(
+        board.cards,
+        key=lambda c: (overrides.get(c.id, c.position), 0 if c.id in overrides else 1, c.position),
+    )
+    for i, c in enumerate(ordered):
+        c.position = i
     await db.commit()
     await db.refresh(board, ["cards"])
     return sorted(board.cards, key=lambda c: c.position)
@@ -114,7 +126,10 @@ async def update_card(card_id: str, data: CardUpdate,
                       db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     card = await _load_card(db, card_id, owner)
     if data.refresh:
-        card.data = seed.instantiate(card.key)["data"]
+        try:
+            card.data = seed.instantiate(card.key)["data"]
+        except KeyError:
+            raise HTTPException(404, f"Unknown card key: {card.key}")
     if data.title is not None:
         card.title = data.title
     if data.subtitle is not None:

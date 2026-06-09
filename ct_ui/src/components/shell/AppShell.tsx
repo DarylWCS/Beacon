@@ -5,7 +5,7 @@ import { ChatDock } from './ChatDock'
 import type { Board, Prefs, PrefsUpdate } from '../../types/board'
 
 export function AppShell({
-  boards, activeId, prefs, onSelectBoard, onNewBoard, onPrefChange, alertsSlot, children,
+  boards, activeId, prefs, onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
 }: {
   boards: Board[]
   activeId: string
@@ -14,6 +14,7 @@ export function AppShell({
   onNewBoard: () => void
   onPrefChange: (patch: PrefsUpdate) => void
   alertsSlot?: ReactNode
+  chatPanel?: ReactNode
   children: ReactNode
 }) {
   return (
@@ -30,7 +31,9 @@ export function AppShell({
         <LeftRail boards={boards} activeId={activeId} open={prefs.rail_open} onSelect={onSelectBoard} onNewBoard={onNewBoard} />
         <main className="main-area">{children}</main>
         {prefs.chat_open && (
-          <ChatDock side={prefs.chat_side} onCollapse={() => onPrefChange({ chat_open: false })} />
+          <ChatDock side={prefs.chat_side} onCollapse={() => onPrefChange({ chat_open: false })}>
+            {chatPanel}
+          </ChatDock>
         )}
       </div>
     </div>

@@ -4,11 +4,13 @@ import { AppShell } from './components/shell/AppShell'
 import { Board } from './components/board/Board'
 import { ToastHost } from './components/ui/ToastHost'
 import { AlertsBell } from './components/alerts/AlertsBell'
+import { ChatPanel } from './components/chat/ChatPanel'
 import { applyTheme } from './lib/theme'
 import {
   useBoards, useLibrary, useCreateBoard, useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
 } from './hooks/useBoards'
 import { usePrefs, useUpdatePrefs } from './hooks/usePrefs'
+import { useAssistant } from './hooks/useAssistant'
 import { useToastStore } from './store/toast'
 import type { Prefs, PrefsUpdate } from './types/board'
 
@@ -30,6 +32,7 @@ export default function App() {
   const boards = boardsQ.data ?? []
   const active = boards.find((b) => b.id === activeId) ?? boards[0]
   const prefs = prefsQ.data
+  const assistant = useAssistant(active?.id)
 
   // apply persisted theme on first load
   useEffect(() => {
@@ -68,9 +71,11 @@ export default function App() {
         boards={boards} activeId={active.id} prefs={prefs}
         onSelectBoard={setActiveId} onNewBoard={newBoard} onPrefChange={setPref}
         alertsSlot={<AlertsBell />}
+        chatPanel={<ChatPanel messages={assistant.messages} busy={assistant.busy} onSend={assistant.send} />}
       >
         <Board
           board={active}
+          justAddedId={assistant.justAddedId}
           library={libraryQ.data ?? []}
           onAddCard={(key) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr })}
           onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}

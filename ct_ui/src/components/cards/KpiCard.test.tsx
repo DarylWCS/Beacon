@@ -1,0 +1,30 @@
+import { describe, it, expect } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { KpiCard } from './KpiCard'
+import type { KpiData } from '../../types/card'
+
+const OTD: KpiData = {
+  value: '94.2', unit: '%', delta: 1.8, deltaLabel: 'vs last wk',
+  spark: [90, 91, 92, 94], good: 'up', foot: '12,840 shipments',
+}
+
+describe('KpiCard', () => {
+  it('renders value, unit, foot, and delta label', () => {
+    render(<KpiCard data={OTD} />)
+    expect(screen.getByText('94.2')).toBeInTheDocument()
+    expect(screen.getByText('%')).toBeInTheDocument()
+    expect(screen.getByText('12,840 shipments')).toBeInTheDocument()
+    expect(screen.getByText('vs last wk')).toBeInTheDocument()
+  })
+  it('shows a positive (pos-toned) delta pill when delta direction matches good', () => {
+    const { container } = render(<KpiCard data={OTD} />)
+    expect(container.querySelector('.pill-pos')).toBeInTheDocument()
+    expect(screen.getByText(/1\.8pp/)).toBeInTheDocument()
+  })
+  it('shows a negative pill when a "down-is-good" metric goes up', () => {
+    const back: KpiData = { ...OTD, value: '312', unit: '', delta: 14, good: 'down', foot: '$1.2M value' }
+    const { container } = render(<KpiCard data={back} />)
+    expect(container.querySelector('.pill-neg')).toBeInTheDocument()
+    expect(screen.getByText('14')).toBeInTheDocument()
+  })
+})

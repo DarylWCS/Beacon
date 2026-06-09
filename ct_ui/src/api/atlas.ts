@@ -1,6 +1,7 @@
 import { apiClient } from '../lib/api'
 import type { Card } from '../types/card'
 import type { Board, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
+import type { Alert } from '../types/alert'
 
 export const atlasApi = {
   // boards
@@ -17,4 +18,8 @@ export const atlasApi = {
   // prefs
   getPrefs: () => apiClient.get<Prefs>('/prefs'),
   updatePrefs: (patch: PrefsUpdate) => apiClient.patch<Prefs>('/prefs', patch),
+  // alerts
+  listAlerts: () => apiClient.get<Alert[]>('/alerts'),
+  markAllRead: () => apiClient.patch<{ status: string }>('/alerts/read-all'),
+  markRead: (id: string) => apiClient.patch<{ status: string }>(`/alerts/${id}/read`),
 }

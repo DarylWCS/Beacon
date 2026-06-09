@@ -21,12 +21,11 @@ export function Drawer({ open, onClose, title, children, footer }: {
       >
         <div className="drawer-head">
           <div className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{title}</div>
+          <IconButton name="x" label="Close" onClick={onClose} />
         </div>
         <div className="drawer-body scroll">{children}</div>
         {footer && <div className="drawer-foot">{footer}</div>}
       </aside>
-      {/* Close button sits outside ref so it does not enter the focus-trap cycle */}
-      <IconButton name="x" label="Close" onClick={onClose} className="drawer-close" />
     </>
   )
 }

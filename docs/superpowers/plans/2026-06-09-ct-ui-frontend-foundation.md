@@ -1122,16 +1122,28 @@ describe('Drawer', () => {
     fireEvent.click(container.querySelector('.drawer-scrim')!)
     expect(onClose).toHaveBeenCalledOnce()
   })
-  it('traps Tab from the last focusable back to the first', () => {
+  it('traps Tab from the last focusable back to the first (the Close button)', () => {
     open()
-    const first = screen.getByRole('button', { name: 'first' })
+    // Close is the first focusable in DOM order (drawer head), then the two
+    // content buttons — so Tab off the last wraps back to Close.
+    const close = screen.getByRole('button', { name: 'Close' })
     const last = screen.getByRole('button', { name: 'last' })
     last.focus()
     fireEvent.keyDown(document, { key: 'Tab' })
-    expect(document.activeElement).toBe(first)
+    expect(document.activeElement).toBe(close)
+  })
+  it('traps Shift+Tab from the first focusable to the last', () => {
+    open()
+    const close = screen.getByRole('button', { name: 'Close' })
+    const last = screen.getByRole('button', { name: 'last' })
+    close.focus()
+    fireEvent.keyDown(document, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(last)
   })
 })
 ```
+
+> The Close button lives INSIDE the drawer (in `drawer-head`) and is the first focusable, so it's part of the focus-trap cycle — do NOT move it outside the trapped `<aside>`.
 
 - [ ] **Step 2: Run to verify it fails**
 

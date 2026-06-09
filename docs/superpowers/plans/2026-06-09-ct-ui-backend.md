@@ -514,7 +514,7 @@ Create `ct_api/app/models/atlas.py`:
 
 ```python
 from datetime import datetime
-from sqlalchemy import String, Integer, JSON, Text, ForeignKey, DateTime, CheckConstraint, UniqueConstraint, func
+from sqlalchemy import String, Integer, JSON, ForeignKey, DateTime, CheckConstraint, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.models.base import Base, TimestampMixin, gen_uuid
 

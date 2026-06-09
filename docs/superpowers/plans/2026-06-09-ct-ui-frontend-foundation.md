@@ -797,7 +797,8 @@ type Variant = 'primary' | 'outline' | 'ghost'
 export function Button({
   variant = 'primary', size = 'md', className, ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: 'sm' | 'md' }) {
-  return <button className={cx(`btn-${variant}`, size === 'sm' && 'sm', className)} {...rest} />
+  // type="button" before {...rest} so it defaults to non-submitting but callers can override with type="submit".
+  return <button type="button" {...rest} className={cx(`btn-${variant}`, size === 'sm' && 'sm', className)} />
 }
 ```
 
@@ -811,7 +812,7 @@ export function IconButton({
   name, label, size = 18, className, ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & { name: IconName; label: string; size?: number }) {
   return (
-    <button type="button" className={cx('icon-btn', className)} aria-label={label} title={label} {...rest}>
+    <button type="button" {...rest} className={cx('icon-btn', className)} aria-label={label} title={label}>
       <Icon name={name} size={size} />
     </button>
   )

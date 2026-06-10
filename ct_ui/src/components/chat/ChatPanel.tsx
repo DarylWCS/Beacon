@@ -50,7 +50,7 @@ export function ChatPanel({ messages, busy, onSend }: {
       <div ref={scrollRef} className="chat-scroll scroll">
         {messages.length === 0 && (
           <div className="chat-empty">
-            <span className="ai-orb lg"><Icon name="sparkles" size={22} stroke={1.8} /></span>
+            <span className="ai-orb lg"><img src="/beacon-ai.png" alt="" /></span>
             <div style={{ fontWeight: 600, fontSize: 14, marginTop: 12 }}>Ask for anything operational</div>
             <p style={{ fontSize: 12.5, color: 'var(--text-soft)', lineHeight: 1.55, margin: '6px 0 0', maxWidth: 250 }}>
               Describe a metric, a query, or a record you want to maintain. I know your data model and will assemble the right card on the active board.

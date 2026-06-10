@@ -9,8 +9,10 @@ import { ChatPanel } from './components/chat/ChatPanel'
 import { applyTheme } from './lib/theme'
 import { ALERTS_BOARD_ID } from './lib/constants'
 import {
-  useBoards, useLibrary, useCreateBoard, useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
+  useBoards, useLibrary, useCreateBoard, useRenameBoard, useDeleteBoard, useMoveBoard,
+  useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
 } from './hooks/useBoards'
+import { useGroups, useCreateGroup, useRenameGroup, useDeleteGroup } from './hooks/useGroups'
 import { usePrefs, useUpdatePrefs } from './hooks/usePrefs'
 import { useAssistant } from './hooks/useAssistant'
 import { useAlerts } from './hooks/useAlerts'
@@ -23,6 +25,13 @@ export default function App() {
   const libraryQ = useLibrary()
   const prefsQ = usePrefs()
   const createBoard = useCreateBoard()
+  const renameBoard = useRenameBoard()
+  const deleteBoard = useDeleteBoard()
+  const moveBoard = useMoveBoard()
+  const groupsQ = useGroups()
+  const createGroup = useCreateGroup()
+  const renameGroup = useRenameGroup()
+  const deleteGroup = useDeleteGroup()
   const addCard = useAddCard()
   const removeCard = useRemoveCard()
   const duplicateCard = useDuplicateCard()
@@ -69,15 +78,28 @@ export default function App() {
     onError: mutErr,
   })
 
+  const removeBoard = (id: string) => deleteBoard.mutate(id, {
+    onSuccess: () => { if (id === active.id) setActiveId(null); push('Board deleted', 'neutral') },
+    onError: mutErr,
+  })
+  const newGroup = () => createGroup.mutate('New group', { onError: mutErr })
+
   const onAlertsBoard = activeId === ALERTS_BOARD_ID
   const alertsUnread = (alertsQ.data ?? []).filter((a) => a.unread).length
+  const groups = groupsQ.data ?? []
 
   return (
     <>
       <AppShell
-        boards={boards} activeId={onAlertsBoard ? ALERTS_BOARD_ID : active.id} prefs={prefs}
+        boards={boards} groups={groups} activeId={onAlertsBoard ? ALERTS_BOARD_ID : active.id} prefs={prefs}
         alertsUnread={alertsUnread}
         onSelectBoard={setActiveId} onNewBoard={newBoard} onPrefChange={setPref}
+        onNewGroup={newGroup}
+        onRenameBoard={(id, name) => renameBoard.mutate({ id, name }, { onError: mutErr })}
+        onDeleteBoard={removeBoard}
+        onMoveBoard={(id, groupId) => moveBoard.mutate({ id, groupId }, { onError: mutErr })}
+        onRenameGroup={(id, name) => renameGroup.mutate({ id, name }, { onError: mutErr })}
+        onDeleteGroup={(id) => deleteGroup.mutate(id, { onSuccess: () => push('Group deleted', 'neutral'), onError: mutErr })}
         alertsSlot={<AlertsBell onViewBoard={() => setActiveId(ALERTS_BOARD_ID)} />}
         chatPanel={<ChatPanel messages={assistant.messages} busy={assistant.busy} onSend={assistant.send} />}
       >

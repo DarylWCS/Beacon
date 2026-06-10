@@ -14,16 +14,16 @@ function props(over = {}) {
 describe('AppShell', () => {
   it('renders nav, rail, the board children, and the chat dock when chat_open', () => {
     const { container } = render(<AppShell {...props()}><div>BOARD-CONTENT</div></AppShell>)
-    expect(screen.getByText('Atlas')).toBeInTheDocument()
+    expect(screen.getByAltText('Beacon')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Ops/ })).toBeInTheDocument()
     expect(screen.getByText('BOARD-CONTENT')).toBeInTheDocument()
-    expect(screen.getByText('Atlas Assistant')).toBeInTheDocument()
+    expect(screen.getByText('Beacon Assistant')).toBeInTheDocument()
     expect(container.querySelector('.app-shell')).toHaveAttribute('data-chatside', 'right')
     expect(container.querySelector('.app-shell')).toHaveAttribute('data-dotgrid', 'false')
   })
   it('hides the chat dock when chat_open is false', () => {
     render(<AppShell {...props({ prefs: { ...PREFS, chat_open: false } })}><div /></AppShell>)
-    expect(screen.queryByText('Atlas Assistant')).not.toBeInTheDocument()
+    expect(screen.queryByText('Beacon Assistant')).not.toBeInTheDocument()
   })
   it('toggling the assistant persists chat_open=false', async () => {
     const p = props()

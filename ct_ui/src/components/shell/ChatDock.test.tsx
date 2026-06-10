@@ -6,7 +6,7 @@ import { ChatDock } from './ChatDock'
 describe('ChatDock', () => {
   it('renders the assistant header and its body children', () => {
     render(<ChatDock side="right" onCollapse={vi.fn()}><div>PANEL-BODY</div></ChatDock>)
-    expect(screen.getByText('Atlas Assistant')).toBeInTheDocument()
+    expect(screen.getByText('Beacon Assistant')).toBeInTheDocument()
     expect(screen.getByText('PANEL-BODY')).toBeInTheDocument()
   })
   it('collapses on the collapse button', async () => {

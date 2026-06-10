@@ -103,7 +103,7 @@ export function ChatPanel({ messages, busy, onSend }: {
         )}
         <div className="chat-input">
           <textarea
-            rows={1} value={text} placeholder="Ask Atlas to build a card…"
+            rows={1} value={text} placeholder="Ask Beacon to build a card…"
             onChange={(e) => setText(e.target.value)}
             onInput={(e) => { const el = e.currentTarget; el.style.height = 'auto'; el.style.height = Math.min(el.scrollHeight, 120) + 'px' }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit() } }}
@@ -113,7 +113,7 @@ export function ChatPanel({ messages, busy, onSend }: {
           </button>
         </div>
         <div style={{ fontSize: 10.5, color: 'var(--text-faint)', textAlign: 'center', marginTop: 7 }}>
-          Atlas can read your operational data · cards are added to the active board
+          Beacon can read your operational data · cards are added to the active board
         </div>
       </div>
     </>

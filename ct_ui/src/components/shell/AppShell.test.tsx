@@ -14,7 +14,7 @@ function props(over = {}) {
 describe('AppShell', () => {
   it('renders nav, rail, the board children, and the chat dock when chat_open', () => {
     const { container } = render(<AppShell {...props()}><div>BOARD-CONTENT</div></AppShell>)
-    expect(screen.getByAltText('Beacon')).toBeInTheDocument()
+    expect(screen.getByText('Beacon')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Ops/ })).toBeInTheDocument()
     expect(screen.getByText('BOARD-CONTENT')).toBeInTheDocument()
     expect(screen.getByText('Beacon Assistant')).toBeInTheDocument()

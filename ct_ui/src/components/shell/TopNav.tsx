@@ -45,8 +45,7 @@ export function TopNav({
           )}
         </div>
         <button type="button" className={'chat-toggle' + (chatOpen ? ' on' : '')} onClick={onToggleChat} title="Assistant" aria-label="Assistant" aria-pressed={chatOpen}>
-          <Icon name="sparkles" size={15} stroke={2} />
-          <span>Assistant</span>
+          <img src="/beacon-ai.png" alt="" />
         </button>
         <div className="avatar" title="Maya Okafor · Operations Manager">MO</div>
       </div>

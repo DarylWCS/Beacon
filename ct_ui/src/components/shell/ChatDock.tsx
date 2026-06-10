@@ -11,7 +11,7 @@ export function ChatDock({ side, onCollapse, children }: {
       <aside className="chat-panel">
         <div className="chat-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-            <span className="ai-orb"><Icon name="sparkles" size={15} stroke={2} /></span>
+            <span className="ai-orb"><img src="/beacon-ai.png" alt="" /></span>
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 600 }}>Beacon Assistant</div>
               <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Builds cards from plain language</div>

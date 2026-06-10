@@ -2,15 +2,18 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { AppShell } from './components/shell/AppShell'
 import { Board } from './components/board/Board'
+import { AlertsBoard } from './components/alerts/AlertsBoard'
 import { ToastHost } from './components/ui/ToastHost'
 import { AlertsBell } from './components/alerts/AlertsBell'
 import { ChatPanel } from './components/chat/ChatPanel'
 import { applyTheme } from './lib/theme'
+import { ALERTS_BOARD_ID } from './lib/constants'
 import {
   useBoards, useLibrary, useCreateBoard, useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
 } from './hooks/useBoards'
 import { usePrefs, useUpdatePrefs } from './hooks/usePrefs'
 import { useAssistant } from './hooks/useAssistant'
+import { useAlerts } from './hooks/useAlerts'
 import { useToastStore } from './store/toast'
 import type { Prefs, PrefsUpdate } from './types/board'
 
@@ -33,6 +36,7 @@ export default function App() {
   const active = boards.find((b) => b.id === activeId) ?? boards[0]
   const prefs = prefsQ.data
   const assistant = useAssistant(active?.id)
+  const alertsQ = useAlerts()
 
   // apply persisted theme on first load
   useEffect(() => {
@@ -65,24 +69,32 @@ export default function App() {
     onError: mutErr,
   })
 
+  const onAlertsBoard = activeId === ALERTS_BOARD_ID
+  const alertsUnread = (alertsQ.data ?? []).filter((a) => a.unread).length
+
   return (
     <>
       <AppShell
-        boards={boards} activeId={active.id} prefs={prefs}
+        boards={boards} activeId={onAlertsBoard ? ALERTS_BOARD_ID : active.id} prefs={prefs}
+        alertsUnread={alertsUnread}
         onSelectBoard={setActiveId} onNewBoard={newBoard} onPrefChange={setPref}
-        alertsSlot={<AlertsBell />}
+        alertsSlot={<AlertsBell onViewBoard={() => setActiveId(ALERTS_BOARD_ID)} />}
         chatPanel={<ChatPanel messages={assistant.messages} busy={assistant.busy} onSend={assistant.send} />}
       >
-        <Board
-          board={active}
-          justAddedId={assistant.justAddedId}
-          library={libraryQ.data ?? []}
-          onAddCard={(key) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr })}
-          onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}
-          onDuplicateCard={(id) => duplicateCard.mutate(id, { onError: mutErr })}
-          onRefreshCard={(id) => refreshCard.mutate(id, { onError: mutErr })}
-          onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
-        />
+        {onAlertsBoard ? (
+          <AlertsBoard />
+        ) : (
+          <Board
+            board={active}
+            justAddedId={assistant.justAddedId}
+            library={libraryQ.data ?? []}
+            onAddCard={(key) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr })}
+            onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}
+            onDuplicateCard={(id) => duplicateCard.mutate(id, { onError: mutErr })}
+            onRefreshCard={(id) => refreshCard.mutate(id, { onError: mutErr })}
+            onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
+          />
+        )}
       </AppShell>
       <ToastHost />
     </>

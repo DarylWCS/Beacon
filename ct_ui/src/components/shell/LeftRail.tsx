@@ -1,16 +1,27 @@
 import { Icon, type IconName } from '../ui/Icon'
+import { ALERTS_BOARD_ID } from '../../lib/constants'
 import type { Board } from '../../types/board'
 
-export function LeftRail({ boards, activeId, open, onSelect, onNewBoard }: {
+export function LeftRail({ boards, activeId, open, alertsUnread = 0, onSelect, onNewBoard }: {
   boards: Board[]
   activeId: string
   open: boolean
+  alertsUnread?: number
   onSelect: (id: string) => void
   onNewBoard: () => void
 }) {
   return (
     <nav className="rail" data-open={open}>
-      <div className="rail-section eyebrow">Boards</div>
+      <button
+        type="button"
+        className={'rail-item' + (activeId === ALERTS_BOARD_ID ? ' active' : '')}
+        onClick={() => onSelect(ALERTS_BOARD_ID)}
+      >
+        <Icon name="bell" size={16} />
+        <span style={{ flex: 1, textAlign: 'left' }}>Alerts</span>
+        {alertsUnread > 0 && <span className="rail-alert-badge">{alertsUnread}</span>}
+      </button>
+      <div className="rail-section eyebrow" style={{ marginTop: 6 }}>Boards</div>
       <div className="rail-list scroll">
         {boards.map((b) => (
           <button key={b.id} type="button" className={'rail-item' + (b.id === activeId ? ' active' : '')} onClick={() => onSelect(b.id)}>

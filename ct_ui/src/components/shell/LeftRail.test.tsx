@@ -32,4 +32,16 @@ describe('LeftRail', () => {
     const { container } = render(<LeftRail {...props({ open: false })} />)
     expect(container.querySelector('.rail')).toHaveAttribute('data-open', 'false')
   })
+  it('renders the pinned Alerts entry with an unread badge and selects it', async () => {
+    const p = props({ alertsUnread: 3 })
+    render(<LeftRail {...p} />)
+    const alertsBtn = screen.getByRole('button', { name: /Alerts/ })
+    expect(alertsBtn).toHaveTextContent('3')
+    await userEvent.click(alertsBtn)
+    expect(p.onSelect).toHaveBeenCalledWith('__alerts__')
+  })
+  it('marks the Alerts entry active when it is the current board', () => {
+    render(<LeftRail {...props({ activeId: '__alerts__' })} />)
+    expect(screen.getByRole('button', { name: /Alerts/ })).toHaveClass('active')
+  })
 })

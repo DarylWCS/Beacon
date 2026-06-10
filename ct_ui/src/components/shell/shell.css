@@ -52,6 +52,7 @@
 .rail-item.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .rail-item.active svg { color: var(--accent); }
 .rail-count { font-size: 11px; font-family: var(--font-mono); color: var(--text-faint); background: var(--gray-100); padding: 1px 6px; border-radius: 999px; }
+.rail-alert-badge { font-size: 11px; font-family: var(--font-mono); font-weight: 700; color: #fff; background: var(--neg); padding: 1px 6px; border-radius: 999px; }
 .rail-item.active .rail-count { background: var(--surface); color: var(--accent-strong); }
 .rail-add {
   display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-top: 4px; border-radius: var(--radius-sm);

@@ -32,7 +32,7 @@ describe('ChatPanel', () => {
     const onSend = vi.fn()
     render(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy={false} onSend={onSend} />)
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-    const box = screen.getByPlaceholderText(/Ask Atlas/)
+    const box = screen.getByPlaceholderText(/Ask Beacon/)
     await userEvent.type(box, 'fill rate{Enter}')
     expect(onSend).toHaveBeenCalledWith('fill rate')
   })

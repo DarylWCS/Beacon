@@ -13,8 +13,8 @@ function props(over = {}) {
 describe('TopNav', () => {
   it('renders the brand, command bar, and avatar', () => {
     render(<TopNav {...props()} />)
-    expect(screen.getByText('Atlas')).toBeInTheDocument()
-    expect(screen.getByText(/Ask Atlas/)).toBeInTheDocument()
+    expect(screen.getByAltText('Beacon')).toBeInTheDocument()
+    expect(screen.getByText(/Ask Beacon/)).toBeInTheDocument()
     expect(screen.getByText('MO')).toBeInTheDocument()
   })
   it('toggles the rail and the assistant', async () => {

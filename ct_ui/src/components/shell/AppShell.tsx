@@ -2,12 +2,17 @@ import type { ReactNode } from 'react'
 import { TopNav } from './TopNav'
 import { LeftRail } from './LeftRail'
 import { ChatDock } from './ChatDock'
-import type { Board, Prefs, PrefsUpdate } from '../../types/board'
+import type { Board, BoardGroup, Prefs, PrefsUpdate } from '../../types/board'
+
+const noop = () => {}
 
 export function AppShell({
-  boards, activeId, prefs, alertsUnread, onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
+  boards, groups = [], activeId, prefs, alertsUnread,
+  onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
+  onNewGroup = noop, onRenameBoard = noop, onDeleteBoard = noop, onMoveBoard = noop, onRenameGroup = noop, onDeleteGroup = noop,
 }: {
   boards: Board[]
+  groups?: BoardGroup[]
   activeId: string
   prefs: Prefs
   alertsUnread?: number
@@ -17,6 +22,12 @@ export function AppShell({
   alertsSlot?: ReactNode
   chatPanel?: ReactNode
   children: ReactNode
+  onNewGroup?: () => void
+  onRenameBoard?: (id: string, name: string) => void
+  onDeleteBoard?: (id: string) => void
+  onMoveBoard?: (id: string, groupId: string | null) => void
+  onRenameGroup?: (id: string, name: string) => void
+  onDeleteGroup?: (id: string) => void
 }) {
   return (
     <div className="app-shell" data-chat={prefs.chat_open ? 'open' : 'closed'}
@@ -29,7 +40,12 @@ export function AppShell({
         alertsSlot={alertsSlot}
       />
       <div className="app-body">
-        <LeftRail boards={boards} activeId={activeId} open={prefs.rail_open} alertsUnread={alertsUnread} onSelect={onSelectBoard} onNewBoard={onNewBoard} />
+        <LeftRail
+          boards={boards} groups={groups} activeId={activeId} open={prefs.rail_open} alertsUnread={alertsUnread}
+          onSelect={onSelectBoard} onNewBoard={onNewBoard} onNewGroup={onNewGroup}
+          onRenameBoard={onRenameBoard} onDeleteBoard={onDeleteBoard} onMoveBoard={onMoveBoard}
+          onRenameGroup={onRenameGroup} onDeleteGroup={onDeleteGroup}
+        />
         <main className="main-area">{children}</main>
         {prefs.chat_open && (
           <ChatDock side={prefs.chat_side} onCollapse={() => onPrefChange({ chat_open: false })}>

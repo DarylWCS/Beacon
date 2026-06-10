@@ -6,7 +6,7 @@ from app.models import Base
 from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, entity_trackers, entities, batch_feeds,
-    atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant,
+    atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
 )
 from app.api.routes.entities import close_ct_data_connector
 
@@ -16,6 +16,13 @@ async def lifespan(app: FastAPI):
     # Create tables on startup (use Alembic in production)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+        # create_all makes new tables but won't add new columns to an existing
+        # table; add atlas_boards.group_id idempotently (Postgres) for groups.
+        try:
+            await conn.exec_driver_sql(
+                "ALTER TABLE atlas_boards ADD COLUMN IF NOT EXISTS group_id VARCHAR(50)")
+        except Exception:
+            pass
     yield
     await engine.dispose()
     await close_connector()
@@ -45,6 +52,7 @@ app.include_router(entity_trackers.router, prefix="/api/v1")
 app.include_router(entities.router, prefix="/api/v1")
 app.include_router(batch_feeds.router, prefix="/api/v1")
 app.include_router(atlas_boards.router, prefix="/api/v1")
+app.include_router(atlas_groups.router, prefix="/api/v1")
 app.include_router(atlas_alerts.router, prefix="/api/v1")
 app.include_router(atlas_prefs.router, prefix="/api/v1")
 app.include_router(atlas_assistant.router, prefix="/api/v1")

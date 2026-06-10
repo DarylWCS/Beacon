@@ -1,6 +1,6 @@
 import { apiClient } from '../lib/api'
 import type { Card } from '../types/card'
-import type { Board, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
+import type { Board, BoardGroup, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
 import type { Alert } from '../types/alert'
 import type { AssistantResponse } from '../types/chat'
 
@@ -8,6 +8,14 @@ export const atlasApi = {
   // boards
   listBoards: () => apiClient.get<Board[]>('/boards'),
   createBoard: (name: string, icon = 'grid') => apiClient.post<Board>('/boards', { name, icon }),
+  renameBoard: (id: string, name: string) => apiClient.patch<Board>(`/boards/${id}`, { name }),
+  deleteBoard: (id: string) => apiClient.delete(`/boards/${id}`),
+  moveBoard: (id: string, groupId: string | null) => apiClient.patch<Board>(`/boards/${id}/group`, { group_id: groupId }),
+  // board groups
+  listGroups: () => apiClient.get<BoardGroup[]>('/groups'),
+  createGroup: (name: string) => apiClient.post<BoardGroup>('/groups', { name }),
+  renameGroup: (id: string, name: string) => apiClient.patch<BoardGroup>(`/groups/${id}`, { name }),
+  deleteGroup: (id: string) => apiClient.delete(`/groups/${id}`),
   // library
   getLibrary: () => apiClient.get<LibraryGroup[]>('/library'),
   // cards

@@ -5,8 +5,11 @@ export interface Board {
   name: string
   icon: string
   position: number
+  group_id?: string | null
   cards: Card[]
 }
+
+export interface BoardGroup { id: string; name: string; position: number }
 
 export interface LibraryItem { key: string; label: string; icon: string; desc: string }
 export interface LibraryGroup { group: string; items: LibraryItem[] }

@@ -21,12 +21,37 @@ class BoardResponse(BaseModel):
     name: str
     icon: str
     position: int
+    group_id: str | None = None
     cards: list[CardResponse] = []
 
 
 class BoardCreate(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     icon: str = "home"
+    group_id: str | None = None
+
+
+class BoardUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class MoveBoard(BaseModel):
+    group_id: str | None = None
+
+
+class GroupCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class GroupUpdate(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class GroupResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    name: str
+    position: int
 
 
 class CardCreate(BaseModel):

@@ -12,12 +12,24 @@ class Board(Base, TimestampMixin):
     icon: Mapped[str] = mapped_column(String(50), nullable=False, default="home")
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     owner: Mapped[str] = mapped_column(String(120), nullable=False, default="maya")
+    # nullable group membership; plain column (no DB FK) so it can be added to the
+    # existing table via a simple ADD COLUMN and orphaning on group delete is app-managed.
+    group_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
 
     cards: Mapped[list["Card"]] = relationship(
         back_populates="board",
         cascade="all, delete-orphan",
         order_by="Card.position",
     )
+
+
+class BoardGroup(Base, TimestampMixin):
+    __tablename__ = "atlas_board_groups"
+
+    id: Mapped[str] = mapped_column(String(50), primary_key=True, default=gen_uuid)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    owner: Mapped[str] = mapped_column(String(120), nullable=False, default="maya")
 
 
 class Card(Base, TimestampMixin):

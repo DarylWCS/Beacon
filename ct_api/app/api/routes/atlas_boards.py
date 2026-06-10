@@ -6,9 +6,10 @@ from sqlalchemy.orm import selectinload
 from app.db import get_db
 from app.atlas.deps import current_user
 from app.atlas import seed
-from app.models.atlas import Board, Card
+from app.models.atlas import Board, Card, BoardGroup
 from app.schemas.atlas import (
-    BoardResponse, BoardCreate, CardResponse, CardCreate, CardUpdate, ReorderItem, LibraryGroup,
+    BoardResponse, BoardCreate, BoardUpdate, MoveBoard,
+    CardResponse, CardCreate, CardUpdate, ReorderItem, LibraryGroup,
 )
 
 router = APIRouter(tags=["atlas"])
@@ -56,11 +57,44 @@ async def list_boards(db: AsyncSession = Depends(get_db), owner: str = Depends(c
 @router.post("/boards", response_model=BoardResponse, status_code=201)
 async def create_board(data: BoardCreate, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     max_pos = await db.scalar(select(func.max(Board.position)).where(Board.owner == owner))
-    board = Board(name=data.name, icon=data.icon, owner=owner, position=(max_pos + 1) if max_pos is not None else 0)
+    board = Board(name=data.name, icon=data.icon, owner=owner, group_id=data.group_id,
+                  position=(max_pos + 1) if max_pos is not None else 0)
     db.add(board)
     await db.commit()
     await db.refresh(board, ["cards"])
     return board
+
+
+@router.patch("/boards/{board_id}", response_model=BoardResponse)
+async def rename_board(board_id: str, data: BoardUpdate,
+                       db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    board = await _load_board(db, board_id, owner)
+    board.name = data.name
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
+@router.patch("/boards/{board_id}/group", response_model=BoardResponse)
+async def move_board(board_id: str, data: MoveBoard,
+                     db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    board = await _load_board(db, board_id, owner)
+    if data.group_id is not None:
+        group = await db.scalar(
+            select(BoardGroup.id).where(BoardGroup.id == data.group_id, BoardGroup.owner == owner))
+        if group is None:
+            raise HTTPException(404, "Group not found")
+    board.group_id = data.group_id
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
+@router.delete("/boards/{board_id}", status_code=204)
+async def delete_board(board_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    board = await _load_board(db, board_id, owner)
+    await db.delete(board)   # cards cascade via the relationship + FK ondelete
+    await db.commit()
 
 
 @router.get("/boards/{board_id}/cards", response_model=list[CardResponse])

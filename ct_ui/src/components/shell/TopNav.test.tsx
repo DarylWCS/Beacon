@@ -13,7 +13,7 @@ function props(over = {}) {
 describe('TopNav', () => {
   it('renders the brand, command bar, and avatar', () => {
     render(<TopNav {...props()} />)
-    expect(screen.getByAltText('Beacon')).toBeInTheDocument()
+    expect(screen.getByText('Beacon')).toBeInTheDocument()
     expect(screen.getByText(/Ask Beacon/)).toBeInTheDocument()
     expect(screen.getByText('MO')).toBeInTheDocument()
   })

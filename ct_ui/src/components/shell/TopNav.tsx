@@ -23,7 +23,7 @@ export function TopNav({
         <IconButton name="layers" label="Toggle boards" onClick={onToggleRail} />
         <div className="brand">
           <img className="brand-mark" src="/wcs-globe.png" alt="" width={30} height={28} />
-          <img className="brand-wordmark" src="/beacon.png" alt="Beacon" />
+          <span className="brand-name">Beacon</span>
         </div>
       </div>
 

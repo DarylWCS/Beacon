@@ -11,7 +11,7 @@
 /* nudge the globe a little to the left, toward the menu button */
 .brand-mark { width: 30px; height: 28px; object-fit: contain; display: block; flex: none; margin-left: -6px; }
 /* cap-height of "B" ~ globe height (28px): Hanken cap-height is ~0.73em → ~38px */
-.brand-name { font-size: 38px; line-height: 1; font-weight: 800; letter-spacing: -.02em; color: #1e3a8a; white-space: nowrap; }
+.brand-name { font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.02em; color: #1e3a8a; white-space: nowrap; }
 
 .cmd-bar {
   flex: 1; max-width: 540px; margin: 0 auto; display: flex; align-items: center; gap: 9px;

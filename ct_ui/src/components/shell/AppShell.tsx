@@ -5,11 +5,12 @@ import { ChatDock } from './ChatDock'
 import type { Board, Prefs, PrefsUpdate } from '../../types/board'
 
 export function AppShell({
-  boards, activeId, prefs, onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
+  boards, activeId, prefs, alertsUnread, onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
 }: {
   boards: Board[]
   activeId: string
   prefs: Prefs
+  alertsUnread?: number
   onSelectBoard: (id: string) => void
   onNewBoard: () => void
   onPrefChange: (patch: PrefsUpdate) => void
@@ -28,7 +29,7 @@ export function AppShell({
         alertsSlot={alertsSlot}
       />
       <div className="app-body">
-        <LeftRail boards={boards} activeId={activeId} open={prefs.rail_open} onSelect={onSelectBoard} onNewBoard={onNewBoard} />
+        <LeftRail boards={boards} activeId={activeId} open={prefs.rail_open} alertsUnread={alertsUnread} onSelect={onSelectBoard} onNewBoard={onNewBoard} />
         <main className="main-area">{children}</main>
         {prefs.chat_open && (
           <ChatDock side={prefs.chat_side} onCollapse={() => onPrefChange({ chat_open: false })}>

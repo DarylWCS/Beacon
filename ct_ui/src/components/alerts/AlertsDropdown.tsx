@@ -4,11 +4,12 @@ import { Icon } from '../ui/Icon'
 import { AlertRow } from './AlertRow'
 import type { Alert } from '../../types/alert'
 
-export function AlertsDropdown({ alerts, unread, onOpenAlert, onMarkAllRead, onClose, triggerRef }: {
+export function AlertsDropdown({ alerts, unread, onOpenAlert, onMarkAllRead, onViewBoard, onClose, triggerRef }: {
   alerts: Alert[]
   unread: number
   onOpenAlert: (id: string) => void
   onMarkAllRead: () => void
+  onViewBoard?: () => void
   onClose: () => void
   triggerRef?: RefObject<HTMLElement | null>
 }) {
@@ -26,7 +27,7 @@ export function AlertsDropdown({ alerts, unread, onOpenAlert, onMarkAllRead, onC
       <div className="alerts-list scroll">
         {alerts.map((a) => <AlertRow key={a.id} alert={a} onOpen={() => onOpenAlert(a.id)} />)}
       </div>
-      <button type="button" className="alerts-pop-foot">View all activity<Icon name="arrowRight" size={14} /></button>
+      <button type="button" className="alerts-pop-foot" onClick={() => { onViewBoard?.(); onClose() }}>View Alerts Board<Icon name="arrowRight" size={14} /></button>
     </Popover>
   )
 }

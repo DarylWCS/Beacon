@@ -5,7 +5,7 @@ import { Icon } from '../ui/Icon'
 import { AlertsDropdown } from './AlertsDropdown'
 import { AlertDetailDrawer } from './AlertDetailDrawer'
 
-export function AlertsBell() {
+export function AlertsBell({ onViewBoard }: { onViewBoard?: () => void }) {
   const { data: alerts = [] } = useAlerts()
   const markAllRead = useMarkAllRead()
   const markRead = useMarkRead()
@@ -41,6 +41,7 @@ export function AlertsBell() {
           alerts={alerts} unread={unread} triggerRef={bellRef}
           onOpenAlert={openAlert}
           onMarkAllRead={() => { markAllRead.mutate(); setOpen(false) }}
+          onViewBoard={onViewBoard}
           onClose={() => setOpen(false)}
         />
       )}

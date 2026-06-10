@@ -41,4 +41,13 @@ describe('AlertsBell', () => {
     await userEvent.click(screen.getByRole('button', { name: /Mark all read/ }))
     await waitFor(() => expect(markAll).toHaveBeenCalled())
   })
+  it('invokes onViewBoard from the dropdown footer', async () => {
+    vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([A('a1', 'Stockout risk', true)])
+    const onViewBoard = vi.fn()
+    renderWithClient(<AlertsBell onViewBoard={onViewBoard} />)
+    await screen.findByText('1')
+    await userEvent.click(screen.getByRole('button', { name: 'Alerts' }))
+    await userEvent.click(screen.getByRole('button', { name: /View Alerts Board/ }))
+    expect(onViewBoard).toHaveBeenCalled()
+  })
 })

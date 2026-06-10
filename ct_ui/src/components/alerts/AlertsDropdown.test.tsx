@@ -42,4 +42,12 @@ describe('AlertsDropdown', () => {
     render(<AlertsDropdown {...props({ unread: 0 })} />)
     expect(screen.queryByText(/new/)).not.toBeInTheDocument()
   })
+  it('selects the alerts board from the footer and closes', async () => {
+    const onViewBoard = vi.fn()
+    const p = props({ onViewBoard })
+    render(<AlertsDropdown {...p} />)
+    await userEvent.click(screen.getByRole('button', { name: /View Alerts Board/ }))
+    expect(onViewBoard).toHaveBeenCalled()
+    expect(p.onClose).toHaveBeenCalled()
+  })
 })

@@ -28,7 +28,7 @@
   border: 1px solid var(--border-strong); background: var(--surface);
   display: grid; place-items: center; transition: all .14s;
 }
-.chat-toggle img { width: 100%; height: 100%; object-fit: cover; display: block; filter: brightness(1.5); }
+.chat-toggle img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .chat-toggle:hover { border-color: var(--accent); }
 .chat-toggle.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
 .avatar {
@@ -76,7 +76,7 @@
   width: 30px; height: 30px; border-radius: 999px; overflow: hidden; flex: none; display: block;
   box-shadow: 0 2px 8px var(--accent-ring);
 }
-.ai-orb img { width: 100%; height: 100%; object-fit: cover; display: block; filter: brightness(1.5); }
+.ai-orb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ai-orb.lg { width: 52px; height: 52px; }
 .chat-collapse {
   position: absolute; left: -13px; top: 50%; transform: translateY(-50%); z-index: 5;

@@ -88,11 +88,14 @@ describe('LeftRail', () => {
     expect(p.onMoveBoard).toHaveBeenCalledWith('b1', 'g1')
   })
 
-  it('renders a group folder with its boards and collapses it', async () => {
+  it('opens a group flyout and selects a board from it', async () => {
     const boards: Board[] = [{ id: 'b1', name: 'Daily operations', icon: 'home', position: 0, group_id: 'g1', cards: [] }]
-    render(<LeftRail {...props({ boards, groups: [{ id: 'g1', name: 'Ops', position: 0 }] })} />)
-    expect(screen.getByText('Daily operations')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: /^Ops/ }))   // group header toggles collapse
+    const p = props({ boards, groups: [{ id: 'g1', name: 'Ops', position: 0 }] })
+    render(<LeftRail {...p} />)
+    // grouped board is hidden until the group flyout is opened
     expect(screen.queryByText('Daily operations')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Ops/ }))   // open the flyout
+    await userEvent.click(screen.getByText('Daily operations'))           // pick a board from it
+    expect(p.onSelect).toHaveBeenCalledWith('b1')
   })
 })

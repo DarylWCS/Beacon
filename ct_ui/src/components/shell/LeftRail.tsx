@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon, type IconName } from '../ui/Icon'
 import { Popover } from '../ui/Popover'
 import { ALERTS_BOARD_ID } from '../../lib/constants'
@@ -83,38 +84,66 @@ function BoardRow({ board, activeId, groups, h }: { board: Board; activeId: stri
   )
 }
 
-function GroupHead({ group, count, collapsed, onToggle, h }: {
-  group: BoardGroup; count: number; collapsed: boolean; onToggle: () => void; h: RailHandlers
+function GroupRow({ group, boards, activeId, groups, h }: {
+  group: BoardGroup; boards: Board[]; activeId: string; groups: BoardGroup[]; h: RailHandlers
 }) {
+  const [open, setOpen] = useState(false)
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null)
   const [menu, setMenu] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [confirmDel, setConfirmDel] = useState(false)
-  const anchor = useRef<HTMLDivElement>(null)
+  const selectRef = useRef<HTMLButtonElement>(null)
+  const flyoutRef = useRef<HTMLDivElement>(null)
+  const menuAnchor = useRef<HTMLDivElement>(null)
+
   const closeMenu = () => { setMenu(false); setConfirmDel(false) }
   const commit = (v: string) => {
     const name = v.trim()
     if (name && name !== group.name) h.onRenameGroup(group.id, name)
     setRenaming(false)
   }
+  const toggleFlyout = () => {
+    if (open) { setOpen(false); return }
+    const r = selectRef.current?.getBoundingClientRect()
+    if (r) setPos({ left: r.right + 6, top: r.top })
+    setOpen(true)
+  }
+
+  // dismiss the flyout on outside click / Escape (it lives in a portal)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node
+      if (flyoutRef.current?.contains(t) || selectRef.current?.contains(t)) return
+      setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', onDown, true)
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('mousedown', onDown, true); document.removeEventListener('keydown', onKey) }
+  }, [open])
+
+  // selecting a board from the flyout also closes the flyout
+  const flyoutH: RailHandlers = { ...h, onSelect: (id) => { h.onSelect(id); setOpen(false) } }
 
   return (
     <div className="rail-item rail-row rail-group-head">
       {renaming ? (
         <InlineRename value={group.name} onCommit={commit} onCancel={() => setRenaming(false)} />
       ) : (
-        <button type="button" className="rail-row-select" onClick={onToggle}>
-          <Icon name={collapsed ? 'chevronRight' : 'chevronDown'} size={14} />
+        <button ref={selectRef} type="button" className={'rail-row-select' + (open ? ' open' : '')} onClick={toggleFlyout}>
           <Icon name="folder" size={16} />
           <span className="label">{group.name}</span>
-          <span className="rail-count">{count}</span>
+          <span className="rail-count">{boards.length}</span>
+          <Icon name="chevronRight" size={14} />
         </button>
       )}
-      <div ref={anchor} style={{ position: 'relative', flex: 'none' }}>
+      <div ref={menuAnchor} style={{ position: 'relative', flex: 'none' }}>
         <button type="button" className="rail-row-menu" aria-label={`Group options: ${group.name}`} onClick={() => setMenu((m) => !m)}>
           <Icon name="more" size={16} />
         </button>
         {menu && (
-          <Popover onClose={closeMenu} triggerRef={anchor} className="menu-pop">
+          <Popover onClose={closeMenu} triggerRef={menuAnchor} className="menu-pop">
             <button type="button" onClick={() => { setRenaming(true); closeMenu() }}><Icon name="notes" size={15} />Rename group</button>
             {DIVIDER}
             <button type="button" className="danger" onClick={() => (confirmDel ? (h.onDeleteGroup(group.id), closeMenu()) : setConfirmDel(true))}>
@@ -123,6 +152,15 @@ function GroupHead({ group, count, collapsed, onToggle, h }: {
           </Popover>
         )}
       </div>
+      {open && pos && createPortal(
+        <div ref={flyoutRef} className="rail-flyout" role="menu" style={{ left: pos.left, top: pos.top, animation: 'pop-in .14s ease' }}>
+          <div className="rail-flyout-head">{group.name}</div>
+          {boards.length === 0
+            ? <div className="rail-flyout-empty">No boards in this group yet.</div>
+            : boards.map((b) => <BoardRow key={b.id} board={b} activeId={activeId} groups={groups} h={flyoutH} />)}
+        </div>,
+        document.body,
+      )}
     </div>
   )
 }
@@ -145,7 +183,6 @@ export function LeftRail({
   onRenameGroup: (id: string, name: string) => void
   onDeleteGroup: (id: string) => void
 }) {
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const h: RailHandlers = { onSelect, onRenameBoard, onDeleteBoard, onMoveBoard, onRenameGroup, onDeleteGroup }
   const inGroup = (gid: string) => boards.filter((b) => b.group_id === gid)
   const ungrouped = boards.filter((b) => !b.group_id)
@@ -165,17 +202,7 @@ export function LeftRail({
       <div className="rail-section eyebrow" style={{ marginTop: 6 }}>Boards</div>
       <div className="rail-list scroll">
         {groups.map((g) => (
-          <div key={g.id}>
-            <GroupHead
-              group={g} count={inGroup(g.id).length} collapsed={!!collapsed[g.id]}
-              onToggle={() => setCollapsed((c) => ({ ...c, [g.id]: !c[g.id] }))} h={h}
-            />
-            {!collapsed[g.id] && (
-              <div className="rail-group-children">
-                {inGroup(g.id).map((b) => <BoardRow key={b.id} board={b} activeId={activeId} groups={groups} h={h} />)}
-              </div>
-            )}
-          </div>
+          <GroupRow key={g.id} group={g} boards={inGroup(g.id)} activeId={activeId} groups={groups} h={h} />
         ))}
         {ungrouped.map((b) => <BoardRow key={b.id} board={b} activeId={activeId} groups={groups} h={h} />)}
         <button type="button" className="rail-add" onClick={onNewBoard}><Icon name="plus" size={15} />New board</button>

@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!-- Local-dev ClickHouse user for the Control Tower event store.
+     Mounted into the distroless server at /etc/clickhouse-server/users.d/.
+     Config-defined users have full DDL rights, so the sink can CREATE DATABASE/TABLE. -->
+<clickhouse>
+    <users>
+        <ct>
+            <password>ct_local_pw</password>
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <access_management>1</access_management>
+        </ct>
+    </users>
+</clickhouse>

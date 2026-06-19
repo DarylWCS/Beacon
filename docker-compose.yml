@@ -12,6 +12,26 @@ services:
       timeout: 3s
       retries: 5
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:head-distroless
+    ports:
+      - "8123:8123"   # HTTP interface (used by the event store)
+      - "9000:9000"   # native protocol
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/users.d:/etc/clickhouse-server/users.d:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD", "clickhouse", "client", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
   ct-api:
     build:
       context: ./ct_api
@@ -109,6 +129,8 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      clickhouse:
+        condition: service_healthy
     environment:
       EVENT_SINK: clickhouse
       CONSUMER_GROUP: event-store-clickhouse
@@ -116,12 +138,14 @@ services:
       INPUT_STREAM: ct.events
       BATCH_SIZE: "500"
       FLUSH_INTERVAL_S: "10"
-      CLICKHOUSE_HOST: ${CLICKHOUSE_HOST}
-      CLICKHOUSE_PORT: ${CLICKHOUSE_PORT:-8443}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
-      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-ct_events}
-      CLICKHOUSE_SECURE: "true"
+      # local ClickHouse (the `clickhouse` service) over plain HTTP on the compose
+      # network. Hardcoded (not ${...}) so the cloud values in .env can't override it.
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: ct
+      CLICKHOUSE_PASSWORD: ct_local_pw
+      CLICKHOUSE_DATABASE: ct_events
+      CLICKHOUSE_SECURE: "false"
     restart: unless-stopped
 
   ct-accumulator:
@@ -213,3 +237,4 @@ services:
 
 volumes:
   redis-data:
+  clickhouse-data:

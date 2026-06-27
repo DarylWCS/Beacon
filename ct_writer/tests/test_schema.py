@@ -265,6 +265,7 @@ def test_build_create_current_table_sql():
     assert "version DateTime64(3)" in sql
     assert "ENGINE = ReplacingMergeTree(version)" in sql
     assert "ORDER BY (company, pick_qty)" in sql
+    assert "SETTINGS allow_nullable_key = 1" in sql
 
 
 def test_build_current_mv_sql_with_version_field():

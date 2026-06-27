@@ -132,7 +132,10 @@ def build_create_current_table_sql(database: str, event_type: str, fields: list[
     return (
         f"CREATE TABLE IF NOT EXISTS {database}.{table} (\n    {cols_sql}\n)\n"
         f"ENGINE = ReplacingMergeTree(version)\n"
-        f"ORDER BY ({order})"
+        f"ORDER BY ({order})\n"
+        # entity-key columns are Nullable (mirroring the raw table); allow them in
+        # the sorting key (ClickHouse rejects nullable ORDER BY columns by default)
+        f"SETTINGS allow_nullable_key = 1"
     )
 
 

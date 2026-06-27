@@ -1,0 +1,84 @@
+"""ClickHouseWriter — per-event-type raw-table persistence.
+
+Reuses the connection style of ct_event_store's ClickHouseSink, but creates and
+writes one `<event_type>_raw` table per type, with columns derived from config.
+"""
+
+import logging
+
+import clickhouse_connect
+
+from schema import (
+    build_alter_add_column_sql,
+    build_create_table_sql,
+    event_to_row,
+    raw_table_name,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class ClickHouseWriter:
+    def __init__(self, config):
+        self._config = config
+        self._database = config.clickhouse_database
+        self._client = self._connect()
+
+    def _connect(self):
+        cfg = self._config
+        if not cfg.clickhouse_host:
+            raise RuntimeError("CLICKHOUSE_HOST is not set")
+        if not cfg.clickhouse_user:
+            raise RuntimeError("CLICKHOUSE_USER is not set")
+        if not cfg.clickhouse_password:
+            raise RuntimeError("CLICKHOUSE_PASSWORD is not set")
+        logger.info(
+            "Connecting to ClickHouse host=%s db=%s user=%s secure=%s",
+            cfg.clickhouse_host, cfg.clickhouse_database, cfg.clickhouse_user, cfg.clickhouse_secure,
+        )
+        return clickhouse_connect.get_client(
+            host=cfg.clickhouse_host,
+            port=cfg.clickhouse_port,
+            username=cfg.clickhouse_user,
+            password=cfg.clickhouse_password,
+            database=cfg.clickhouse_database,
+            secure=cfg.clickhouse_secure,
+        )
+
+    def ensure_database(self) -> None:
+        self._client.command(f"CREATE DATABASE IF NOT EXISTS {self._database}")
+
+    def ensure_table(self, event_type: str, fields: list[dict]) -> None:
+        table = raw_table_name(event_type)
+        self._client.command(build_create_table_sql(self._database, table, fields))
+        existing = self._existing_columns(table)
+        for f in fields:
+            if f["name"] not in existing:
+                self._client.command(
+                    build_alter_add_column_sql(self._database, table, f["name"], f["type"])
+                )
+
+    def _existing_columns(self, table: str) -> set[str]:
+        result = self._client.query(
+            "SELECT name FROM system.columns WHERE database = %(db)s AND table = %(t)s",
+            parameters={"db": self._database, "t": table},
+        )
+        return {r[0] for r in result.result_rows}
+
+    def insert_batch(self, event_type: str, fields: list[dict], events: list[dict]) -> None:
+        if not events:
+            return
+        table = raw_table_name(event_type)
+        columns: list[str] | None = None
+        rows = []
+        for e in events:
+            cols, row = event_to_row(e, fields)
+            columns = cols
+            rows.append(row)
+        self._client.insert(table, rows, column_names=columns)
+
+    def close(self) -> None:
+        try:
+            self._client.close()
+        except Exception:
+            pass

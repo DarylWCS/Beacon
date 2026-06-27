@@ -1,0 +1,102 @@
+"""Tests for ClickHouseWriter using a recording fake client."""
+
+import json
+import os
+import sys
+import types
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class _FakeResult:
+    def __init__(self, rows):
+        self.result_rows = rows
+
+
+class _FakeClient:
+    def __init__(self, existing_columns=None):
+        self.commands: list[str] = []
+        self.inserts: list[dict] = []
+        self.closed = False
+        # name -> list of column names that "exist" when queried
+        self._existing = existing_columns or {}
+
+    def command(self, sql):
+        self.commands.append(sql)
+
+    def query(self, sql, parameters=None):
+        table = (parameters or {}).get("t", "")
+        rows = [[c] for c in self._existing.get(table, [])]
+        return _FakeResult(rows)
+
+    def insert(self, table, rows, column_names=None):
+        self.inserts.append({"table": table, "rows": list(rows), "columns": list(column_names or [])})
+
+    def close(self):
+        self.closed = True
+
+
+def _install_fake_clickhouse_connect():
+    mod = types.ModuleType("clickhouse_connect")
+    mod.get_client = lambda **kwargs: _FakeClient()
+    sys.modules["clickhouse_connect"] = mod
+
+
+_install_fake_clickhouse_connect()
+
+from clickhouse_writer import ClickHouseWriter  # noqa: E402
+
+FIELDS = [{"name": "task_id", "type": "number"}, {"name": "employee_code", "type": "string"}]
+
+
+def _make_writer(client):
+    w = ClickHouseWriter.__new__(ClickHouseWriter)
+    w._config = None
+    w._database = "ct_events"
+    w._client = client
+    return w
+
+
+def test_ensure_table_creates_and_no_alter_when_columns_exist():
+    # table reports it already has both fields -> no ALTER
+    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "task_id", "employee_code"]})
+    w = _make_writer(client)
+    w.ensure_table("task_completed", FIELDS)
+    joined = " ".join(client.commands)
+    assert "CREATE TABLE IF NOT EXISTS ct_events.task_completed_raw" in joined
+    assert "ALTER TABLE" not in joined
+
+
+def test_ensure_table_alters_for_missing_column():
+    # table exists but is missing employee_code -> one ALTER for it only
+    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "task_id"]})
+    w = _make_writer(client)
+    w.ensure_table("task_completed", FIELDS)
+    alters = [c for c in client.commands if c.startswith("ALTER TABLE")]
+    assert len(alters) == 1
+    assert "ADD COLUMN IF NOT EXISTS employee_code Nullable(String)" in alters[0]
+
+
+def test_insert_batch_one_call_with_mapped_rows():
+    client = _FakeClient()
+    w = _make_writer(client)
+    events = [
+        {"event_id": "e1", "timestamp": "2026-04-11T00:00:00Z", "source": "s",
+         "data": {"task_id": 1, "employee_code": "A"}},
+        {"event_id": "e2", "timestamp": "2026-04-11T00:00:01Z", "source": "s",
+         "data": {"task_id": 2, "employee_code": "B"}},
+    ]
+    w.insert_batch("task_completed", FIELDS, events)
+    assert len(client.inserts) == 1
+    call = client.inserts[0]
+    assert call["table"] == "task_completed_raw"
+    assert call["columns"] == ["event_id", "timestamp", "source", "task_id", "employee_code", "data"]
+    assert len(call["rows"]) == 2
+    assert call["rows"][0][3] == 1.0
+
+
+def test_insert_batch_empty_is_noop():
+    client = _FakeClient()
+    w = _make_writer(client)
+    w.insert_batch("task_completed", FIELDS, [])
+    assert client.inserts == []

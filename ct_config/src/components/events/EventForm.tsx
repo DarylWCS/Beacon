@@ -50,11 +50,11 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
           fields: defaultValues.fields,
           enable_current_table: defaultValues.enable_current_table ?? false,
           current_entity_key: defaultValues.current_entity_key ?? [],
-          current_version_field: defaultValues.current_version_field ?? null,
+          current_version_field: defaultValues.current_version_field ?? '',
         }
       : {
           name: '', description: '', fields: [{ name: '', type: 'string' }],
-          enable_current_table: false, current_entity_key: [], current_version_field: null,
+          enable_current_table: false, current_entity_key: [], current_version_field: '',
         },
   });
 
@@ -286,7 +286,10 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
                 ))}
               </div>
               {errors.current_entity_key && (
-                <p style={{ marginTop: 6, fontSize: 12, color: '#ef4444' }}>{errors.current_entity_key.message}</p>
+                <p style={{ marginTop: 6, fontSize: 12, color: '#ef4444' }}>
+                  {(errors.current_entity_key as unknown as { message?: string }).message
+                    ?? errors.current_entity_key.root?.message}
+                </p>
               )}
             </div>
 

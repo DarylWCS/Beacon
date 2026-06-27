@@ -274,6 +274,8 @@ def test_build_current_mv_sql_with_version_field():
     assert "FROM ct_events.perform_a_pick_raw" in sql
     assert "maint_timestamp AS version" in sql
     assert "company, pick_qty, maint_timestamp" in sql
+    # When version_field is a regular field, it appears twice: as field column and as version
+    assert "company, pick_qty, maint_timestamp, maint_timestamp AS version" in sql
 
 
 def test_build_current_mv_sql_without_version_field_uses_now():

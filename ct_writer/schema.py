@@ -143,6 +143,9 @@ def build_current_mv_sql(database: str, event_type: str, fields: list[dict],
     raw = raw_table_name(event_type)
     names = ", ".join(name for name, _ in field_columns(fields))
     version = _version_expr(version_field, "now()")
+    # When version_field is a regular field it intentionally appears twice in the
+    # SELECT: once as its own field column and once as `... AS version`, matching
+    # the _current table's separate field column and version column.
     return (
         f"CREATE MATERIALIZED VIEW IF NOT EXISTS {database}.{mv}\n"
         f"TO {database}.{target} AS\n"
@@ -157,6 +160,9 @@ def build_current_backfill_sql(database: str, event_type: str, fields: list[dict
     raw = raw_table_name(event_type)
     names = ", ".join(name for name, _ in field_columns(fields))
     version = _version_expr(version_field, "ingested_at")
+    # When version_field is a regular field it intentionally appears twice in the
+    # SELECT: once as its own field column and once as `... AS version`, matching
+    # the _current table's separate field column and version column.
     return (
         f"INSERT INTO {database}.{target}\n"
         f"SELECT {names}, {version} AS version\n"

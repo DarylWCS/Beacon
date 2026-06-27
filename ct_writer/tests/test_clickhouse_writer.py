@@ -163,6 +163,8 @@ def test_ensure_current_skips_backfill_when_table_exists():
     w = _make_writer(client)
     w.ensure_current("Perform a Pick", CUR_FIELDS, ["Company"], None)
     joined = "\n".join(client.commands)
+    # CREATE TABLE + MV always run (idempotent); only the backfill is gated on first creation
+    assert "CREATE TABLE IF NOT EXISTS ct_events.perform_a_pick_current" in joined
     assert "CREATE MATERIALIZED VIEW IF NOT EXISTS" in joined
     assert "INSERT INTO ct_events.perform_a_pick_current" not in joined  # no backfill
 

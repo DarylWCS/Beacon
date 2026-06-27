@@ -112,6 +112,35 @@ into its `*_raw` ClickHouse table.
 `FLUSH_INTERVAL_S`, and the existing `CLICKHOUSE_*` set (host `clickhouse`, port
 `8123`, db `ct_events`, user/pw, `secure=false`).
 
+### Naming: slugification (added during implementation)
+
+Real configured event types and fields are **human-readable names with spaces and
+capitals** (e.g. `event_type` `"Shipment Line"`, field `"Pick Qty"`) — the CDC
+mappings emit these names verbatim as the event's `event_type`. These are not
+valid Redis stream names or ClickHouse identifiers. A single canonical `slug()` is
+therefore applied **identically** by the router and the writer:
+
+```python
+import re
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+def slug(name: str) -> str:
+    return _SLUG_RE.sub("_", name.lower()).strip("_")
+```
+
+- **Router**: routes to `ROUTED_STREAM_PREFIX + slug(event["event_type"])`. A
+  missing/non-string `event_type` → DLQ `missing_event_type`; an `event_type`
+  whose slug is empty (e.g. `""`, `"###"`) → DLQ `invalid_event_type`. (Replaces
+  the earlier `^[a-z0-9_]+$` reject rule — names are now slugified, not rejected.)
+- **Writer**: stream = `prefix + slug(event_type)`; table = `slug(event_type) +
+  "_raw"`; column = `slug(field_name)`. The **value** for each column is still read
+  from `event["data"]` by the **original** field name. Fields whose slug lands in
+  `RESERVED` are skipped. `ensure_table`'s existing-column comparison is on slugs.
+  Per-service isolation: `slug()` lives in the writer's `schema.py` and is imported
+  by `clickhouse_writer.py` and `service.py`; the router carries its own copy.
+
+Slug collisions between two distinct field names are not handled this slice (the
+real config has none); a later slice can disambiguate if needed.
+
 ## 7. Raw table schema
 
 Per type `<name>`:

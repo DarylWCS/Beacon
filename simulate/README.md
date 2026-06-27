@@ -29,6 +29,9 @@ python main.py --mapping config/mapping.yaml --exports ./data
 # Shift so the newest event ≈ now (lights up last-hour/day metric windows):
 python main.py --mapping config/mapping.yaml --exports ./data --shift-to-now
 
+# Emit only the first 100 events (quick test on a large export):
+python main.py --mapping config/mapping.yaml --exports ./data --limit 100
+
 # Paced replay at 10× real time (watch alerts fire live):
 python main.py --mapping config/mapping.yaml --exports ./data --mode paced --speed 10
 

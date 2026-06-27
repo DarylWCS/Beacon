@@ -30,7 +30,9 @@ def build_all_events(mapping: SimMapping, exports_dir: str, limit: int | None = 
             continue
         rows = read_rows(path)
         built = 0
+        row_count = 0
         for row in rows:
+            row_count += 1
             ev = build_event(row, tm)
             if ev is not None:
                 events.append(ev)
@@ -38,7 +40,7 @@ def build_all_events(mapping: SimMapping, exports_dir: str, limit: int | None = 
                 if limit is not None and len(events) >= limit:
                     logger.info("[%s] reached limit %d", tm.name, limit)
                     return events
-        logger.info("[%s] %d rows read, %d events built", tm.name, len(rows), built)
+        logger.info("[%s] %d rows read, %d events built", tm.name, row_count, built)
     return events
 
 

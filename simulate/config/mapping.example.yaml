@@ -12,6 +12,9 @@
 # `trigger_from/to` transitions are NOT reproducible here; use `row_filter` to
 # emit only rows already in the intended terminal state.
 #
+# Timestamp columns parse best as ISO (YYYY-MM-DD or full ISO8601). Ambiguous
+# formats like MM/DD/YYYY may be misread month-first.
+#
 # Fill in the real column names once you have the customer export. The values
 # below are placeholders based on the monitored tables in CLAUDE.md.
 

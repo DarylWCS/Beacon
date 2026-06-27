@@ -42,6 +42,11 @@ python main.py --mapping config/mapping.yaml --exports ./data --dry-run
 Re-running the same export is safe: event ids are deterministic, so ClickHouse
 (`ReplacingMergeTree`) dedups rather than duplicating.
 
+## Notes
+
+- **Bulk emit is unpipelined in v1** — each event is a separate Redis `XADD`. Fine for typical test datasets; pipelining is a future optimization if you need to push very large exports fast.
+- **Date formats:** event timestamps are parsed from the configured `timestamp_column`. ISO formats (`2026-04-11`, `2026-04-11T13:24:55Z`) parse unambiguously. Ambiguous formats like `04/11/2026` may be interpreted month-first — prefer ISO in your export, or pre-convert the column.
+
 ## Test
 
 ```bash

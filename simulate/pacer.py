@@ -11,6 +11,8 @@ def order_events(events: list[dict]) -> list[dict]:
 
 
 def compute_delays(events: list[dict], mode: str, speed: float) -> list[float]:
+    """Per-event seconds to sleep before emitting. Input MUST be pre-sorted by
+    timestamp ascending (call order_events first); negative gaps are clamped to 0."""
     if mode not in VALID_MODES:
         raise ValueError(f"unknown mode '{mode}' (expected one of {VALID_MODES})")
     if speed <= 0:

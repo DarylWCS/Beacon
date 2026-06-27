@@ -40,7 +40,7 @@ def build_all_events(mapping: SimMapping, exports_dir: str, limit: int | None = 
                 if limit is not None and len(events) >= limit:
                     logger.info("[%s] reached limit %d", tm.name, limit)
                     return events
-        logger.info("[%s] %d rows read, %d events built", tm.name, row_count, built)
+        logger.info("[%s] %d rows read, %d filtered, %d events built", tm.name, row_count, row_count - built, built)
     return events
 
 

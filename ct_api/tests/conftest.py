@@ -21,8 +21,11 @@ async def db_session():
     # compile on SQLite. The atlas tests only need the atlas_* tables, so we
     # create exactly those rather than the whole metadata.
     async with engine.begin() as conn:
-        atlas_tables = [t for name, t in Base.metadata.tables.items() if name.startswith("atlas_")]
-        await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=atlas_tables))
+        wanted = [
+            t for name, t in Base.metadata.tables.items()
+            if name.startswith("atlas_") or name in ("event_types", "event_fields")
+        ]
+        await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=wanted))
     SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with SessionLocal() as session:
         yield session

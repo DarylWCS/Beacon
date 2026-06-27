@@ -10,12 +10,32 @@ from app.schemas.event_type import EventTypeCreate, EventTypeUpdate, EventTypeRe
 router = APIRouter(prefix="/event-types", tags=["event-types"])
 
 
+def _validate_current_config(
+    enable: bool,
+    entity_key: list[str],
+    version_field: str | None,
+    field_names: set[str],
+) -> None:
+    if not enable:
+        return
+    if not entity_key:
+        raise HTTPException(422, "current_entity_key must be non-empty when enable_current_table is true")
+    missing = [k for k in entity_key if k not in field_names]
+    if missing:
+        raise HTTPException(422, f"current_entity_key references unknown fields: {missing}")
+    if version_field and version_field not in field_names:
+        raise HTTPException(422, f"current_version_field '{version_field}' is not a field of this event type")
+
+
 def _to_response(et: EventType) -> EventTypeResponse:
     return EventTypeResponse(
         id=et.id,
         name=et.name,
         description=et.description,
         fields=[{"name": f.name, "type": f.type} for f in et.fields],
+        enable_current_table=et.enable_current_table,
+        current_entity_key=et.current_entity_key,
+        current_version_field=et.current_version_field,
         created_at=et.created_at,
         updated_at=et.updated_at,
     )
@@ -42,7 +62,17 @@ async def get_event_type(event_type_id: str, db: AsyncSession = Depends(get_db))
 
 @router.post("", response_model=EventTypeResponse, status_code=201)
 async def create_event_type(data: EventTypeCreate, db: AsyncSession = Depends(get_db)):
-    et = EventType(name=data.name, description=data.description)
+    _validate_current_config(
+        data.enable_current_table, data.current_entity_key,
+        data.current_version_field, {f.name for f in data.fields},
+    )
+    et = EventType(
+        name=data.name,
+        description=data.description,
+        enable_current_table=data.enable_current_table,
+        current_entity_key=data.current_entity_key,
+        current_version_field=data.current_version_field,
+    )
     et.fields = [EventField(name=f.name, type=f.type) for f in data.fields]
     db.add(et)
     try:
@@ -70,6 +100,17 @@ async def update_event_type(event_type_id: str, data: EventTypeUpdate, db: Async
     if data.fields is not None:
         et.fields.clear()
         et.fields = [EventField(name=f.name, type=f.type) for f in data.fields]
+
+    enable = data.enable_current_table if data.enable_current_table is not None else et.enable_current_table
+    entity_key = data.current_entity_key if data.current_entity_key is not None else et.current_entity_key
+    version_field = (
+        data.current_version_field if data.current_version_field is not None else et.current_version_field
+    )
+    field_names = {f.name for f in et.fields}
+    _validate_current_config(enable, entity_key, version_field, field_names)
+    et.enable_current_table = enable
+    et.current_entity_key = entity_key
+    et.current_version_field = version_field
 
     await db.commit()
     await db.refresh(et, ["fields"])

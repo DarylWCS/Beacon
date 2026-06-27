@@ -63,7 +63,9 @@ def _coerce(value, field_type: str):
                 return value
             if isinstance(value, str):
                 return value.strip().lower() in {"true", "1", "yes", "t"}
-            return bool(value)
+            if isinstance(value, (int, float)):
+                return bool(value)
+            return None
         # string and date pass through as-is (ClickHouse parses ISO date strings,
         # matching how the existing events table ingests timestamps)
         if field_type == "date":
@@ -76,7 +78,8 @@ def _coerce(value, field_type: str):
 def event_to_row(event: dict, fields: list[dict]) -> tuple[list[str], list]:
     columns = ["event_id", "timestamp", "source"]
     row = [event.get("event_id"), event.get("timestamp"), event.get("source")]
-    data = event.get("data") or {}
+    raw_data = event.get("data")
+    data = raw_data if isinstance(raw_data, dict) else {}
     for f in fields:
         if f["name"] in RESERVED:
             continue

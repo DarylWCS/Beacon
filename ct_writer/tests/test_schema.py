@@ -85,3 +85,34 @@ def test_event_to_row_absent_and_uncoercible_fields_become_null():
 
 def test_reserved_columns():
     assert RESERVED == {"event_id", "timestamp", "source", "data", "ingested_at"}
+
+
+def test_uncoercible_boolean_becomes_none():
+    """Test that uncoercible boolean values (e.g., lists, dicts) map to None."""
+    event = {
+        "event_id": "e3",
+        "timestamp": "2026-04-11T00:00:00Z",
+        "source": None,
+        "data": {"is_done": []},  # uncoercible: empty list
+    }
+    cols, row = event_to_row(event, FIELDS)
+    # is_done should be None since [] is not coercible to boolean
+    assert row[5] is None  # is_done column
+
+
+def test_non_dict_data_yields_null_fields_but_preserves_full_event():
+    """Test that a non-dict data value doesn't coerce to {}, but the data column still round-trips the full event."""
+    event = {
+        "event_id": "e4",
+        "timestamp": "2026-04-11T00:00:00Z",
+        "source": None,
+        "data": "oops",  # not a dict
+    }
+    cols, row = event_to_row(event, FIELDS)
+    # All field columns should be None since data is not a dict
+    assert row[3] is None   # task_id
+    assert row[4] is None   # employee_code
+    assert row[5] is None   # is_done
+    assert row[6] is None   # complete_date
+    # The data column (last) should still round-trip the full event
+    assert json.loads(row[-1]) == event

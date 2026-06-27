@@ -31,7 +31,10 @@ def build_event(row: dict, tm: TableMapping) -> dict | None:
     ts = parse_ts(row.get(tm.timestamp_column))
     if ts is None:
         return None
-    key_values = [str(row.get(k, "")) if row.get(k) is not None else "" for k in tm.event_id_keys]
+    key_values = []
+    for k in tm.event_id_keys:
+        v = row.get(k)
+        key_values.append(str(v) if v is not None else "")
     data = {field_name: row.get(col) for field_name, col in tm.fields.items()}
     return {
         "event_type": tm.event_type,

@@ -1,4 +1,5 @@
 """Tests for the pure row->event builder."""
+import dataclasses
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -51,7 +52,7 @@ def test_build_event_maps_fields_and_envelope():
 
 
 def test_build_event_filtered_out_returns_none():
-    tm = TableMapping(**{**TM.__dict__, "row_filter": "EMPLOYEE_CODE == 'XXX'"})
+    tm = dataclasses.replace(TM, row_filter="EMPLOYEE_CODE == 'XXX'")
     row = {"TASK_ID": "110", "EMPLOYEE_CODE": "DJF", "COMPLETE_DATE": "2026-04-11"}
     assert build_event(row, tm) is None
 
@@ -65,3 +66,15 @@ def test_build_event_missing_id_key_uses_empty_string():
     row = {"EMPLOYEE_CODE": "DJF", "COMPLETE_DATE": "2026-04-11"}  # no TASK_ID
     ev = build_event(row, TM)
     assert ev["event_id"] == make_event_id("task_completed", [""])
+
+
+def test_make_event_id_multi_key_format():
+    # keys are joined with '|' after the event_type
+    assert make_event_id("task_completed", ["110", "1"]) == make_event_id("task_completed", ["110", "1"])
+    assert make_event_id("task_completed", ["110", "1"]) != make_event_id("task_completed", ["110", "2"])
+    assert make_event_id("task_completed", ["11", "01"]) != make_event_id("task_completed", ["110", "1"])
+
+
+def test_build_event_missing_timestamp_column_returns_none():
+    row = {"TASK_ID": "110", "EMPLOYEE_CODE": "DJF"}  # no COMPLETE_DATE
+    assert build_event(row, TM) is None

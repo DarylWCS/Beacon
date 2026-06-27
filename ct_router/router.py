@@ -6,7 +6,13 @@ actual XADD/XACK against Redis.
 
 import re
 
-_VALID_EVENT_TYPE = re.compile(r"^[a-z0-9_]+$")
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def slug(name: str) -> str:
+    """Canonical identifier from a human-readable name: lowercase, runs of
+    non-alphanumerics collapsed to '_', leading/trailing '_' trimmed."""
+    return _SLUG_RE.sub("_", name.lower()).strip("_")
 
 
 class RouteDecision:
@@ -26,6 +32,7 @@ def decide_route(event: dict | None, prefix: str, dlq: str) -> RouteDecision:
     event_type = event.get("event_type")
     if not isinstance(event_type, str):
         return RouteDecision(dlq, "missing_event_type")
-    if not _VALID_EVENT_TYPE.match(event_type):
+    s = slug(event_type)
+    if not s:
         return RouteDecision(dlq, "invalid_event_type")
-    return RouteDecision(prefix + event_type, None)
+    return RouteDecision(prefix + s, None)

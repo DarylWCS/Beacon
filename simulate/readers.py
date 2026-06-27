@@ -24,7 +24,7 @@ def read_rows(path: str) -> list[dict]:
     if ext == ".csv":
         df = pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[""])
     elif ext in (".xlsx", ".xls"):
-        df = pd.read_excel(path, dtype=str)
+        df = pd.read_excel(path, dtype=str, keep_default_na=False, na_values=[""])
     else:
         raise ValueError(f"Unsupported file extension '{ext}' for {path}")
     return _df_to_rows(df)

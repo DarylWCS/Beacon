@@ -25,6 +25,7 @@ def test_read_xlsx(tmp_path):
     assert rows[0]["TASK_ID"] == "1"
     assert rows[0]["EMPLOYEE_CODE"] == "DJF"
     assert rows[1]["EMPLOYEE_CODE"] is None
+    assert rows[1]["TASK_ID"] == "2"
 
 
 def test_unsupported_extension_raises(tmp_path):

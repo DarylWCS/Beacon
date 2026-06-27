@@ -129,7 +129,8 @@ def test_reconcile_calls_ensure_current_only_when_enabled():
     assert [e[0] for e in writer.ensured_current] == ["Perform a Pick"]
     assert writer.ensured_current[0] == ("Perform a Pick", ["Assignment"], None)
     # disabled type: ensure_table yes, ensure_current no
-    assert ("item_movement" in [e[0] for e in writer.ensured])
+    assert "item_movement" in [e[0] for e in writer.ensured]
+    assert "item_movement" not in [e[0] for e in writer.ensured_current]
 
 
 def test_ensure_group_is_busygroup_tolerant():

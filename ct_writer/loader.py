@@ -1,4 +1,4 @@
-"""Loads event types (with fields) from the CT Config API."""
+"""Loads event types (with fields and current-table config) from the CT Config API."""
 
 import logging
 import threading

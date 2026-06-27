@@ -128,6 +128,12 @@ entity key or version field differs from the live table's `ORDER BY` / MV
 definition, log a warning and leave the existing objects in place (no
 auto-migration this slice). Newly enabling a type works fully.
 
+> Note: if a `current_entity_key` references a field that does not exist on the
+> type (e.g. applied out-of-band, bypassing the API validation), the `CREATE
+> TABLE` will reference a missing column and fail. This wedges only that one
+> type's `_current` creation — the orchestrator logs it and retries that type on
+> the next reconcile; other types and the `_raw` write path are unaffected.
+
 New pure helpers live in the writer's `schema.py` (so they're unit-testable and
 reuse the existing `slug()`):
 - `build_create_current_table_sql(db, slug, fields, entity_key)`

@@ -103,6 +103,10 @@ async def update_event_type(event_type_id: str, data: EventTypeUpdate, db: Async
 
     enable = data.enable_current_table if data.enable_current_table is not None else et.enable_current_table
     entity_key = data.current_entity_key if data.current_entity_key is not None else et.current_entity_key
+    # version_field uses model_fields_set (not `is not None`) on purpose: null is a
+    # meaningful value here ("use ingestion time"), so an explicit null must clear it
+    # rather than be treated as "omitted". enable/entity_key above can't be null, so
+    # the simpler `is not None` is fine for them.
     version_field = (
         data.current_version_field
         if "current_version_field" in data.model_fields_set

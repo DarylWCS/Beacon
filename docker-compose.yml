@@ -148,6 +148,51 @@ services:
       CLICKHOUSE_SECURE: "false"
     restart: unless-stopped
 
+  ct-router:
+    build:
+      context: ./ct_router
+      dockerfile: Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379
+      INPUT_STREAM: ct.events
+      CONSUMER_GROUP: ct-router
+      ROUTED_STREAM_PREFIX: "ct.events."
+      DLQ_STREAM: ct.events._dlq
+      STREAM_MAXLEN: "1000000"
+    restart: unless-stopped
+
+  ct-writer:
+    build:
+      context: ./ct_writer
+      dockerfile: Dockerfile
+    depends_on:
+      redis:
+        condition: service_healthy
+      ct-api:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    environment:
+      REDIS_URL: redis://redis:6379
+      CT_API_URL: http://ct-api:8001/api/v1
+      ROUTED_STREAM_PREFIX: "ct.events."
+      CONSUMER_GROUP: ct-writer
+      REFRESH_INTERVAL_S: "30"
+      BATCH_SIZE: "500"
+      FLUSH_INTERVAL_S: "10"
+      # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
+      # in .env can't override it.
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: ct
+      CLICKHOUSE_PASSWORD: ct_local_pw
+      CLICKHOUSE_DATABASE: ct_events
+      CLICKHOUSE_SECURE: "false"
+    restart: unless-stopped
+
   ct-accumulator:
     build:
       context: ./ct_accumulator

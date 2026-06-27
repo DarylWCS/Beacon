@@ -69,12 +69,8 @@ class ClickHouseWriter:
         if not events:
             return
         table = raw_table_name(event_type)
-        columns: list[str] | None = None
-        rows = []
-        for e in events:
-            cols, row = event_to_row(e, fields)
-            columns = cols
-            rows.append(row)
+        columns, _ = event_to_row(events[0], fields)
+        rows = [event_to_row(e, fields)[1] for e in events]
         self._client.insert(table, rows, column_names=columns)
 
     def close(self) -> None:

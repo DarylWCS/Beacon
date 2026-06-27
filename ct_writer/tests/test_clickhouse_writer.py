@@ -1,6 +1,5 @@
 """Tests for ClickHouseWriter using a recording fake client."""
 
-import json
 import os
 import sys
 import types

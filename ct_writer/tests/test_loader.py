@@ -47,6 +47,7 @@ def test_fetch_calls_event_types_endpoint_and_parses():
 
     def fake_get(url, timeout=None):
         calls["url"] = url
+        calls["timeout"] = timeout
         return _FakeResponse(SAMPLE)
 
     _install_fake_requests(fake_get)
@@ -57,6 +58,7 @@ def test_fetch_calls_event_types_endpoint_and_parses():
     ldr = loader_mod.EventTypeLoader("http://api/api/v1", refresh_interval_s=30)
     out = ldr.fetch()
     assert calls["url"] == "http://api/api/v1/event-types"
+    assert calls["timeout"] == 10
     assert "task_completed" in out
 
 
@@ -76,14 +78,29 @@ def test_refresh_then_snapshot_returns_loaded_types():
 
 
 def test_refresh_swallows_errors_and_keeps_last_snapshot():
-    def boom(url, timeout=None):
-        raise RuntimeError("api down")
+    # Step 1: Install working handler, load data.
+    def working_get(url, timeout=None):
+        return _FakeResponse(SAMPLE)
 
-    _install_fake_requests(boom)
+    _install_fake_requests(working_get)
     import importlib
     import loader as loader_mod
     importlib.reload(loader_mod)
 
     ldr = loader_mod.EventTypeLoader("http://api/api/v1")
+    ldr.refresh()
+    # Assert snapshot contains the sample event types
+    snapshot1 = ldr.snapshot()
+    assert set(snapshot1.keys()) == {"task_completed", "item_movement"}
+
+    # Step 2: Swap in failing handler (mutate sys.modules["requests"].get directly).
+    # Do NOT reload the module so the loader instance keeps its data.
+    def boom(url, timeout=None):
+        raise RuntimeError("api down")
+
+    sys.modules["requests"].get = boom
+
+    # Step 3: Refresh should not raise, and snapshot should still contain prior data.
     ldr.refresh()  # must not raise
-    assert ldr.snapshot() == {}
+    snapshot2 = ldr.snapshot()
+    assert set(snapshot2.keys()) == {"task_completed", "item_movement"}

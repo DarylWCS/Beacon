@@ -70,6 +70,7 @@ class ClickHouseWriter:
         if not events:
             return
         table = raw_table_name(event_type)
+        # columns are derived from the type's fixed fields, so they're the same for every event in the batch
         columns, _ = event_to_row(events[0], fields)
         rows = [event_to_row(e, fields)[1] for e in events]
         self._client.insert(table, rows, column_names=columns)

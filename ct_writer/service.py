@@ -65,42 +65,53 @@ class Orchestrator:
 
 def run_worker(config: Config, event_type: str, fields: list[dict], writer: ClickHouseWriter,
                stop_event: threading.Event) -> None:
-    """Per-type consumer loop. One Redis client + EventBuffer per worker."""
+    """Per-type consumer loop. One Redis client + EventBuffer per worker.
+
+    # On shutdown a partially-full buffer is left unflushed; those messages stay pending and are redelivered next start (RMT dedups on event_id).
+    """
     r = redis.from_url(config.redis_url, decode_responses=True)
     stream = f"{config.routed_stream_prefix}{slug(event_type)}"
     consumer_name = f"writer-{event_type}"
     buffer = EventBuffer(batch_size=config.batch_size, flush_interval_s=config.flush_interval_s)
 
-    while not stop_event.is_set():
-        try:
-            messages = r.xreadgroup(
-                config.consumer_group, consumer_name, {stream: ">"},
-                count=config.batch_count, block=config.block_ms,
-            )
-            for _s, entries in messages or []:
-                for msg_id, payload in entries:
-                    raw = payload.get("data")
-                    try:
-                        event = json.loads(raw) if raw else None
-                    except json.JSONDecodeError:
-                        event = None
-                    if not event or not event.get("event_id"):
-                        r.xack(stream, config.consumer_group, msg_id)
-                        continue
-                    buffer.add(msg_id, event)
+    try:
+        while not stop_event.is_set():
+            try:
+                messages = r.xreadgroup(
+                    config.consumer_group, consumer_name, {stream: ">"},
+                    count=config.batch_count, block=config.block_ms,
+                )
+                for _s, entries in messages or []:
+                    for msg_id, payload in entries:
+                        raw = payload.get("data")
+                        try:
+                            event = json.loads(raw) if raw else None
+                        except json.JSONDecodeError:
+                            event = None
+                        if not event or not event.get("event_id"):
+                            logger.warning("[%s] dropping unparseable/event_id-less message %s", event_type, msg_id)
+                            r.xack(stream, config.consumer_group, msg_id)
+                            continue
+                        buffer.add(msg_id, event)
 
-            if buffer.should_flush():
-                items = buffer.take()
-                if items:
-                    try:
-                        writer.insert_batch(event_type, fields, [e for _, e in items])
-                        for mid, _ in items:
-                            r.xack(stream, config.consumer_group, mid)
-                        buffer.clear()
-                    except Exception:
-                        logger.exception("[%s] flush failed; will retry", event_type)
+                if buffer.should_flush():
+                    items = buffer.take()
+                    # items is empty when should_flush() fired on the time threshold with an empty buffer; skip insert+ack+clear in that case
+                    if items:
+                        try:
+                            writer.insert_batch(event_type, fields, [e for _, e in items])
+                            for mid, _ in items:
+                                r.xack(stream, config.consumer_group, mid)
+                            buffer.clear()
+                        except Exception:
+                            logger.exception("[%s] flush failed; will retry", event_type)
+            except Exception:
+                logger.exception("[%s] consumer loop error", event_type)
+    finally:
+        try:
+            r.close()
         except Exception:
-            logger.exception("[%s] consumer loop error", event_type)
+            pass
 
 
 def main():

@@ -2,7 +2,6 @@
 
 import logging
 import threading
-import time
 
 import requests
 
@@ -19,7 +18,6 @@ class EventTypeLoader:
         self._api_url = api_url.rstrip("/")
         self._refresh_interval_s = refresh_interval_s
         self._types: dict[str, list[dict]] = {}
-        self._last_refresh: float = 0
         self._lock = threading.Lock()
 
     def fetch(self) -> dict[str, list[dict]]:
@@ -33,7 +31,6 @@ class EventTypeLoader:
             types = self.fetch()
             with self._lock:
                 self._types = types
-                self._last_refresh = time.monotonic()
             logger.info("Loaded %d event types", len(types))
         except Exception:
             logger.exception("Failed to refresh event types from %s", self._api_url)

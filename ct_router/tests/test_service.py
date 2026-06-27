@@ -59,3 +59,12 @@ def test_xadd_failure_returns_false_not_acked():
     acked = handle_entry(r, _config(), payload)
     assert acked is False
     assert r.adds == []
+
+
+def test_missing_data_key_routed_to_dlq_with_reason_and_acked():
+    r = _FakeRedis()
+    payload = {}
+    acked = handle_entry(r, _config(), payload)
+    assert acked is True
+    assert r.adds[0]["stream"] == "ct.events._dlq"
+    assert r.adds[0]["fields"]["reason"] == "invalid_json"

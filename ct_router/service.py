@@ -4,6 +4,7 @@ to its per-type stream `ct.events.<event_type>` (or the DLQ for poison messages)
 import json
 import logging
 import signal
+import time
 
 import redis
 
@@ -82,6 +83,7 @@ def main():
                             logger.info("Routed %d events", total_routed)
         except Exception:
             logger.exception("Consumer loop error")
+            time.sleep(1)
 
     logger.info("Shutting down -- routed=%d", total_routed)
 

@@ -4,6 +4,7 @@ No I/O. The ClickHouse client wrapper calls these to build statements and rows.
 """
 
 import json
+import re
 
 _TYPE_MAP = {
     "string": "String",
@@ -14,6 +15,14 @@ _TYPE_MAP = {
 
 RESERVED: set[str] = {"event_id", "timestamp", "source", "data", "ingested_at"}
 
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
+
+
+def slug(name: str) -> str:
+    """Canonical identifier from a human-readable name: lowercase, runs of
+    non-alphanumerics collapsed to '_', leading/trailing '_' trimmed."""
+    return _SLUG_RE.sub("_", name.lower()).strip("_")
+
 
 def ch_type(field_type: str) -> str:
     """Map a config field type to a ClickHouse type. Unknown types -> String."""
@@ -21,7 +30,7 @@ def ch_type(field_type: str) -> str:
 
 
 def raw_table_name(event_type: str) -> str:
-    return f"{event_type}_raw"
+    return f"{slug(event_type)}_raw"
 
 
 def build_create_table_sql(database: str, table: str, fields: list[dict]) -> str:
@@ -31,9 +40,9 @@ def build_create_table_sql(database: str, table: str, fields: list[dict]) -> str
         "source LowCardinality(Nullable(String))",
     ]
     for f in fields:
-        if f["name"] in RESERVED:
+        if slug(f["name"]) in RESERVED:
             continue
-        cols.append(f"{f['name']} Nullable({ch_type(f['type'])})")
+        cols.append(f"{slug(f['name'])} Nullable({ch_type(f['type'])})")
     cols.append("data String")
     cols.append("ingested_at DateTime DEFAULT now()")
     cols_sql = ",\n    ".join(cols)
@@ -48,7 +57,7 @@ def build_create_table_sql(database: str, table: str, fields: list[dict]) -> str
 def build_alter_add_column_sql(database: str, table: str, name: str, field_type: str) -> str:
     return (
         f"ALTER TABLE {database}.{table} "
-        f"ADD COLUMN IF NOT EXISTS {name} Nullable({ch_type(field_type)})"
+        f"ADD COLUMN IF NOT EXISTS {slug(name)} Nullable({ch_type(field_type)})"
     )
 
 
@@ -81,9 +90,9 @@ def event_to_row(event: dict, fields: list[dict]) -> tuple[list[str], list]:
     raw_data = event.get("data")
     data = raw_data if isinstance(raw_data, dict) else {}
     for f in fields:
-        if f["name"] in RESERVED:
+        if slug(f["name"]) in RESERVED:
             continue
-        columns.append(f["name"])
+        columns.append(slug(f["name"]))
         row.append(_coerce(data.get(f["name"]), f["type"]))
     columns.append("data")
     row.append(json.dumps(event))

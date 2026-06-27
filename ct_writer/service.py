@@ -17,6 +17,7 @@ from buffer import EventBuffer
 from clickhouse_writer import ClickHouseWriter
 from config import Config
 from loader import EventTypeLoader
+from schema import slug
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +50,7 @@ class Orchestrator:
         for event_type, fields in snapshot.items():
             if event_type in self._started:
                 continue
-            stream = f"{self._config.routed_stream_prefix}{event_type}"
+            stream = f"{self._config.routed_stream_prefix}{slug(event_type)}"
             try:
                 self._writer.ensure_table(event_type, fields)
                 ensure_group(self._redis, stream, self._config.consumer_group)
@@ -66,7 +67,7 @@ def run_worker(config: Config, event_type: str, fields: list[dict], writer: Clic
                stop_event: threading.Event) -> None:
     """Per-type consumer loop. One Redis client + EventBuffer per worker."""
     r = redis.from_url(config.redis_url, decode_responses=True)
-    stream = f"{config.routed_stream_prefix}{event_type}"
+    stream = f"{config.routed_stream_prefix}{slug(event_type)}"
     consumer_name = f"writer-{event_type}"
     buffer = EventBuffer(batch_size=config.batch_size, flush_interval_s=config.flush_interval_s)
 

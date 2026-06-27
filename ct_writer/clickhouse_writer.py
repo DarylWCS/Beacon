@@ -13,6 +13,7 @@ from schema import (
     build_create_table_sql,
     event_to_row,
     raw_table_name,
+    slug,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ class ClickHouseWriter:
         self._client.command(build_create_table_sql(self._database, table, fields))
         existing = self._existing_columns(table)
         for f in fields:
-            if f["name"] not in existing:
+            if slug(f["name"]) not in existing:
                 self._client.command(
                     build_alter_add_column_sql(self._database, table, f["name"], f["type"])
                 )

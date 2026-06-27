@@ -46,6 +46,7 @@ _install_fake_clickhouse_connect()
 from clickhouse_writer import ClickHouseWriter  # noqa: E402
 
 FIELDS = [{"name": "task_id", "type": "number"}, {"name": "employee_code", "type": "string"}]
+FIELDS_SPACED = [{"name": "Pick Qty", "type": "number"}, {"name": "employee_code", "type": "string"}]
 
 
 def _make_writer(client):
@@ -57,7 +58,7 @@ def _make_writer(client):
 
 
 def test_ensure_table_creates_and_no_alter_when_columns_exist():
-    # table reports it already has both fields -> no ALTER
+    # table reports it already has both fields (slugged names) -> no ALTER
     client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "task_id", "employee_code"]})
     w = _make_writer(client)
     w.ensure_table("task_completed", FIELDS)
@@ -76,6 +77,29 @@ def test_ensure_table_alters_for_missing_column():
     assert "ADD COLUMN IF NOT EXISTS employee_code Nullable(String)" in alters[0]
 
 
+def test_ensure_table_no_alter_when_spaced_field_present_as_slug():
+    # "Pick Qty" slugs to "pick_qty"; existing columns already contain "pick_qty" -> no ALTER
+    client = _FakeClient(existing_columns={
+        "perform_a_pick_raw": ["event_id", "pick_qty", "employee_code"]
+    })
+    w = _make_writer(client)
+    w.ensure_table("Perform a Pick", FIELDS_SPACED)
+    alters = [c for c in client.commands if c.startswith("ALTER TABLE")]
+    assert alters == []
+
+
+def test_ensure_table_alters_for_missing_slugged_column():
+    # "Pick Qty" slugs to "pick_qty"; only employee_code present -> ALTER for pick_qty
+    client = _FakeClient(existing_columns={
+        "perform_a_pick_raw": ["event_id", "employee_code"]
+    })
+    w = _make_writer(client)
+    w.ensure_table("Perform a Pick", FIELDS_SPACED)
+    alters = [c for c in client.commands if c.startswith("ALTER TABLE")]
+    assert len(alters) == 1
+    assert "ADD COLUMN IF NOT EXISTS pick_qty Nullable(Float64)" in alters[0]
+
+
 def test_insert_batch_one_call_with_mapped_rows():
     client = _FakeClient()
     w = _make_writer(client)
@@ -92,6 +116,24 @@ def test_insert_batch_one_call_with_mapped_rows():
     assert call["columns"] == ["event_id", "timestamp", "source", "task_id", "employee_code", "data"]
     assert len(call["rows"]) == 2
     assert call["rows"][0][3] == 1.0
+
+
+def test_insert_batch_spaced_event_type_uses_slug_table():
+    """insert_batch with a spaced event type writes to the slugged table name."""
+    client = _FakeClient()
+    w = _make_writer(client)
+    events = [
+        {"event_id": "e1", "timestamp": "2026-06-27T00:00:00Z", "source": "s",
+         "data": {"Pick Qty": 7, "employee_code": "A"}},
+    ]
+    w.insert_batch("Perform a Pick", FIELDS_SPACED, events)
+    assert len(client.inserts) == 1
+    call = client.inserts[0]
+    assert call["table"] == "perform_a_pick_raw"
+    # column name must be slugged
+    assert "pick_qty" in call["columns"]
+    idx = call["columns"].index("pick_qty")
+    assert call["rows"][0][idx] == 7.0
 
 
 def test_insert_batch_empty_is_noop():

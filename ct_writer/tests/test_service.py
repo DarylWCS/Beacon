@@ -64,6 +64,7 @@ def test_reconcile_starts_each_new_type_once():
     new1 = orch.reconcile()
     assert sorted(new1) == ["item_movement", "task_completed"]
     assert sorted(t for t, _ in writer.ensured) == ["item_movement", "task_completed"]
+    # simple names that are already valid slugs -> stream names unchanged
     assert sorted(s for s, _ in r.groups) == ["ct.events.item_movement", "ct.events.task_completed"]
     assert sorted(started) == ["item_movement", "task_completed"]
 
@@ -83,6 +84,27 @@ def test_reconcile_picks_up_newly_added_type():
     new = orch.reconcile()
     assert new == ["adjustment"]
     assert started == ["task_completed", "adjustment"]
+
+
+def test_reconcile_spaced_event_type_uses_slugged_stream():
+    """A human-readable event type like 'Perform a Pick' must produce a slugged stream name."""
+    snap = {"Perform a Pick": [{"name": "Pick Qty", "type": "number"}]}
+    orch, writer, r, started = _orch(snap)
+    new = orch.reconcile()
+    assert new == ["Perform a Pick"]
+    # stream must be slugged
+    streams = [s for s, _ in r.groups]
+    assert streams == ["ct.events.perform_a_pick"]
+    # writer.ensure_table receives the original event_type key
+    assert writer.ensured[0][0] == "Perform a Pick"
+
+
+def test_reconcile_shipment_line_slugged_stream():
+    snap = {"Shipment Line": []}
+    orch, writer, r, started = _orch(snap)
+    orch.reconcile()
+    streams = [s for s, _ in r.groups]
+    assert "ct.events.shipment_line" in streams
 
 
 def test_ensure_group_is_busygroup_tolerant():

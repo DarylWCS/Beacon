@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from schema import (
     ch_type, raw_table_name, build_create_table_sql,
-    build_alter_add_column_sql, event_to_row, RESERVED,
+    build_alter_add_column_sql, event_to_row, RESERVED, slug,
 )
 
 FIELDS = [
@@ -18,6 +18,30 @@ FIELDS = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# slug()
+# ---------------------------------------------------------------------------
+
+def test_slug_simple_cases():
+    assert slug("Shipment Line") == "shipment_line"
+    assert slug("PR Arrived") == "pr_arrived"
+    assert slug("Perform a Pick") == "perform_a_pick"
+    assert slug("already_snake") == "already_snake"
+
+
+def test_slug_empty_and_all_special():
+    assert slug("") == ""
+    assert slug("###") == ""
+
+
+def test_slug_pick_qty():
+    assert slug("Pick Qty") == "pick_qty"
+
+
+# ---------------------------------------------------------------------------
+# ch_type()
+# ---------------------------------------------------------------------------
+
 def test_ch_type_mapping():
     assert ch_type("string") == "String"
     assert ch_type("number") == "Float64"
@@ -26,9 +50,25 @@ def test_ch_type_mapping():
     assert ch_type("unknown_falls_back") == "String"
 
 
-def test_raw_table_name():
+# ---------------------------------------------------------------------------
+# raw_table_name() — now slugifies the event_type
+# ---------------------------------------------------------------------------
+
+def test_raw_table_name_plain():
     assert raw_table_name("task_completed") == "task_completed_raw"
 
+
+def test_raw_table_name_human_readable():
+    assert raw_table_name("Perform a Pick") == "perform_a_pick_raw"
+
+
+def test_raw_table_name_shipment_line():
+    assert raw_table_name("Shipment Line") == "shipment_line_raw"
+
+
+# ---------------------------------------------------------------------------
+# build_create_table_sql() — column names must be slugged
+# ---------------------------------------------------------------------------
 
 def test_create_table_sql_has_envelope_and_typed_columns():
     sql = build_create_table_sql("ct_events", "task_completed_raw", FIELDS)
@@ -47,11 +87,50 @@ def test_create_table_sql_has_envelope_and_typed_columns():
     assert "ORDER BY (event_id)" in sql
 
 
-def test_alter_add_column_sql():
+def test_create_table_sql_slugs_spaced_field_names():
+    fields = [{"name": "Pick Qty", "type": "number"}]
+    sql = build_create_table_sql("ct_events", "perform_a_pick_raw", fields)
+    assert "pick_qty Nullable(Float64)" in sql
+    # Original name must NOT appear as a column identifier
+    assert '"Pick Qty"' not in sql
+    assert "`Pick Qty`" not in sql
+
+
+def test_create_table_sql_skips_reserved_slug():
+    # Field named "Timestamp" slugs to "timestamp" which is RESERVED -> skip
+    fields = [
+        {"name": "Timestamp", "type": "date"},
+        {"name": "qty", "type": "number"},
+    ]
+    sql = build_create_table_sql("ct_events", "some_raw", fields)
+    # "timestamp" appears as the envelope column type, but NOT as a user column
+    # The envelope line is "timestamp DateTime64(3)" — check qty is present
+    assert "qty Nullable(Float64)" in sql
+    # Ensure only one "timestamp" column (the envelope one, not a duplicate user col)
+    lines = [l.strip() for l in sql.splitlines()]
+    timestamp_col_lines = [l for l in lines if l.startswith("timestamp ")]
+    assert len(timestamp_col_lines) == 1
+
+
+# ---------------------------------------------------------------------------
+# build_alter_add_column_sql() — must emit the slugged column name
+# ---------------------------------------------------------------------------
+
+def test_alter_add_column_sql_plain():
     sql = build_alter_add_column_sql("ct_events", "task_completed_raw", "new_field", "number")
     assert sql == ("ALTER TABLE ct_events.task_completed_raw "
                    "ADD COLUMN IF NOT EXISTS new_field Nullable(Float64)")
 
+
+def test_alter_add_column_sql_slugs_name():
+    sql = build_alter_add_column_sql("ct_events", "perform_a_pick_raw", "Pick Qty", "number")
+    assert sql == ("ALTER TABLE ct_events.perform_a_pick_raw "
+                   "ADD COLUMN IF NOT EXISTS pick_qty Nullable(Float64)")
+
+
+# ---------------------------------------------------------------------------
+# event_to_row() — column names slugged, values read by original key
+# ---------------------------------------------------------------------------
 
 def test_event_to_row_maps_present_fields():
     event = {
@@ -70,6 +149,41 @@ def test_event_to_row_maps_present_fields():
     assert row[5] is True
     assert row[6] == "2026-04-11"
     assert json.loads(row[7]) == event   # data column = full event JSON
+
+
+def test_event_to_row_spaced_field_slugged_column_but_reads_original_key():
+    """Column name in output is slug; value is read from data by original key."""
+    fields = [{"name": "Pick Qty", "type": "number"}]
+    event = {
+        "event_id": "e10",
+        "timestamp": "2026-06-27T00:00:00Z",
+        "source": "csnx.scwt_task",
+        "data": {"Pick Qty": 5},
+    }
+    cols, row = event_to_row(event, fields)
+    assert "pick_qty" in cols
+    idx = cols.index("pick_qty")
+    assert row[idx] == 5.0   # read from "Pick Qty", coerced to float
+
+
+def test_event_to_row_reserved_slug_skipped():
+    """A field whose slug is RESERVED (e.g. 'Timestamp' -> 'timestamp') is omitted."""
+    fields = [
+        {"name": "Timestamp", "type": "date"},
+        {"name": "qty", "type": "number"},
+    ]
+    event = {
+        "event_id": "e11",
+        "timestamp": "2026-06-27T00:00:00Z",
+        "source": None,
+        "data": {"Timestamp": "2026-06-27", "qty": 3},
+    }
+    cols, row = event_to_row(event, fields)
+    # "timestamp" slug is reserved -> not duplicated as user column
+    assert cols.count("timestamp") == 1   # only the envelope column
+    assert "qty" in cols
+    qty_idx = cols.index("qty")
+    assert row[qty_idx] == 3.0
 
 
 def test_event_to_row_absent_and_uncoercible_fields_become_null():

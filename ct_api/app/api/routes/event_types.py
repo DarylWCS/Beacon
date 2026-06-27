@@ -104,7 +104,9 @@ async def update_event_type(event_type_id: str, data: EventTypeUpdate, db: Async
     enable = data.enable_current_table if data.enable_current_table is not None else et.enable_current_table
     entity_key = data.current_entity_key if data.current_entity_key is not None else et.current_entity_key
     version_field = (
-        data.current_version_field if data.current_version_field is not None else et.current_version_field
+        data.current_version_field
+        if "current_version_field" in data.model_fields_set
+        else et.current_version_field
     )
     field_names = {f.name for f in et.fields}
     _validate_current_config(enable, entity_key, version_field, field_names)

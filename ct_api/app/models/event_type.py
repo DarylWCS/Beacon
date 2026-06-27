@@ -15,7 +15,7 @@ class EventType(Base, TimestampMixin):
     # JSON on SQLite (tests), JSONB on Postgres (prod). Python default keeps ORM
     # inserts valid without a server_default (the live column default is set by the
     # direct ALTER in deployment).
-    current_entity_key: Mapped[list] = mapped_column(
+    current_entity_key: Mapped[list[str]] = mapped_column(
         JSON().with_variant(JSONB, "postgresql"), nullable=False, default=list
     )
     current_version_field: Mapped[str | None] = mapped_column(String(100), nullable=True)

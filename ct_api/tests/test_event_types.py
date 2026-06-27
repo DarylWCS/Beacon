@@ -79,3 +79,36 @@ async def test_update_can_enable_current_table(client):
     assert resp.status_code == 200, resp.text
     assert resp.json()["enable_current_table"] is True
     assert resp.json()["current_entity_key"] == ["K"]
+
+
+@pytest.mark.asyncio
+async def test_update_can_disable_current_table(client):
+    create = await client.post("/api/v1/event-types", json={
+        "name": "DisableMe",
+        "fields": [{"name": "K", "type": "string"}],
+        "enable_current_table": True,
+        "current_entity_key": ["K"],
+    })
+    et_id = create.json()["id"]
+    resp = await client.put(f"/api/v1/event-types/{et_id}", json={
+        "enable_current_table": False,
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["enable_current_table"] is False
+
+
+@pytest.mark.asyncio
+async def test_update_can_clear_version_field(client):
+    create = await client.post("/api/v1/event-types", json={
+        "name": "ClearVersion",
+        "fields": [{"name": "K", "type": "string"}, {"name": "V", "type": "number"}],
+        "enable_current_table": True,
+        "current_entity_key": ["K"],
+        "current_version_field": "V",
+    })
+    et_id = create.json()["id"]
+    resp = await client.put(f"/api/v1/event-types/{et_id}", json={
+        "current_version_field": None,
+    })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["current_version_field"] is None

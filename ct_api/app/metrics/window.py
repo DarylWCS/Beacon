@@ -20,12 +20,12 @@ def parse_duration(s: str) -> timedelta:
 
 
 def bucket_count(window: timedelta, bucket: timedelta) -> int:
-    w, b = window.total_seconds(), bucket.total_seconds()
+    w, b = int(window.total_seconds()), int(bucket.total_seconds())
     if b <= 0:
         raise WindowError("bucket must be positive")
     if w <= 0 or w % b != 0:
         raise WindowError("window must be a positive integer multiple of bucket")
-    return int(w // b)
+    return w // b
 
 
 def window_bounds(now: datetime, window: timedelta) -> tuple[datetime, datetime, datetime]:

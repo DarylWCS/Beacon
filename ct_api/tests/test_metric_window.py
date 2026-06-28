@@ -30,6 +30,8 @@ def test_bucket_count_rejects_non_multiple_or_zero():
         bucket_count(timedelta(hours=24), timedelta(hours=5))
     with pytest.raises(WindowError):
         bucket_count(timedelta(hours=1), timedelta(0))
+    with pytest.raises(WindowError):
+        bucket_count(timedelta(0), timedelta(hours=1))
 
 
 def test_window_bounds():

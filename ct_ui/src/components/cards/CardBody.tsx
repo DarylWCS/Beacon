@@ -11,7 +11,7 @@ export function CardBody({ card }: { card: Card }) {
   switch (card.type) {
     case 'kpi':
       return card.metric_binding
-        ? <KpiCardLive binding={card.metric_binding} fallback={card.data as KpiData} />
+        ? <KpiCardLive binding={card.metric_binding} />
         : <KpiCard data={card.data as KpiData} />
     case 'line': return <LineCard data={card.data as LineData} />
     case 'bar': return <BarCard data={card.data as BarData} />

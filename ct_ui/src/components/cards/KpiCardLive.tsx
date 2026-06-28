@@ -1,9 +1,9 @@
 import { KpiCard } from './KpiCard'
 import { useMetricValue } from '../../hooks/useMetricValue'
 import { metricValueToKpi } from '../../lib/metricCard'
-import type { KpiData, MetricBinding } from '../../types/card'
+import type { MetricBinding } from '../../types/card'
 
-export function KpiCardLive({ binding, fallback }: { binding: MetricBinding; fallback: KpiData }) {
+export function KpiCardLive({ binding }: { binding: MetricBinding }) {
   const { data, isLoading, isError } = useMetricValue(binding)
 
   if (isLoading) {

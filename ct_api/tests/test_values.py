@@ -132,3 +132,36 @@ async def test_values_bad_accumulator_type_500(client, db_session):
     finally:
         app.dependency_overrides.pop(get_ch_query, None)
     assert resp.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_values_ratio_formula_per_bucket(client, db_session):
+    db_session.add(Accumulator(
+        id="num", display_name="Num", type="SUM",
+        event_sources=[{"event_type": "Picks", "field": "n"}], filter="", group_by=[],
+    ))
+    db_session.add(Accumulator(
+        id="den", display_name="Den", type="SUM",
+        event_sources=[{"event_type": "Hours", "field": "h"}], filter="", group_by=[],
+    ))
+    db_session.add(Metric(id="ratio", display_name="Ratio", formula="num / den", unit="/hr"))
+    await db_session.commit()
+
+    def run(sql, params):
+        is_series = "toStartOfInterval" in sql
+        if "picks_raw" in sql:
+            return [("b1", 50), ("b2", 50)] if is_series else [(100,)]
+        if "hours_raw" in sql:
+            return [("b1", 2), ("b2", 2)] if is_series else [(4,)]
+        return [(0,)]
+
+    app.dependency_overrides[get_ch_query] = lambda: run
+    try:
+        resp = await client.get("/api/v1/values?metric=ratio&window=2h&bucket=1h")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["value"] == 25.0          # 100 / 4
+    assert body["spark"] == [25.0, 25.0]  # per-bucket 50/2

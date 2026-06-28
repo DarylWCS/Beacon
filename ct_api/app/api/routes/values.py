@@ -88,12 +88,15 @@ async def get_values(
     except FormulaError as e:
         raise HTTPException(500, f"Invalid metric formula: {e}")
 
+    delta = pct_change(value, value_prev)
+    delta = 0.0 if delta is None else delta
+
     return {
         "metric": m.id,
         "display_name": m.display_name,
         "unit": m.unit,
         "value": value,
-        "delta": pct_change(value, value_prev) or 0.0,
+        "delta": delta,
         "delta_label": f"vs prev {window}",
         "spark": [s if s is not None else 0.0 for s in spark],
     }

@@ -62,6 +62,7 @@ def _eval(node: ast.AST, values: dict[str, float | None]) -> float | None:
             return left * right
         if isinstance(node.op, ast.Div):
             return None if right == 0 else left / right
+        raise FormulaError(f"disallowed operator: {type(node.op).__name__}")
     raise FormulaError(f"disallowed expression element: {type(node).__name__}")
 
 

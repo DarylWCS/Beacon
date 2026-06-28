@@ -40,3 +40,12 @@ def test_evaluate_missing_id_raises():
 def test_rejects_unsafe_nodes(bad):
     with pytest.raises(FormulaError):
         referenced_accumulator_ids(bad)
+
+
+def test_evaluate_rejects_unsafe_node():
+    with pytest.raises(FormulaError):
+        evaluate("f(a)", {"a": 1})
+
+
+def test_evaluate_unary_none_propagates():
+    assert evaluate("-a", {"a": None}) is None

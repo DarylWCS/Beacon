@@ -24,6 +24,11 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE atlas_boards ADD COLUMN IF NOT EXISTS group_id VARCHAR(50)")
         except Exception:
             pass
+        try:
+            await conn.exec_driver_sql(
+                "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS metric_binding JSON")
+        except Exception:
+            pass
     yield
     await engine.dispose()
     await close_connector()

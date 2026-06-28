@@ -170,6 +170,8 @@ async def update_card(card_id: str, data: CardUpdate,
         card.subtitle = data.subtitle
     if data.span is not None:
         card.span = data.span
+    if data.metric_binding is not None:
+        card.metric_binding = data.metric_binding.model_dump()
     await db.commit()
     await db.refresh(card)
     return card

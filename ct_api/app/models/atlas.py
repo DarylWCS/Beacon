@@ -49,6 +49,7 @@ class Card(Base, TimestampMixin):
     span: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    metric_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     board: Mapped["Board"] = relationship(back_populates="cards")
 

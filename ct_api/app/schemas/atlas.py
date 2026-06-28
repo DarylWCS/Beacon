@@ -2,6 +2,12 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class MetricBinding(BaseModel):
+    metric_id: str
+    window: str
+    bucket: str
+
+
 class CardResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -13,6 +19,7 @@ class CardResponse(BaseModel):
     span: int
     position: int
     data: dict[str, Any]
+    metric_binding: MetricBinding | None = None
 
 
 class BoardResponse(BaseModel):
@@ -63,6 +70,7 @@ class CardUpdate(BaseModel):
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=2)
     refresh: bool = False
+    metric_binding: MetricBinding | None = None
 
 
 class ReorderItem(BaseModel):

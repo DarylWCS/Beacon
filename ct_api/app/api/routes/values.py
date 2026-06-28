@@ -74,6 +74,7 @@ async def get_values(
             cur_vals[aid] = first_scalar(await asyncio.to_thread(ch, sql_c, p_c))
             prev_vals[aid] = first_scalar(await asyncio.to_thread(ch, sql_p, p_p))
             series[aid] = to_spark(await asyncio.to_thread(ch, sql_s, p_s), n)
+    # MetricSqlError MUST precede Exception: it is an Exception subclass and the broad clause maps to 503
     except MetricSqlError as e:
         raise HTTPException(500, f"Invalid accumulator definition: {e}")
     except Exception as e:  # ClickHouse unreachable / query error

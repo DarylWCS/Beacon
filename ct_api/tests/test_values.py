@@ -64,3 +64,71 @@ async def test_values_missing_accumulator_500(client, db_session):
     finally:
         app.dependency_overrides.pop(get_ch_query, None)
     assert resp.status_code == 500
+
+
+@pytest.mark.asyncio
+async def test_values_delta_uses_previous_window(client, db_session):
+    db_session.add(Accumulator(
+        id="picks2", display_name="Picks", type="COUNT",
+        event_sources=[{"event_type": "Perform a Pick", "field": ""}],
+        filter="", group_by=[],
+    ))
+    db_session.add(Metric(id="pick_count2", display_name="Pick count", formula="picks2", unit=""))
+    await db_session.commit()
+
+    totals = iter([[(120,)], [(100,)]])  # 1st total call = current=120, 2nd = previous=100
+
+    def run(sql, params):
+        if "toStartOfInterval" in sql:
+            return [("b1", 60), ("b2", 60)]
+        return next(totals)
+
+    app.dependency_overrides[get_ch_query] = lambda: run
+    try:
+        resp = await client.get("/api/v1/values?metric=pick_count2&window=2h&bucket=1h")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["value"] == 120.0
+    assert body["delta"] == 20.0  # (120-100)/100*100
+
+
+@pytest.mark.asyncio
+async def test_values_clickhouse_error_503(client, db_session):
+    db_session.add(Accumulator(
+        id="picks3", display_name="Picks", type="COUNT",
+        event_sources=[{"event_type": "Perform a Pick", "field": ""}],
+        filter="", group_by=[],
+    ))
+    db_session.add(Metric(id="pc3", display_name="PC", formula="picks3", unit=""))
+    await db_session.commit()
+
+    def boom(sql, params):
+        raise ConnectionError("clickhouse down")
+
+    app.dependency_overrides[get_ch_query] = lambda: boom
+    try:
+        resp = await client.get("/api/v1/values?metric=pc3&window=24h&bucket=1h")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+    assert resp.status_code == 503
+
+
+@pytest.mark.asyncio
+async def test_values_bad_accumulator_type_500(client, db_session):
+    db_session.add(Accumulator(
+        id="weird", display_name="Weird", type="MEDIAN",
+        event_sources=[{"event_type": "Perform a Pick", "field": "x"}],
+        filter="", group_by=[],
+    ))
+    db_session.add(Metric(id="pc4", display_name="PC4", formula="weird", unit=""))
+    await db_session.commit()
+
+    app.dependency_overrides[get_ch_query] = lambda: (lambda sql, params: [(1,)])
+    try:
+        resp = await client.get("/api/v1/values?metric=pc4&window=24h&bucket=1h")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+    assert resp.status_code == 500

@@ -44,6 +44,14 @@ services:
       DB_USER: csnx
       DB_PASSWORD: ${DB_PASSWORD}
       GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
+      # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
+      # in .env can't override it. Used by the /values metric-serving endpoint.
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: ct
+      CLICKHOUSE_PASSWORD: ct_local_pw
+      CLICKHOUSE_DATABASE: ct_events
+      CLICKHOUSE_SECURE: "false"
     volumes:
       - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
     healthcheck:

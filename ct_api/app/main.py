@@ -7,6 +7,7 @@ from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, entity_trackers, entities, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
+    values,
 )
 from app.api.routes.entities import close_ct_data_connector
 
@@ -46,6 +47,7 @@ app.add_middleware(
 app.include_router(event_types.router, prefix="/api/v1")
 app.include_router(accumulators.router, prefix="/api/v1")
 app.include_router(metrics.router, prefix="/api/v1")
+app.include_router(values.router, prefix="/api/v1")
 app.include_router(tags.router, prefix="/api/v1")
 app.include_router(cdc_mappings.router, prefix="/api/v1")
 app.include_router(entity_trackers.router, prefix="/api/v1")

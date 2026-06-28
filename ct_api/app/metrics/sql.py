@@ -71,6 +71,6 @@ def build_series_sql(acc_type: str, event_sources: list[dict], database: str,
         f"GROUP BY bucket\n"
         f"ORDER BY bucket WITH FILL\n"
         f"  FROM toStartOfInterval({{start:DateTime64(3)}}, INTERVAL {n} SECOND)\n"
-        f"  TO {{end:DateTime64(3)}} STEP {n}"
+        f"  TO toStartOfInterval({{end:DateTime64(3)}}, INTERVAL {n} SECOND) STEP {n}"
     )
     return sql, {"start": start, "end": end}

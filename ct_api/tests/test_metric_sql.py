@@ -53,6 +53,7 @@ def test_series_adds_bucket_and_with_fill():
     assert "toStartOfInterval(timestamp, INTERVAL 3600 SECOND) AS bucket" in sql
     assert "GROUP BY bucket" in sql
     assert "ORDER BY bucket WITH FILL" in sql
+    assert "TO toStartOfInterval(" in sql
     assert "STEP 3600" in sql
     assert params == {"start": START, "end": END}
 

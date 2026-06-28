@@ -43,7 +43,7 @@ def _union(acc_type: str, event_sources: list[dict], database: str) -> str:
     where = "WHERE timestamp >= {start:DateTime64(3)} AND timestamp < {end:DateTime64(3)}"
     parts = []
     for src in event_sources:
-        table = f"{database}.{slug(src['event_type'])}_raw"
+        table = f"{slug(database)}.{slug(src['event_type'])}_raw"
         if acc_type == "COUNT":
             select = "SELECT timestamp"
         else:

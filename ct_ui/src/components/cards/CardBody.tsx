@@ -1,4 +1,5 @@
 import { KpiCard } from './KpiCard'
+import { KpiCardLive } from './KpiCardLive'
 import { LineCard } from './LineCard'
 import { BarCard } from './BarCard'
 import { DonutCard } from './DonutCard'
@@ -8,7 +9,10 @@ import type { Card, KpiData, LineData, BarData, DonutData, TableData, FormData }
 
 export function CardBody({ card }: { card: Card }) {
   switch (card.type) {
-    case 'kpi': return <KpiCard data={card.data as KpiData} />
+    case 'kpi':
+      return card.metric_binding
+        ? <KpiCardLive binding={card.metric_binding} fallback={card.data as KpiData} />
+        : <KpiCard data={card.data as KpiData} />
     case 'line': return <LineCard data={card.data as LineData} />
     case 'bar': return <BarCard data={card.data as BarData} />
     case 'donut': return <DonutCard data={card.data as DonutData} />

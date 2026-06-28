@@ -19,7 +19,9 @@ _install_fake_requests(lambda *a, **k: None)
 from loader import parse_event_types, EventTypeLoader  # noqa: E402
 
 SAMPLE = [
-    {"id": "1", "name": "task_completed", "description": "", "fields": [{"name": "task_id", "type": "number"}]},
+    {"id": "1", "name": "task_completed", "description": "",
+     "fields": [{"name": "task_id", "type": "number"}],
+     "enable_current_table": True, "current_entity_key": ["task_id"], "current_version_field": None},
     {"id": "2", "name": "item_movement", "description": "", "fields": []},
 ]
 
@@ -27,8 +29,15 @@ SAMPLE = [
 def test_parse_event_types_indexes_by_name():
     out = parse_event_types(SAMPLE)
     assert set(out.keys()) == {"task_completed", "item_movement"}
-    assert out["task_completed"] == [{"name": "task_id", "type": "number"}]
-    assert out["item_movement"] == []
+    assert out["task_completed"]["fields"] == [{"name": "task_id", "type": "number"}]
+    assert out["task_completed"]["enable_current_table"] is True
+    assert out["task_completed"]["current_entity_key"] == ["task_id"]
+    assert out["task_completed"]["current_version_field"] is None
+    # defaults applied when absent
+    assert out["item_movement"]["fields"] == []
+    assert out["item_movement"]["enable_current_table"] is False
+    assert out["item_movement"]["current_entity_key"] == []
+    assert out["item_movement"]["current_version_field"] is None
 
 
 class _FakeResponse:

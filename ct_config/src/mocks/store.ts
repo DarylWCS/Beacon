@@ -36,6 +36,9 @@ export const useEventTypesStore = create<EventTypesState>((set, get) => ({
       name: data.name,
       description: data.description || '',
       fields: data.fields,
+      enable_current_table: data.enable_current_table ?? false,
+      current_entity_key: data.current_entity_key ?? [],
+      current_version_field: data.current_version_field ?? null,
       created_at: now(),
       updated_at: null,
     };

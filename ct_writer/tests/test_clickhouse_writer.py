@@ -141,3 +141,36 @@ def test_insert_batch_empty_is_noop():
     w = _make_writer(client)
     w.insert_batch("task_completed", FIELDS, [])
     assert client.inserts == []
+
+
+CUR_FIELDS = [{"name": "Company", "type": "string"}, {"name": "Pick Qty", "type": "number"}]
+
+
+def test_ensure_current_creates_table_and_mv_and_backfills_when_new():
+    # _current does not exist yet -> backfill should run
+    client = _FakeClient(existing_columns={})  # query() returns [] for any table
+    w = _make_writer(client)
+    w.ensure_current("Perform a Pick", CUR_FIELDS, ["Company"], "Pick Qty")
+    joined = "\n".join(client.commands)
+    assert "CREATE TABLE IF NOT EXISTS ct_events.perform_a_pick_current" in joined
+    assert "CREATE MATERIALIZED VIEW IF NOT EXISTS ct_events.perform_a_pick_current_mv" in joined
+    assert "INSERT INTO ct_events.perform_a_pick_current" in joined  # backfill ran
+
+
+def test_ensure_current_skips_backfill_when_table_exists():
+    # report perform_a_pick_current as already present
+    client = _FakeClient(existing_columns={"perform_a_pick_current": ["company"]})
+    w = _make_writer(client)
+    w.ensure_current("Perform a Pick", CUR_FIELDS, ["Company"], None)
+    joined = "\n".join(client.commands)
+    # CREATE TABLE + MV always run (idempotent); only the backfill is gated on first creation
+    assert "CREATE TABLE IF NOT EXISTS ct_events.perform_a_pick_current" in joined
+    assert "CREATE MATERIALIZED VIEW IF NOT EXISTS" in joined
+    assert "INSERT INTO ct_events.perform_a_pick_current" not in joined  # no backfill
+
+
+def test_ensure_current_empty_entity_key_is_noop():
+    client = _FakeClient(existing_columns={})
+    w = _make_writer(client)
+    w.ensure_current("Perform a Pick", CUR_FIELDS, [], None)
+    assert client.commands == []

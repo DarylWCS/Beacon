@@ -10,7 +10,11 @@ import clickhouse_connect
 
 from schema import (
     build_alter_add_column_sql,
+    build_create_current_table_sql,
     build_create_table_sql,
+    build_current_backfill_sql,
+    build_current_mv_sql,
+    current_table_name,
     event_to_row,
     raw_table_name,
     slug,
@@ -65,6 +69,32 @@ class ClickHouseWriter:
             parameters={"db": self._database, "t": table},
         )
         return {r[0] for r in result.result_rows}
+
+    def _table_exists(self, table: str) -> bool:
+        result = self._client.query(
+            "SELECT name FROM system.tables WHERE database = %(db)s AND name = %(t)s",
+            parameters={"db": self._database, "t": table},
+        )
+        return len(result.result_rows) > 0
+
+    def ensure_current(self, event_type: str, fields: list[dict],
+                       entity_key: list[str], version_field: str | None) -> None:
+        if not entity_key:
+            logger.warning("Skipping current table for '%s': empty entity key", event_type)
+            return
+        table = current_table_name(event_type)
+        newly = not self._table_exists(table)
+        self._client.command(
+            build_create_current_table_sql(self._database, event_type, fields, entity_key)
+        )
+        self._client.command(
+            build_current_mv_sql(self._database, event_type, fields, version_field)
+        )
+        if newly:
+            self._client.command(
+                build_current_backfill_sql(self._database, event_type, fields, version_field)
+            )
+            logger.info("Backfilled current table for '%s'", event_type)
 
     def insert_batch(self, event_type: str, fields: list[dict], events: list[dict]) -> None:
         if not events:

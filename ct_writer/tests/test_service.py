@@ -22,9 +22,13 @@ from service import Orchestrator, ensure_group, run_worker  # noqa: E402
 class _FakeWriter:
     def __init__(self):
         self.ensured = []
+        self.ensured_current = []
 
     def ensure_table(self, event_type, fields):
         self.ensured.append((event_type, list(fields)))
+
+    def ensure_current(self, event_type, fields, entity_key, version_field):
+        self.ensured_current.append((event_type, list(entity_key), version_field))
 
 
 class _FakeRedis:
@@ -51,6 +55,11 @@ class _Config:
     consumer_group = "ct-writer"
 
 
+def _cfg(fields, enable=False, key=None, version=None):
+    return {"fields": fields, "enable_current_table": enable,
+            "current_entity_key": key or [], "current_version_field": version}
+
+
 def _orch(snapshot):
     started = []
     writer = _FakeWriter()
@@ -61,7 +70,7 @@ def _orch(snapshot):
 
 
 def test_reconcile_starts_each_new_type_once():
-    snap = {"task_completed": [{"name": "task_id", "type": "number"}], "item_movement": []}
+    snap = {"task_completed": _cfg([{"name": "task_id", "type": "number"}]), "item_movement": _cfg([])}
     orch, writer, r, started = _orch(snap)
 
     new1 = orch.reconcile()
@@ -78,12 +87,12 @@ def test_reconcile_starts_each_new_type_once():
 
 
 def test_reconcile_picks_up_newly_added_type():
-    snap = {"task_completed": []}
+    snap = {"task_completed": _cfg([])}
     orch, writer, r, started = _orch(snap)
     orch.reconcile()
     assert started == ["task_completed"]
     # add a new type to the (mutable) snapshot dict the loader returns
-    snap["adjustment"] = [{"name": "qty", "type": "number"}]
+    snap["adjustment"] = _cfg([{"name": "qty", "type": "number"}])
     new = orch.reconcile()
     assert new == ["adjustment"]
     assert started == ["task_completed", "adjustment"]
@@ -91,7 +100,7 @@ def test_reconcile_picks_up_newly_added_type():
 
 def test_reconcile_spaced_event_type_uses_slugged_stream():
     """A human-readable event type like 'Perform a Pick' must produce a slugged stream name."""
-    snap = {"Perform a Pick": [{"name": "Pick Qty", "type": "number"}]}
+    snap = {"Perform a Pick": _cfg([{"name": "Pick Qty", "type": "number"}])}
     orch, writer, r, started = _orch(snap)
     new = orch.reconcile()
     assert new == ["Perform a Pick"]
@@ -103,11 +112,25 @@ def test_reconcile_spaced_event_type_uses_slugged_stream():
 
 
 def test_reconcile_shipment_line_slugged_stream():
-    snap = {"Shipment Line": []}
+    snap = {"Shipment Line": _cfg([])}
     orch, writer, r, started = _orch(snap)
     orch.reconcile()
     streams = [s for s, _ in r.groups]
     assert "ct.events.shipment_line" in streams
+
+
+def test_reconcile_calls_ensure_current_only_when_enabled():
+    snap = {
+        "Perform a Pick": _cfg([{"name": "Assignment", "type": "string"}], enable=True, key=["Assignment"], version=None),
+        "item_movement": _cfg([], enable=False),
+    }
+    orch, writer, r, started = _orch(snap)
+    orch.reconcile()
+    assert [e[0] for e in writer.ensured_current] == ["Perform a Pick"]
+    assert writer.ensured_current[0] == ("Perform a Pick", ["Assignment"], None)
+    # disabled type: ensure_table yes, ensure_current no
+    assert "item_movement" in [e[0] for e in writer.ensured]
+    assert "item_movement" not in [e[0] for e in writer.ensured_current]
 
 
 def test_ensure_group_is_busygroup_tolerant():

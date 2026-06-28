@@ -47,12 +47,19 @@ class Orchestrator:
         self._loader.refresh()
         snapshot = self._loader.snapshot()
         newly: list[str] = []
-        for event_type, fields in snapshot.items():
+        for event_type, cfg in snapshot.items():
             if event_type in self._started:
                 continue
+            fields = cfg["fields"]
             stream = f"{self._config.routed_stream_prefix}{slug(event_type)}"
             try:
                 self._writer.ensure_table(event_type, fields)
+                if cfg.get("enable_current_table"):
+                    self._writer.ensure_current(
+                        event_type, fields,
+                        cfg.get("current_entity_key", []),
+                        cfg.get("current_version_field"),
+                    )
                 ensure_group(self._redis, stream, self._config.consumer_group)
                 self._start_worker(event_type, fields)
                 self._started.add(event_type)

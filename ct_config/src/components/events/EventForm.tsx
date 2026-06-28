@@ -41,12 +41,29 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
   const addNotification = useNotificationStore((s) => s.addNotification);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const { register, control, handleSubmit, formState: { errors } } = useForm<EventTypeFormValues>({
+  const { register, control, handleSubmit, watch, setValue, formState: { errors } } = useForm<EventTypeFormValues>({
     resolver: zodResolver(eventTypeSchema),
     defaultValues: defaultValues
-      ? { name: defaultValues.name, description: defaultValues.description, fields: defaultValues.fields }
-      : { name: '', description: '', fields: [{ name: '', type: 'string' }] },
+      ? {
+          name: defaultValues.name,
+          description: defaultValues.description,
+          fields: defaultValues.fields,
+          enable_current_table: defaultValues.enable_current_table ?? false,
+          current_entity_key: defaultValues.current_entity_key ?? [],
+          current_version_field: defaultValues.current_version_field ?? '',
+        }
+      : {
+          name: '', description: '', fields: [{ name: '', type: 'string' }],
+          enable_current_table: false, current_entity_key: [], current_version_field: '',
+        },
   });
+
+  const watchedFields = watch('fields');
+  const enableCurrent = watch('enable_current_table');
+  const entityKey = watch('current_entity_key') ?? [];
+  const fieldNameOptions = (watchedFields ?? [])
+    .map((f) => f?.name)
+    .filter((n): n is string => !!n && n.trim().length > 0);
 
   const { fields, append, remove, replace } = useFieldArray({ control, name: 'fields' });
 
@@ -115,7 +132,13 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)}>
+    <form onSubmit={handleSubmit((data) =>
+        onSubmit({
+          ...data,
+          current_version_field: data.current_version_field ? data.current_version_field : null,
+          current_entity_key: data.enable_current_table ? data.current_entity_key : [],
+        })
+      )}>
       {/* Event Type Details */}
       <div
         style={{
@@ -219,6 +242,70 @@ export function EventForm({ defaultValues, isEditing, onSubmit, loading }: Event
           <Plus style={{ width: 14, height: 14 }} />
           Add Field
         </Button>
+      </div>
+
+      {/* Current-state table */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)', borderRadius: 12, border: '1px solid var(--c-border)',
+          padding: 24, marginTop: 16,
+        }}
+      >
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>
+          <input type="checkbox" {...register('enable_current_table')} />
+          Maintain a current-state table
+        </label>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginTop: 8 }}>
+          When enabled, a latest-row-per-entity ClickHouse table is kept up to date from this event's raw log.
+        </p>
+
+        {enableCurrent && (
+          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--c-text-label)', marginBottom: 8 }}>
+                Entity key (one or more fields)
+              </div>
+              {fieldNameOptions.length === 0 && (
+                <p style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>Add named fields above first.</p>
+              )}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+                {fieldNameOptions.map((name) => (
+                  <label key={name} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13 }}>
+                    <input
+                      type="checkbox"
+                      checked={entityKey.includes(name)}
+                      onChange={(e) => {
+                        const next = e.target.checked
+                          ? [...entityKey, name]
+                          : entityKey.filter((k) => k !== name);
+                        setValue('current_entity_key', next, { shouldValidate: true });
+                      }}
+                    />
+                    {name}
+                  </label>
+                ))}
+              </div>
+              {errors.current_entity_key && (
+                <p style={{ marginTop: 6, fontSize: 12, color: '#ef4444' }}>
+                  {(errors.current_entity_key as unknown as { message?: string }).message
+                    ?? errors.current_entity_key.root?.message}
+                </p>
+              )}
+            </div>
+
+            <div style={{ maxWidth: 280 }}>
+              <Select
+                label="Version field (optional)"
+                error={errors.current_version_field?.message}
+                {...register('current_version_field')}
+                options={[
+                  { value: '', label: 'Ingestion time (default)' },
+                  ...fieldNameOptions.map((n) => ({ value: n, label: n })),
+                ]}
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Submit */}

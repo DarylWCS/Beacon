@@ -97,3 +97,77 @@ def event_to_row(event: dict, fields: list[dict]) -> tuple[list[str], list]:
     columns.append("data")
     row.append(json.dumps(event))
     return columns, row
+
+
+def field_columns(fields: list[dict]) -> list[tuple[str, str]]:
+    """(slugged_name, ch_type) for each non-reserved field, in order."""
+    out: list[tuple[str, str]] = []
+    for f in fields:
+        s = slug(f["name"])
+        if s in RESERVED:
+            continue
+        out.append((s, ch_type(f["type"])))
+    return out
+
+
+def current_table_name(event_type: str) -> str:
+    return f"{slug(event_type)}_current"
+
+
+def current_mv_name(event_type: str) -> str:
+    return f"{slug(event_type)}_current_mv"
+
+
+def _version_expr(version_field: str | None, default_expr: str) -> str:
+    return slug(version_field) if version_field else default_expr
+
+
+def build_create_current_table_sql(database: str, event_type: str, fields: list[dict],
+                                   entity_key: list[str]) -> str:
+    table = current_table_name(event_type)
+    cols = [f"{name} Nullable({typ})" for name, typ in field_columns(fields)]
+    cols.append("version DateTime64(3)")
+    cols_sql = ",\n    ".join(cols)
+    order = ", ".join(slug(k) for k in entity_key)
+    return (
+        f"CREATE TABLE IF NOT EXISTS {database}.{table} (\n    {cols_sql}\n)\n"
+        f"ENGINE = ReplacingMergeTree(version)\n"
+        f"ORDER BY ({order})\n"
+        # entity-key columns are Nullable (mirroring the raw table); allow them in
+        # the sorting key (ClickHouse rejects nullable ORDER BY columns by default)
+        f"SETTINGS allow_nullable_key = 1"
+    )
+
+
+def build_current_mv_sql(database: str, event_type: str, fields: list[dict],
+                         version_field: str | None) -> str:
+    mv = current_mv_name(event_type)
+    target = current_table_name(event_type)
+    raw = raw_table_name(event_type)
+    names = ", ".join(name for name, _ in field_columns(fields))
+    version = _version_expr(version_field, "now()")
+    # When version_field is a regular field it intentionally appears twice in the
+    # SELECT: once as its own field column and once as `... AS version`, matching
+    # the _current table's separate field column and version column.
+    return (
+        f"CREATE MATERIALIZED VIEW IF NOT EXISTS {database}.{mv}\n"
+        f"TO {database}.{target} AS\n"
+        f"SELECT {names}, {version} AS version\n"
+        f"FROM {database}.{raw}"
+    )
+
+
+def build_current_backfill_sql(database: str, event_type: str, fields: list[dict],
+                               version_field: str | None) -> str:
+    target = current_table_name(event_type)
+    raw = raw_table_name(event_type)
+    names = ", ".join(name for name, _ in field_columns(fields))
+    version = _version_expr(version_field, "ingested_at")
+    # When version_field is a regular field it intentionally appears twice in the
+    # SELECT: once as its own field column and once as `... AS version`, matching
+    # the _current table's separate field column and version column.
+    return (
+        f"INSERT INTO {database}.{target}\n"
+        f"SELECT {names}, {version} AS version\n"
+        f"FROM {database}.{raw}"
+    )

@@ -8,6 +8,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from schema import (
     ch_type, raw_table_name, build_create_table_sql,
     build_alter_add_column_sql, event_to_row, RESERVED, slug,
+    current_table_name, current_mv_name, field_columns,
+    build_create_current_table_sql, build_current_mv_sql, build_current_backfill_sql,
 )
 
 FIELDS = [
@@ -230,3 +232,62 @@ def test_non_dict_data_yields_null_fields_but_preserves_full_event():
     assert row[6] is None   # complete_date
     # The data column (last) should still round-trip the full event
     assert json.loads(row[-1]) == event
+
+
+# ---------------------------------------------------------------------------
+# Current-state table / MV / backfill builders
+# ---------------------------------------------------------------------------
+
+CUR_FIELDS = [
+    {"name": "Company", "type": "string"},
+    {"name": "Pick Qty", "type": "number"},
+    {"name": "Maint Timestamp", "type": "date"},
+]
+
+
+def test_current_table_and_mv_names():
+    assert current_table_name("Perform a Pick") == "perform_a_pick_current"
+    assert current_mv_name("Perform a Pick") == "perform_a_pick_current_mv"
+
+
+def test_field_columns_slugs_and_excludes_reserved():
+    cols = field_columns([{"name": "Company", "type": "string"}, {"name": "Timestamp", "type": "date"}])
+    # "Timestamp" slugs to reserved 'timestamp' -> excluded
+    assert cols == [("company", "String")]
+
+
+def test_build_create_current_table_sql():
+    sql = build_create_current_table_sql("ct_events", "Perform a Pick", CUR_FIELDS, ["Company", "Pick Qty"])
+    assert "CREATE TABLE IF NOT EXISTS ct_events.perform_a_pick_current" in sql
+    assert "company Nullable(String)" in sql
+    assert "pick_qty Nullable(Float64)" in sql
+    assert "maint_timestamp Nullable(DateTime64(3))" in sql
+    assert "version DateTime64(3)" in sql
+    assert "ENGINE = ReplacingMergeTree(version)" in sql
+    assert "ORDER BY (company, pick_qty)" in sql
+    assert "SETTINGS allow_nullable_key = 1" in sql
+
+
+def test_build_current_mv_sql_with_version_field():
+    sql = build_current_mv_sql("ct_events", "Perform a Pick", CUR_FIELDS, "Maint Timestamp")
+    assert "CREATE MATERIALIZED VIEW IF NOT EXISTS ct_events.perform_a_pick_current_mv" in sql
+    assert "TO ct_events.perform_a_pick_current" in sql
+    assert "FROM ct_events.perform_a_pick_raw" in sql
+    assert "maint_timestamp AS version" in sql
+    assert "company, pick_qty, maint_timestamp" in sql
+    # When version_field is a regular field, it appears twice: as field column and as version
+    assert "company, pick_qty, maint_timestamp, maint_timestamp AS version" in sql
+
+
+def test_build_current_mv_sql_without_version_field_uses_now():
+    sql = build_current_mv_sql("ct_events", "Perform a Pick", CUR_FIELDS, None)
+    assert "now() AS version" in sql
+
+
+def test_build_current_backfill_sql():
+    with_field = build_current_backfill_sql("ct_events", "Perform a Pick", CUR_FIELDS, "Maint Timestamp")
+    assert with_field.startswith("INSERT INTO ct_events.perform_a_pick_current")
+    assert "maint_timestamp AS version" in with_field
+    assert "FROM ct_events.perform_a_pick_raw" in with_field
+    no_field = build_current_backfill_sql("ct_events", "Perform a Pick", CUR_FIELDS, None)
+    assert "ingested_at AS version" in no_field

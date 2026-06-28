@@ -13,6 +13,7 @@ def test_ch_query_passes_sql_and_params_and_returns_rows(monkeypatch):
             seen["params"] = parameters
             return FakeResult()
 
+    ch._get_client.cache_clear()
     monkeypatch.setattr(ch, "_get_client", lambda: FakeClient())
     rows = ch.ch_query("SELECT 1", {"a": 1})
 

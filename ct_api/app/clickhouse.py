@@ -22,7 +22,7 @@ def _get_client():
     )
 
 
-def ch_query(sql: str, params: dict) -> list[tuple]:
+def ch_query(sql: str, params: dict[str, object]) -> list[tuple]:
     return _get_client().query(sql, parameters=params).result_rows
 
 

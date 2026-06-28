@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Control Tower — Event Pipeline Architecture</title>
+<style>
+  :root {
+    --ground: #0f141a;
+    --panel: #161e29;
+    --panel-2: #1b2531;
+    --border: #27323f;
+    --border-soft: #202a36;
+    --text: #e6edf3;
+    --muted: #8595a8;
+    --faint: #5e6c7e;
+
+    --source: #d6a45c;   /* DB2 / CDC */
+    --transport: #56c2d6;/* Redis streams */
+    --compute: #8aa0e6;  /* consumer services */
+    --storage: #b483dd;  /* ClickHouse */
+    --config: #74b39a;   /* config plane */
+    --danger: #e0796b;   /* DLQ */
+
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 80% -10%, #18222e 0%, transparent 60%),
+      var(--ground);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.55;
+    padding: 40px 24px 72px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+
+  /* ---- header ---- */
+  header { margin-bottom: 36px; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: var(--transport);
+    margin: 0 0 10px;
+  }
+  h1 {
+    font-size: clamp(26px, 4vw, 40px);
+    line-height: 1.1;
+    margin: 0 0 12px;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    font-weight: 650;
+  }
+  .sub { color: var(--muted); max-width: 70ch; margin: 0; font-size: 15px; }
+  .meta {
+    margin-top: 16px; display: flex; flex-wrap: wrap; gap: 8px 18px;
+    font-family: var(--mono); font-size: 12px; color: var(--faint);
+  }
+  .meta b { color: var(--muted); font-weight: 500; }
+
+  /* ---- legend ---- */
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 16px;
+    margin: 24px 0 8px; padding: 14px 18px;
+    background: var(--panel); border: 1px solid var(--border-soft);
+    border-radius: 10px;
+  }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+
+  /* ---- bands ---- */
+  .band { margin-top: 8px; }
+  .band-label {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .16em;
+    text-transform: uppercase; color: var(--faint);
+    margin: 26px 0 12px; display: flex; align-items: center; gap: 12px;
+  }
+  .band-label::after { content: ""; flex: 1; height: 1px; background: var(--border-soft); }
+
+  .flow { display: flex; justify-content: center; color: var(--faint); margin: 6px 0; }
+  .flow svg { width: 22px; height: 22px; }
+
+  .row { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+  .row.scroll { flex-wrap: nowrap; overflow-x: auto; justify-content: flex-start; padding-bottom: 8px; }
+  .row.scroll::-webkit-scrollbar { height: 8px; }
+  .row.scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ---- node card ---- */
+  .node {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    min-width: 200px;
+    position: relative;
+    overflow: hidden;
+  }
+  .node::before {
+    content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+    background: var(--c, var(--compute));
+  }
+  .node h3 {
+    margin: 0 0 4px; font-size: 14.5px; font-weight: 600;
+    display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  }
+  .node .tag {
+    font-family: var(--mono); font-size: 10.5px; color: var(--faint);
+    letter-spacing: .04em;
+  }
+  .node p { margin: 4px 0 0; font-size: 12.5px; color: var(--muted); }
+  .node code, code.id {
+    font-family: var(--mono); font-size: 12px;
+    background: var(--panel-2); border: 1px solid var(--border-soft);
+    border-radius: 5px; padding: 1px 6px; color: var(--text);
+    white-space: nowrap;
+  }
+  .stack { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+
+  .c-source { --c: var(--source); }
+  .c-transport { --c: var(--transport); }
+  .c-compute { --c: var(--compute); }
+  .c-storage { --c: var(--storage); }
+  .c-config { --c: var(--config); }
+  .c-danger { --c: var(--danger); }
+
+  /* firehose bar */
+  .firehose {
+    --c: var(--transport);
+    text-align: center; max-width: 720px; margin: 0 auto; width: 100%;
+  }
+  .firehose code.id { font-size: 14px; background: #10222a; border-color: #21424c; color: #bdeaf2; }
+
+  /* per-type stream chips */
+  .streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+  .stream {
+    background: var(--panel); border: 1px solid var(--border);
+    border-left: 3px solid var(--transport); border-radius: 8px;
+    padding: 10px 12px; font-family: var(--mono); font-size: 12.5px;
+  }
+  .stream .ev { color: var(--faint); font-size: 11px; display:block; margin-top: 3px; }
+  .stream.dlq { border-left-color: var(--danger); }
+
+  /* clickhouse db panel */
+  .ch {
+    background: linear-gradient(180deg, #1a1422 0%, var(--panel) 55%);
+    border: 1px solid #3a2b4a; border-radius: 14px; padding: 20px;
+  }
+  .ch-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  .ch-head h3 { margin: 0; font-size: 16px; }
+  .ch-head .db { font-family: var(--mono); color: var(--storage); font-size: 13px; }
+  .ch-note { color: var(--muted); font-size: 12.5px; margin: 0 0 16px; }
+  .tables { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .tbl {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px;
+    padding: 12px 13px;
+  }
+  .tbl .name { font-family: var(--mono); font-size: 13px; color: var(--text); font-weight: 600; }
+  .tbl .name .suffix { color: var(--storage); }
+  .tbl .engine { font-family: var(--mono); font-size: 11px; color: var(--faint); margin-top: 5px; display: block; }
+  .tbl .meta2 { font-size: 11.5px; color: var(--muted); margin-top: 7px; }
+  .tbl.current { border-color: #4a3a5e; }
+  .tbl.legacy { opacity: .72; }
+  .pill {
+    display: inline-block; font-family: var(--mono); font-size: 10px;
+    text-transform: uppercase; letter-spacing: .08em;
+    padding: 2px 7px; border-radius: 20px; margin-left: 6px; vertical-align: middle;
+  }
+  .pill.raw { background: #11252c; color: #8fe0ee; border: 1px solid #1d4450; }
+  .pill.cur { background: #241830; color: #d7b6f2; border: 1px solid #4a3a5e; }
+  .pill.mv  { background: #1d2a22; color: #98d8bd; border: 1px solid #2d4d3d; }
+  .pill.leg { background: #232a33; color: #9aa7b6; border: 1px solid #313c49; }
+
+  /* detail callout */
+  .detail {
+    margin-top: 18px; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; padding: 0; overflow: hidden;
+  }
+  .detail-head {
+    padding: 12px 18px; border-bottom: 1px solid var(--border-soft);
+    font-size: 13px; color: var(--muted);
+  }
+  .detail-head b { color: var(--text); }
+  .pipe { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 0; }
+  .pipe .cell { padding: 16px 18px; }
+  .pipe .arrow { display: flex; align-items: center; justify-content: center; color: var(--faint); padding: 0 4px; }
+  .pipe .label { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+  .pipe .obj { font-family: var(--mono); font-size: 13px; color: var(--text); }
+  .pipe .cols { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-top: 8px; line-height: 1.7; }
+  .pipe .eng { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin-top: 8px; }
+  pre.sql {
+    margin: 0; font-family: var(--mono); font-size: 12px; color: #cdd7e3;
+    background: #0c1117; border: 1px solid var(--border); border-radius: 9px;
+    padding: 14px 16px; overflow-x: auto; line-height: 1.6;
+  }
+  pre.sql .k { color: #8aa0e6; }
+  pre.sql .f { color: #56c2d6; }
+  pre.sql .c { color: var(--faint); }
+
+  .twocol { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  .config-plane .node { min-width: 0; }
+
+  footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--border-soft); color: var(--faint); font-size: 12px; font-family: var(--mono); }
+
+  @media (max-width: 780px) {
+    .pipe { grid-template-columns: 1fr; }
+    .pipe .arrow { transform: rotate(90deg); padding: 6px 0; }
+    .twocol { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">Control Tower · Real-time KPI pipeline</p>
+    <h1>Event pipeline architecture — CDC, Redis streams &amp; ClickHouse</h1>
+    <p class="sub">DB2 change data is transformed into business events, fanned out across Redis Streams, and landed in ClickHouse as both an append-only log and a latest-state view — one queue and one table set per event type.</p>
+    <div class="meta">
+      <span><b>Updated</b> 2026-06-28</span>
+      <span><b>Scope</b> Option B · Slices 1 &amp; 2</span>
+      <span><b>Runtime</b> docker compose</span>
+    </div>
+  </header>
+
+  <div class="legend" role="list">
+    <span role="listitem"><i class="swatch" style="background:var(--source)"></i>Source &amp; CDC</span>
+    <span role="listitem"><i class="swatch" style="background:var(--transport)"></i>Redis stream</span>
+    <span role="listitem"><i class="swatch" style="background:var(--compute)"></i>Consumer service</span>
+    <span role="listitem"><i class="swatch" style="background:var(--storage)"></i>ClickHouse</span>
+    <span role="listitem"><i class="swatch" style="background:var(--config)"></i>Config plane</span>
+    <span role="listitem"><i class="swatch" style="background:var(--danger)"></i>Dead letter</span>
+  </div>
+
+  <!-- SOURCE -->
+  <div class="band">
+    <div class="band-label">1 · Source &amp; capture</div>
+    <div class="row">
+      <div class="node c-source">
+        <h3>DB2 — CSNXCQA <span class="tag">34.60.17.146:50000</span></h3>
+        <p>Warehouse system of record. SQL Replication (ASN) CDC writes before/after rows to CD tables.</p>
+        <div class="stack">
+          <span class="tag">monitored: SCWT_TASK · SCWT_ITEM_MOVEMENT · SCWT_ADJUSTMENT · SCWT_ASSIGN_DETAIL · SCWT_ASSIGN_HEADER</span>
+        </div>
+      </div>
+      <div class="node c-source">
+        <h3>cdc-service <span class="tag">python · ibm_db</span></h3>
+        <p>Polls CD tables every ~1s, evaluates trigger conditions, applies field mappings / lookups / computed fields, and emits business events.</p>
+        <div class="stack"><span class="tag">→ XADD to the firehose</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+
+  <!-- FIREHOSE -->
+  <div class="band">
+    <div class="band-label">2 · Firehose stream</div>
+    <div class="row">
+      <div class="node c-transport firehose">
+        <h3 style="justify-content:center">Redis Streams</h3>
+        <p style="margin-bottom:10px">Every business event, all types, one stream — the durable backbone all consumers read.</p>
+        <code class="id">ct.events</code>
+        <p style="margin-top:10px; font-size:11.5px">at-least-once · consumed by independent consumer groups</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+
+  <!-- FANOUT -->
+  <div class="band">
+    <div class="band-label">3 · Fan-out by consumer group (all read <code style="font-size:11px">ct.events</code>)</div>
+    <div class="row scroll">
+      <div class="node c-compute">
+        <h3>ct-accumulator</h3>
+        <p>Rolling counters / aggregates → Cloud SQL <code class="id">ct_data</code>.</p>
+        <span class="tag">group: accumulator</span>
+      </div>
+      <div class="node c-compute">
+        <h3>ct-entity</h3>
+        <p>Entity trackers (composite keys) → Cloud SQL <code class="id">ct_data</code>.</p>
+        <span class="tag">group: ct-entity</span>
+      </div>
+      <div class="node c-storage">
+        <h3>ct-event-store <span class="tag">clickhouse</span></h3>
+        <p>Monolithic event log → <code class="id">ct_events.events</code>. Runs in parallel during migration.</p>
+        <span class="tag">group: event-store-clickhouse</span>
+      </div>
+      <div class="node c-transport">
+        <h3>ct-router <span class="tag">slice 1</span></h3>
+        <p>Re-publishes each event to its per-type stream by <code class="id">slug(event_type)</code>; poison → DLQ.</p>
+        <span class="tag">group: ct-router</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+
+  <!-- PER-TYPE STREAMS -->
+  <div class="band">
+    <div class="band-label">4 · Per-type queues — <code style="font-size:11px">ct.events.&lt;slug&gt;</code> (MAXLEN-trimmed)</div>
+    <div class="streams">
+      <div class="stream">ct.events.pr_arrived<span class="ev">"PR Arrived"</span></div>
+      <div class="stream">ct.events.pallet_received<span class="ev">"Pallet Received"</span></div>
+      <div class="stream">ct.events.perform_a_pick<span class="ev">"Perform a Pick"</span></div>
+      <div class="stream">ct.events.pr_booked<span class="ev">"PR Booked"</span></div>
+      <div class="stream">ct.events.shipment_line<span class="ev">"Shipment Line"</span></div>
+      <div class="stream dlq">ct.events._dlq<span class="ev">unparseable / missing event_type</span></div>
+    </div>
+  </div>
+
+  <div class="flow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+
+  <!-- WRITER -->
+  <div class="band">
+    <div class="band-label">5 · Per-type writer</div>
+    <div class="row">
+      <div class="node c-compute" style="max-width:760px; width:100%">
+        <h3>ct-writer <span class="tag">dynamic orchestrator · slice 2</span></h3>
+        <p>Reads event types (with fields + current-table config) from ct-api and runs <b>one worker per type</b>. Each worker consumes its <code class="id">ct.events.&lt;slug&gt;</code> stream, batches, and inserts into that type's <code class="id">&lt;slug&gt;_raw</code> table. New types/fields are picked up on refresh and tables are auto-created / additively altered.</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="flow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 4v15M6 13l6 6 6-6"/></svg></div>
+
+  <!-- CLICKHOUSE -->
+  <div class="band">
+    <div class="band-label">6 · ClickHouse storage</div>
+    <div class="ch">
+      <div class="ch-head">
+        <h3>ClickHouse</h3>
+        <span class="db">database: ct_events</span>
+      </div>
+      <p class="ch-note">Per event type: an append-only <b>raw log</b> (idempotent on <code style="font-size:11px">event_id</code>), and — when enabled — a <b>current-state</b> table holding the latest row per business entity, maintained automatically by a Materialized View off the raw log.</p>
+
+      <div class="tables">
+        <div class="tbl">
+          <span class="name">pr_arrived<span class="suffix">_raw</span></span><span class="pill raw">raw</span>
+          <span class="engine">ReplacingMergeTree(ingested_at)</span>
+          <div class="meta2">ORDER BY (event_id) · PARTITION BY toYYYYMM(timestamp)</div>
+        </div>
+        <div class="tbl">
+          <span class="name">pallet_received<span class="suffix">_raw</span></span><span class="pill raw">raw</span>
+          <span class="engine">ReplacingMergeTree(ingested_at)</span>
+          <div class="meta2">ORDER BY (event_id)</div>
+        </div>
+        <div class="tbl current">
+          <span class="name">perform_a_pick<span class="suffix">_raw</span></span><span class="pill raw">raw</span>
+          <span class="engine">ReplacingMergeTree(ingested_at)</span>
+          <div class="meta2">+ <code style="font-size:11px">perform_a_pick_current</code> <span class="pill cur">current</span> via <span class="pill mv">MV</span></div>
+        </div>
+        <div class="tbl">
+          <span class="name">pr_booked<span class="suffix">_raw</span></span><span class="pill raw">raw</span>
+          <span class="engine">ReplacingMergeTree(ingested_at)</span>
+          <div class="meta2">ORDER BY (event_id)</div>
+        </div>
+        <div class="tbl">
+          <span class="name">shipment_line<span class="suffix">_raw</span></span><span class="pill raw">raw</span>
+          <span class="engine">ReplacingMergeTree(ingested_at)</span>
+          <div class="meta2">ORDER BY (event_id)</div>
+        </div>
+        <div class="tbl legacy">
+          <span class="name">events</span><span class="pill leg">legacy</span>
+          <span class="engine">ReplacingMergeTree(ingested_at)</span>
+          <div class="meta2">All types in one table · ORDER BY (event_type, timestamp, event_id) · retiring</div>
+        </div>
+      </div>
+
+      <!-- detail: raw -> mv -> current -->
+      <div class="detail">
+        <div class="detail-head">Current-state flow for <b>"Perform a Pick"</b> — entity key <code style="font-size:11px">Assignment</code>, version = ingestion time</div>
+        <div class="pipe">
+          <div class="cell">
+            <div class="label">raw log</div>
+            <div class="obj">perform_a_pick_raw</div>
+            <div class="cols">event_id · timestamp · source<br>assignment · pick_qty<br>item_owner · pick_date · …<br>data (full JSON)</div>
+            <div class="eng">RMT(ingested_at) · ORDER BY (event_id)</div>
+          </div>
+          <div class="arrow" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+          </div>
+          <div class="cell">
+            <div class="label">materialized view</div>
+            <div class="obj">perform_a_pick_current_mv</div>
+            <div class="cols">SELECT &lt;fields&gt;,<br>now() AS version<br>FROM …_raw</div>
+            <div class="eng">fires on every raw insert · TO …_current</div>
+          </div>
+          <div class="arrow" aria-hidden="true">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
+          </div>
+          <div class="cell">
+            <div class="label">current state</div>
+            <div class="obj">perform_a_pick_current</div>
+            <div class="cols">latest row per assignment<br>+ version</div>
+            <div class="eng">RMT(version) · ORDER BY (assignment)<br>allow_nullable_key=1 · query w/ FINAL</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:16px">
+        <pre class="sql"><span class="c">-- latest state per entity (eventual dedup → read with FINAL)</span>
+<span class="k">SELECT</span> assignment, pick_qty, item_owner
+<span class="k">FROM</span> ct_events.perform_a_pick_current <span class="f">FINAL</span>
+<span class="k">WHERE</span> assignment = <span class="f">'A1'</span>;</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONFIG PLANE -->
+  <div class="band config-plane">
+    <div class="band-label">Config plane — drives mappings &amp; per-type behaviour</div>
+    <div class="twocol">
+      <div class="node c-config">
+        <h3>ct-api <span class="tag">FastAPI · :8001</span></h3>
+        <p>CRUD for event types (incl. <code class="id">enable_current_table</code>, <code class="id">current_entity_key</code>, <code class="id">current_version_field</code>), CDC mappings, accumulators, entity trackers. Backed by Cloud SQL <code class="id">ct_config</code>.</p>
+        <p style="margin-top:8px">Polled on a refresh interval by cdc-service, ct-accumulator, ct-entity and ct-writer.</p>
+      </div>
+      <div class="node c-config">
+        <h3>UIs <span class="tag">React · nginx</span></h3>
+        <p><code class="id">ct-config</code> (:5173) — manage event types, mappings, current-state toggles.</p>
+        <p style="margin-top:6px"><code class="id">ct-ui</code> / Beacon (:5174) — manager KPI dashboard.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Control Tower · event-pipeline architecture · slices 1–2 of Option B (per-event-type queues + ClickHouse raw/current tables). Generated 2026-06-28.
+  </footer>
+
+</div>
+</body>
+</html>

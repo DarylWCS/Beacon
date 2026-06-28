@@ -96,31 +96,9 @@ services:
       MAPPING_REFRESH_INTERVAL_S: "30"
     restart: unless-stopped
 
-  ct-event-store-snowflake:
-    build:
-      context: ./ct_event_store
-      dockerfile: Dockerfile
-    depends_on:
-      redis:
-        condition: service_healthy
-    environment:
-      EVENT_SINK: snowflake
-      CONSUMER_GROUP: event-store-snowflake
-      REDIS_URL: redis://redis:6379
-      INPUT_STREAM: ct.events
-      BATCH_SIZE: "500"
-      FLUSH_INTERVAL_S: "10"
-      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
-      SNOWFLAKE_USER: ${SNOWFLAKE_USER}
-      SNOWFLAKE_PRIVATE_KEY_PATH: /app/snowflake_key.p8
-      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
-      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-CT_INGEST_WH}
-      SNOWFLAKE_DATABASE: ${SNOWFLAKE_DATABASE:-ct_events}
-      SNOWFLAKE_SCHEMA: ${SNOWFLAKE_SCHEMA:-public}
-      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-CT_INGEST_ROLE}
-    volumes:
-      - ./snowflake_key.p8:/app/snowflake_key.p8:ro
-    restart: unless-stopped
+  # ct-event-store-snowflake removed from the build 2026-06-28 (Snowflake sink no
+  # longer deployed locally). The sink source is kept in ct_event_store/ (EVENT_SINK=snowflake)
+  # so it can be re-enabled by restoring this service block if needed.
 
   ct-event-store-clickhouse:
     build:

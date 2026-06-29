@@ -47,3 +47,22 @@ async def test_update_metric_formula_validated_422(client, db_session):
         "id": "m", "display_name": "M", "formula": "picks", "unit": ""})
     resp = await client.put("/api/v1/metrics/m", json={"formula": "ghost"})
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_metric_no_formula_field_not_validated(client, db_session):
+    await _seed_accumulator(db_session)
+    await client.post("/api/v1/metrics", json={
+        "id": "m_unit", "display_name": "M", "formula": "picks", "unit": ""})
+    # Unit-only update — formula not in payload — must NOT 422
+    resp = await client.put("/api/v1/metrics/m_unit", json={"unit": "pcs"})
+    assert resp.status_code == 200, resp.text
+
+
+@pytest.mark.asyncio
+async def test_update_metric_valid_formula_200(client, db_session):
+    await _seed_accumulator(db_session)
+    await client.post("/api/v1/metrics", json={
+        "id": "m_ok", "display_name": "M", "formula": "picks", "unit": ""})
+    resp = await client.put("/api/v1/metrics/m_ok", json={"formula": "picks"})
+    assert resp.status_code == 200, resp.text

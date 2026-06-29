@@ -54,3 +54,23 @@ def test_library_and_alerts_shapes():
     assert len(INITIAL_BOARD_SPECS) == 3
     assert INITIAL_BOARD_SPECS[0]["name"] == "Daily operations"
     assert set(CARD_BUILDERS) and set(FORM_TEMPLATES) == {"supplier", "maintenance", "inventory"}
+
+
+def test_blank_kpi_builder_present():
+    spec = instantiate("blank_kpi")
+    assert spec["type"] == "kpi"
+    assert "data" in spec
+
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from app.main import app
+
+
+@pytest.mark.asyncio
+async def test_blank_kpi_in_library():
+    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    resp = await client.get("/api/v1/library")
+    assert resp.status_code == 200
+    keys = [it["key"] for group in resp.json() for it in group["items"]]
+    assert "blank_kpi" in keys

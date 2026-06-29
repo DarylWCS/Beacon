@@ -3,6 +3,7 @@ import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { WINDOW_PRESETS, isValidCustomWindow } from '../../lib/windowPresets'
 import { slugify } from '../../lib/slug'
+import { groupableFields } from '../../lib/groupable'
 import type { Card, MetricBinding } from '../../types/card'
 import type { MetricSummary, NewMetric } from '../../api/metrics'
 import type { AccumulatorSummary } from '../../api/accumulators'
@@ -10,11 +11,12 @@ import type { AccumulatorSummary } from '../../api/accumulators'
 const NEW = '__new__'
 
 export function BindMetricDialog({
-  card, metrics, accumulators, onSubmit, onCreateMetric, onClose, busy = false, error = null,
+  card, metrics, accumulators, eventTypeFields, onSubmit, onCreateMetric, onClose, busy = false, error = null,
 }: {
   card: Card
   metrics: MetricSummary[]
   accumulators: AccumulatorSummary[]
+  eventTypeFields: Record<string, string[]>
   onSubmit: (p: { title: string; binding: MetricBinding }) => void
   onCreateMetric: (m: NewMetric) => Promise<MetricSummary>
   onClose: () => void
@@ -34,6 +36,7 @@ export function BindMetricDialog({
   )
   const [cw, setCw] = useState(existing?.window ?? '12h')
   const [cb, setCb] = useState(existing?.bucket ?? '1h')
+  const [groupBy, setGroupBy] = useState(existing?.group_by ?? '')
 
   // inline-create state
   const [newName, setNewName] = useState('')
@@ -45,7 +48,12 @@ export function BindMetricDialog({
   const isNew = metricId === NEW
   const isCustom = preset === 'custom'
   const customOk = !isCustom || isValidCustomWindow(cw, cb)
-  const canConnect = !isNew && metricId !== '' && customOk && !busy
+  const needsGroup = card.type === 'bar' || card.type === 'donut'
+  const selectedMetric = allMetrics.find((mm) => mm.id === metricId)
+  const groupOptions = needsGroup && selectedMetric
+    ? groupableFields(selectedMetric.formula, accumulators, eventTypeFields)
+    : []
+  const canConnect = !isNew && metricId !== '' && customOk && !busy && (!needsGroup || groupBy !== '')
 
   function selectMetric(id: string) {
     setMetricId(id)
@@ -76,7 +84,9 @@ export function BindMetricDialog({
   function connect() {
     const resolvedWindow = isCustom ? cw : preset
     const resolvedBucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
-    onSubmit({ title, binding: { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good } })
+    const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
+    if (needsGroup) binding.group_by = groupBy
+    onSubmit({ title, binding })
   }
 
   const label = { display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-soft)', marginBottom: 4 }
@@ -141,6 +151,21 @@ export function BindMetricDialog({
         {isCustom && !customOk && (
           <div style={{ color: 'var(--neg)', fontSize: 12, marginTop: -8, marginBottom: 12 }}>
             Window must be a positive multiple of the bucket (units: h or d).
+          </div>
+        )}
+
+        {needsGroup && (
+          <div style={row}>
+            <label style={label} htmlFor="bm-group">Group by</label>
+            {groupOptions.length === 0 ? (
+              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>No groupable fields for this metric.</div>
+            ) : (
+              <select id="bm-group" aria-label="Group by" style={field} value={groupBy}
+                onChange={(e) => setGroupBy(e.target.value)}>
+                <option value="" disabled>Choose a dimension…</option>
+                {groupOptions.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            )}
           </div>
         )}
 

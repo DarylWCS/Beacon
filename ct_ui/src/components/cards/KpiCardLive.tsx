@@ -14,5 +14,5 @@ export function KpiCardLive({ binding }: { binding: MetricBinding }) {
     return <div data-testid="kpi-error" style={{ height: '100%', display: 'flex',
       alignItems: 'center', justifyContent: 'center', color: 'var(--neg)' }}>Unavailable</div>
   }
-  return <KpiCard data={metricValueToKpi(data)} />
+  return <KpiCard data={metricValueToKpi(data, binding.good)} />
 }

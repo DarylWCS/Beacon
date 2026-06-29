@@ -5,9 +5,13 @@ import { BarCard } from './BarCard'
 import { DonutCard } from './DonutCard'
 import { TableCard } from './TableCard'
 import { FormCard } from './FormCard'
+import { CardComingSoon } from './CardComingSoon'
 import type { Card, KpiData, LineData, BarData, DonutData, TableData, FormData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
+  if (card.metric_binding && card.type !== 'kpi') {
+    return <CardComingSoon type={card.type} metricId={card.metric_binding.metric_id} />
+  }
   switch (card.type) {
     case 'kpi':
       return card.metric_binding

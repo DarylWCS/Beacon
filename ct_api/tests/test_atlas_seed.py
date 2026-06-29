@@ -1,4 +1,10 @@
-from app.atlas.seed import series_from
+import pytest
+from httpx import AsyncClient, ASGITransport
+
+from app.atlas.seed import (
+    series_from, instantiate, LIBRARY, ALERTS, INITIAL_BOARD_SPECS, CARD_BUILDERS, FORM_TEMPLATES,
+)
+from app.main import app
 
 
 def test_series_from_is_deterministic_and_matches_prototype():
@@ -7,11 +13,6 @@ def test_series_from_is_deterministic_and_matches_prototype():
     assert len(out) == 16
     assert out[:3] == [90, 91, 87]
     assert all(v >= 0 for v in out)
-
-
-from app.atlas.seed import (
-    instantiate, LIBRARY, ALERTS, INITIAL_BOARD_SPECS, CARD_BUILDERS, FORM_TEMPLATES,
-)
 
 
 def test_instantiate_kpi_card():
@@ -59,17 +60,11 @@ def test_library_and_alerts_shapes():
 def test_blank_kpi_builder_present():
     spec = instantiate("blank_kpi")
     assert spec["type"] == "kpi"
-    assert "data" in spec
-
-
-import pytest
-from httpx import ASGITransport, AsyncClient
-from app.main import app
+    assert spec["data"].keys() >= {"value", "unit", "delta", "deltaLabel", "spark", "good", "foot"}
 
 
 @pytest.mark.asyncio
-async def test_blank_kpi_in_library():
-    client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+async def test_blank_kpi_in_library(client):
     resp = await client.get("/api/v1/library")
     assert resp.status_code == 200
     keys = [it["key"] for group in resp.json() for it in group["items"]]

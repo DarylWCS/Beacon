@@ -137,7 +137,7 @@ FORM_TEMPLATES = {
 
 LIBRARY = [
     {"group": "Summary stats", "items": [
-        {"key": "blank_kpi", "label": "Blank KPI", "icon": "kpi", "desc": "An empty KPI to connect to a live metric"},
+        {"key": "blank_kpi", "label": "Blank KPI", "icon": "kpi", "desc": "KPI · connect to a live metric"},
         {"key": "otd", "label": "On-time delivery", "icon": "truck", "desc": "KPI · delivery performance"},
         {"key": "fillrate", "label": "Order fill rate", "icon": "box", "desc": "KPI · fulfillment"},
         {"key": "revenue", "label": "Revenue (MTD)", "icon": "kpi", "desc": "KPI · sales"},

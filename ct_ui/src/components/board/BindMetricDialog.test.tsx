@@ -44,6 +44,15 @@ describe('BindMetricDialog', () => {
     expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
   })
 
+  it('pre-fills from an existing binding (preset matched)', () => {
+    const bound = { ...card, metric_binding: { metric_id: 'picks_hr', window: '7d', bucket: '1d', good: 'down' } } as Card
+    const onSubmit = vi.fn()
+    render(<BindMetricDialog card={bound} metrics={metrics} accumulators={accs}
+      onSubmit={onSubmit} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    expect((screen.getByLabelText('Metric') as HTMLSelectElement).value).toBe('picks_hr')
+    expect((screen.getByLabelText('Window') as HTMLSelectElement).value).toBe('7d')  // preset selected, not 'custom'
+  })
+
   it('creates a metric inline and selects it', async () => {
     const created: MetricSummary = { id: 'new_m', display_name: 'New M', unit: '', formula: 'a' }
     const onCreateMetric = vi.fn().mockResolvedValue(created)

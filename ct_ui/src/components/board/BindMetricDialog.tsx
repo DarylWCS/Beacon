@@ -27,7 +27,11 @@ export function BindMetricDialog({
   const [metricId, setMetricId] = useState(existing?.metric_id ?? '')
   const [title, setTitle] = useState(card.title)
   const [good, setGood] = useState<'up' | 'down'>(existing?.good ?? 'up')
-  const [preset, setPreset] = useState(existing ? 'custom' : WINDOW_PRESETS[0].window)
+  const [preset, setPreset] = useState(
+    existing
+      ? (WINDOW_PRESETS.find((p) => p.window === existing.window && p.bucket === existing.bucket)?.window ?? 'custom')
+      : WINDOW_PRESETS[0].window,
+  )
   const [cw, setCw] = useState(existing?.window ?? '12h')
   const [cb, setCb] = useState(existing?.bucket ?? '1h')
 
@@ -59,6 +63,9 @@ export function BindMetricDialog({
       setExtraMetrics((prev) => [...prev, m])
       setMetricId(m.id)
       setTitle(m.display_name)
+      setNewName('')
+      setNewFormula('')
+      setNewUnit('')
     } catch (e) {
       setCreateErr(e instanceof Error ? e.message : 'Could not create metric')
     } finally {
@@ -67,9 +74,9 @@ export function BindMetricDialog({
   }
 
   function connect() {
-    const window = isCustom ? cw : preset
-    const bucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
-    onSubmit({ title, binding: { metric_id: metricId, window, bucket, good } })
+    const resolvedWindow = isCustom ? cw : preset
+    const resolvedBucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
+    onSubmit({ title, binding: { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good } })
   }
 
   const label = { display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-soft)', marginBottom: 4 }

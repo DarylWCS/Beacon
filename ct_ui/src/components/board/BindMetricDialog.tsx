@@ -12,6 +12,7 @@ const NEW = '__new__'
 
 const CHART_TYPES = ['kpi', 'line', 'bar', 'donut'] as const
 type ChartType = (typeof CHART_TYPES)[number]
+const CHART_TYPE_LABELS: Record<ChartType, string> = { kpi: 'KPI', line: 'Line', bar: 'Bar', donut: 'Donut' }
 
 export function BindMetricDialog({
   card, metrics, accumulators, eventTypeFields, onSubmit, onCreateMetric, onClose, busy = false, error = null,
@@ -60,7 +61,7 @@ export function BindMetricDialog({
   const groupOptions = needsGroup && selectedMetric
     ? groupableFields(selectedMetric.formula, accumulators, eventTypeFields)
     : []
-  const canConnect = !isNew && metricId !== '' && customOk && !busy && (!needsGroup || groupBy !== '')
+  const canConnect = !isNew && metricId !== '' && customOk && !busy && (!needsGroup || (groupBy !== '' && groupOptions.includes(groupBy)))
 
   function selectMetric(id: string) {
     setMetricId(id)
@@ -108,11 +109,8 @@ export function BindMetricDialog({
         <div style={row}>
           <label style={label} htmlFor="bm-charttype">Chart type</label>
           <select id="bm-charttype" aria-label="Chart type" style={field} value={chartType}
-            onChange={(e) => setChartType(e.target.value as ChartType)}>
-            <option value="kpi">KPI</option>
-            <option value="line">Line</option>
-            <option value="bar">Bar</option>
-            <option value="donut">Donut</option>
+            onChange={(e) => { setChartType(e.target.value as ChartType); setGroupBy('') }}>
+            {CHART_TYPES.map((t) => <option key={t} value={t}>{CHART_TYPE_LABELS[t]}</option>)}
           </select>
         </div>
         <div style={row}>

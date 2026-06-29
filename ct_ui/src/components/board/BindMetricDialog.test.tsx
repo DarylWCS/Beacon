@@ -129,6 +129,19 @@ describe('BindMetricDialog', () => {
     }))
   })
 
+  it('clears the group dimension when chart type changes', () => {
+    const ms = [{ id: 'picks_hr', display_name: 'Picks / hr', unit: '/hr', formula: 'picks_hr' }]
+    const accsWithSrc = [{ id: 'picks_hr', display_name: 'P', type: 'SUM', event_sources: [{ event_type: 'Perform a Pick', field: 'Pick Qty' }] }]
+    const etf = { 'Perform a Pick': ['Warehouse'] }
+    render(<BindMetricDialog card={{ ...card, type: 'bar' } as Card} metrics={ms} accumulators={accsWithSrc} eventTypeFields={etf}
+      onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'Warehouse' } })
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'donut' } })
+    expect((screen.getByLabelText('Group by') as HTMLSelectElement).value).toBe('')
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+  })
+
   it('switching metric clears a stale group dimension', () => {
     const barCard = { ...card, type: 'bar' } as Card
     const ms = [

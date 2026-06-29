@@ -107,7 +107,7 @@ CARD_BUILDERS = {
                  "spark": [0, 0, 0, 0, 0, 0, 0, 0], "good": "up", "foot": "Connect a metric"}},
 }
 
-BLANK_DATA = {
+BLANK_DATA: dict[str, dict] = {
     "kpi":   CARD_BUILDERS["blank_kpi"]()["data"],
     "line":  {"labels": [], "series": []},
     "bar":   {"labels": [], "values": []},

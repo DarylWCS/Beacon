@@ -1,3 +1,5 @@
+import copy
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
@@ -166,7 +168,7 @@ async def update_card(card_id: str, data: CardUpdate,
             raise HTTPException(404, f"Unknown card key: {card.key}")
     if data.type is not None and data.type != card.type:
         card.type = data.type
-        card.data = seed.BLANK_DATA[data.type]
+        card.data = copy.deepcopy(seed.BLANK_DATA[data.type])
     if data.title is not None:
         card.title = data.title
     if data.subtitle is not None:

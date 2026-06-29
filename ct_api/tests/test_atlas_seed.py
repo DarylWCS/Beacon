@@ -1,6 +1,7 @@
 import pytest
 from httpx import AsyncClient, ASGITransport
 
+from app.atlas import seed
 from app.atlas.seed import (
     series_from, instantiate, LIBRARY, ALERTS, INITIAL_BOARD_SPECS, CARD_BUILDERS, FORM_TEMPLATES,
 )
@@ -69,3 +70,10 @@ async def test_blank_kpi_in_library(client):
     assert resp.status_code == 200
     keys = [it["key"] for group in resp.json() for it in group["items"]]
     assert "blank_kpi" in keys
+
+
+def test_blank_data_has_chart_types():
+    assert set(seed.BLANK_DATA) == {"kpi", "line", "bar", "donut"}
+    assert seed.BLANK_DATA["bar"] == {"labels": [], "values": []}
+    assert seed.BLANK_DATA["donut"] == {"segments": []}
+    assert seed.BLANK_DATA["line"] == {"labels": [], "series": []}

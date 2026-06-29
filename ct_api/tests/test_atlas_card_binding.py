@@ -88,3 +88,36 @@ async def test_binding_group_by_defaults_none(client, db_session):
     binding = {"metric_id": "m", "window": "24h", "bucket": "1h"}
     resp = await client.patch("/api/v1/cards/c1", json={"metric_binding": binding})
     assert resp.json()["metric_binding"]["group_by"] is None
+
+
+@pytest.mark.asyncio
+async def test_patch_type_changes_type_and_resets_data(client, db_session):
+    await _seed_board_with_kpi(db_session)
+    resp = await client.patch("/api/v1/cards/c1", json={"type": "bar"})
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["type"] == "bar"
+    assert body["data"] == {"labels": [], "values": []}
+
+
+@pytest.mark.asyncio
+async def test_patch_same_type_leaves_data(client, db_session):
+    await _seed_board_with_kpi(db_session)
+    resp = await client.patch("/api/v1/cards/c1", json={"type": "kpi"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"] == {"value": "1"}  # unchanged
+
+
+@pytest.mark.asyncio
+async def test_patch_type_omitted_leaves_data(client, db_session):
+    await _seed_board_with_kpi(db_session)
+    resp = await client.patch("/api/v1/cards/c1", json={"title": "Renamed"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["data"] == {"value": "1"}
+
+
+@pytest.mark.asyncio
+async def test_patch_invalid_type_422(client, db_session):
+    await _seed_board_with_kpi(db_session)
+    resp = await client.patch("/api/v1/cards/c1", json={"type": "pie"})
+    assert resp.status_code == 422

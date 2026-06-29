@@ -68,6 +68,7 @@ class CardCreate(BaseModel):
 
 
 class CardUpdate(BaseModel):
+    type: Literal["kpi", "line", "bar", "donut"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=2)

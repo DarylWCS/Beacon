@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -6,6 +6,7 @@ class MetricBinding(BaseModel):
     metric_id: str
     window: str
     bucket: str
+    good: Literal["up", "down"] = "up"
 
 
 class CardResponse(BaseModel):

@@ -108,8 +108,7 @@ CARD_BUILDERS = {
 }
 
 BLANK_DATA = {
-    "kpi":   {"value": "—", "unit": "", "delta": 0, "deltaLabel": "",
-              "spark": [0, 0, 0, 0, 0, 0, 0, 0], "good": "up", "foot": "Connect a metric"},
+    "kpi":   CARD_BUILDERS["blank_kpi"]()["data"],
     "line":  {"labels": [], "series": []},
     "bar":   {"labels": [], "values": []},
     "donut": {"segments": []},

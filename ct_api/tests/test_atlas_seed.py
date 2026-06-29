@@ -77,3 +77,4 @@ def test_blank_data_has_chart_types():
     assert seed.BLANK_DATA["bar"] == {"labels": [], "values": []}
     assert seed.BLANK_DATA["donut"] == {"segments": []}
     assert seed.BLANK_DATA["line"] == {"labels": [], "series": []}
+    assert set(seed.BLANK_DATA["kpi"].keys()) >= {"value", "unit", "delta", "spark", "good", "foot"}

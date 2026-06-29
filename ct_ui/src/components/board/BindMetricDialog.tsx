@@ -1,0 +1,163 @@
+import { useState } from 'react'
+import { Modal } from '../ui/Modal'
+import { Button } from '../ui/Button'
+import { WINDOW_PRESETS, isValidCustomWindow } from '../../lib/windowPresets'
+import { slugify } from '../../lib/slug'
+import type { Card, MetricBinding } from '../../types/card'
+import type { MetricSummary, NewMetric } from '../../api/metrics'
+import type { AccumulatorSummary } from '../../api/accumulators'
+
+const NEW = '__new__'
+
+export function BindMetricDialog({
+  card, metrics, accumulators, onSubmit, onCreateMetric, onClose, busy = false, error = null,
+}: {
+  card: Card
+  metrics: MetricSummary[]
+  accumulators: AccumulatorSummary[]
+  onSubmit: (p: { title: string; binding: MetricBinding }) => void
+  onCreateMetric: (m: NewMetric) => Promise<MetricSummary>
+  onClose: () => void
+  busy?: boolean
+  error?: string | null
+}) {
+  const existing = card.metric_binding ?? null
+  const [extraMetrics, setExtraMetrics] = useState<MetricSummary[]>([])
+  const allMetrics = [...metrics, ...extraMetrics]
+  const [metricId, setMetricId] = useState(existing?.metric_id ?? '')
+  const [title, setTitle] = useState(card.title)
+  const [good, setGood] = useState<'up' | 'down'>(existing?.good ?? 'up')
+  const [preset, setPreset] = useState(existing ? 'custom' : WINDOW_PRESETS[0].window)
+  const [cw, setCw] = useState(existing?.window ?? '12h')
+  const [cb, setCb] = useState(existing?.bucket ?? '1h')
+
+  // inline-create state
+  const [newName, setNewName] = useState('')
+  const [newFormula, setNewFormula] = useState('')
+  const [newUnit, setNewUnit] = useState('')
+  const [createErr, setCreateErr] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+
+  const isNew = metricId === NEW
+  const isCustom = preset === 'custom'
+  const customOk = !isCustom || isValidCustomWindow(cw, cb)
+  const canConnect = !isNew && metricId !== '' && customOk && !busy
+
+  function selectMetric(id: string) {
+    setMetricId(id)
+    const m = allMetrics.find((x) => x.id === id)
+    if (m) setTitle(m.display_name)
+  }
+
+  async function doCreate() {
+    setCreateErr(null)
+    setCreating(true)
+    try {
+      const m = await onCreateMetric({
+        id: slugify(newName), display_name: newName, formula: newFormula, unit: newUnit,
+      })
+      setExtraMetrics((prev) => [...prev, m])
+      setMetricId(m.id)
+      setTitle(m.display_name)
+    } catch (e) {
+      setCreateErr(e instanceof Error ? e.message : 'Could not create metric')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  function connect() {
+    const window = isCustom ? cw : preset
+    const bucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
+    onSubmit({ title, binding: { metric_id: metricId, window, bucket, good } })
+  }
+
+  const label = { display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-soft)', marginBottom: 4 }
+  const field = { width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 13 }
+  const row = { marginBottom: 14 }
+
+  return (
+    <Modal open onClose={onClose} title="Connect to metric" subtitle={card.title}>
+      <div style={{ minWidth: 360 }}>
+        <div style={row}>
+          <label style={label} htmlFor="bm-metric">Metric</label>
+          <select id="bm-metric" aria-label="Metric" style={field} value={metricId}
+            onChange={(e) => (e.target.value === NEW ? setMetricId(NEW) : selectMetric(e.target.value))}>
+            <option value="" disabled>Choose a metric…</option>
+            {allMetrics.map((m) => <option key={m.id} value={m.id}>{m.display_name}</option>)}
+            <option value={NEW}>＋ Create new metric…</option>
+          </select>
+        </div>
+
+        {isNew && (
+          <div style={{ ...row, padding: 12, background: 'var(--accent-softer, #f3f6ff)', borderRadius: 10 }}>
+            <div style={row}>
+              <label style={label} htmlFor="bm-name">New metric name</label>
+              <input id="bm-name" aria-label="New metric name" style={field} value={newName}
+                onChange={(e) => setNewName(e.target.value)} />
+            </div>
+            <div style={row}>
+              <label style={label} htmlFor="bm-formula">Formula</label>
+              <input id="bm-formula" aria-label="Formula" style={field} value={newFormula}
+                placeholder="e.g. weight_sum / qty_sum" onChange={(e) => setNewFormula(e.target.value)} />
+              <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 5 }}>
+                Accumulators: {accumulators.map((a) => a.id).join(', ') || '— none defined —'}
+              </div>
+            </div>
+            <div style={row}>
+              <label style={label} htmlFor="bm-unit">Unit</label>
+              <input id="bm-unit" aria-label="Unit" style={field} value={newUnit}
+                onChange={(e) => setNewUnit(e.target.value)} />
+            </div>
+            {createErr && <div style={{ color: 'var(--neg)', fontSize: 12, marginBottom: 8 }}>{createErr}</div>}
+            <Button size="sm" disabled={creating || !newName || !newFormula} onClick={doCreate}>Create metric</Button>
+          </div>
+        )}
+
+        <div style={row}>
+          <label style={label} htmlFor="bm-window">Window</label>
+          <select id="bm-window" aria-label="Window" style={field} value={preset}
+            onChange={(e) => setPreset(e.target.value)}>
+            {WINDOW_PRESETS.map((p) => <option key={p.window} value={p.window}>{p.label}</option>)}
+            <option value="custom">Custom…</option>
+          </select>
+        </div>
+
+        {isCustom && (
+          <div style={{ ...row, display: 'flex', gap: 10 }}>
+            <input aria-label="Custom window" style={field} value={cw} placeholder="window e.g. 12h"
+              onChange={(e) => setCw(e.target.value)} />
+            <input aria-label="Custom bucket" style={field} value={cb} placeholder="bucket e.g. 1h"
+              onChange={(e) => setCb(e.target.value)} />
+          </div>
+        )}
+        {isCustom && !customOk && (
+          <div style={{ color: 'var(--neg)', fontSize: 12, marginTop: -8, marginBottom: 12 }}>
+            Window must be a positive multiple of the bucket (units: h or d).
+          </div>
+        )}
+
+        <div style={row}>
+          <label style={label} htmlFor="bm-title">Title</label>
+          <input id="bm-title" aria-label="Title" style={field} value={title}
+            onChange={(e) => setTitle(e.target.value)} />
+        </div>
+
+        <div style={row}>
+          <span style={label}>Good when</span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Button size="sm" variant={good === 'up' ? 'primary' : 'outline'} onClick={() => setGood('up')}>↑ higher</Button>
+            <Button size="sm" variant={good === 'down' ? 'primary' : 'outline'} onClick={() => setGood('down')}>↓ lower</Button>
+          </div>
+        </div>
+
+        {error && <div style={{ color: 'var(--neg)', fontSize: 12, marginBottom: 10 }}>{error}</div>}
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button disabled={!canConnect} onClick={connect}>Connect</Button>
+        </div>
+      </div>
+    </Modal>
+  )
+}

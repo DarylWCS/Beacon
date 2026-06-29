@@ -165,3 +165,88 @@ async def test_values_ratio_formula_per_bucket(client, db_session):
     body = resp.json()
     assert body["value"] == 25.0          # 100 / 4
     assert body["spark"] == [25.0, 25.0]  # per-bucket 50/2
+
+
+@pytest.mark.asyncio
+async def test_values_series_includes_bucket_labels(client, db_session):
+    from datetime import datetime
+    db_session.add(Accumulator(
+        id="bl_picks", display_name="Picks", type="COUNT",
+        event_sources=[{"event_type": "Perform a Pick", "field": ""}], filter="", group_by=[]))
+    db_session.add(Metric(id="bl_m", display_name="Picks", formula="bl_picks", unit=""))
+    await db_session.commit()
+
+    def run(sql, params):
+        if "toStartOfInterval" in sql:
+            return [(datetime(2026, 6, 28, 10), 5), (datetime(2026, 6, 28, 11), 7)]
+        return [(12,)]
+
+    app.dependency_overrides[get_ch_query] = lambda: run
+    try:
+        resp = await client.get("/api/v1/values?metric=bl_m&window=2h&bucket=1h")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+    body = resp.json()
+    assert resp.status_code == 200, resp.text
+    assert body["bucket_labels"] == ["2026-06-28T10:00:00", "2026-06-28T11:00:00"]
+    assert len(body["bucket_labels"]) == len(body["spark"])
+
+
+@pytest.mark.asyncio
+async def test_values_grouped_single_accumulator(client, db_session):
+    db_session.add(Accumulator(
+        id="g_picks", display_name="Picks", type="SUM",
+        event_sources=[{"event_type": "Perform a Pick", "field": "Pick Qty"}], filter="", group_by=[]))
+    db_session.add(Metric(id="g_m", display_name="Picks by WH", formula="g_picks", unit=""))
+    await db_session.commit()
+
+    def run(sql, params):
+        assert "GROUP BY g" in sql  # grouped mode only
+        return [("WH-A", 30), ("WH-B", 50), ("WH-C", 10)]
+
+    app.dependency_overrides[get_ch_query] = lambda: run
+    try:
+        resp = await client.get("/api/v1/values?metric=g_m&window=24h&bucket=1h&group_by=Warehouse")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+    body = resp.json()
+    assert resp.status_code == 200, resp.text
+    assert body["groups"]["labels"] == ["WH-B", "WH-A", "WH-C"]  # sorted by value desc
+    assert body["groups"]["values"] == [50.0, 30.0, 10.0]
+    assert "spark" not in body  # grouped mode omits the scalar/series block
+
+
+@pytest.mark.asyncio
+async def test_values_grouped_ratio_per_category(client, db_session):
+    db_session.add(Accumulator(id="g_num", display_name="N", type="SUM",
+        event_sources=[{"event_type": "Picks", "field": "n"}], filter="", group_by=[]))
+    db_session.add(Accumulator(id="g_den", display_name="D", type="SUM",
+        event_sources=[{"event_type": "Hours", "field": "h"}], filter="", group_by=[]))
+    db_session.add(Metric(id="g_ratio", display_name="Ratio", formula="g_num / g_den", unit=""))
+    await db_session.commit()
+
+    def run(sql, params):
+        if "picks_raw" in sql:
+            return [("WH-A", 100), ("WH-B", 40)]
+        if "hours_raw" in sql:
+            return [("WH-A", 4), ("WH-B", 8)]
+        return []
+
+    app.dependency_overrides[get_ch_query] = lambda: run
+    try:
+        resp = await client.get("/api/v1/values?metric=g_ratio&window=24h&bucket=1h&group_by=Warehouse")
+    finally:
+        app.dependency_overrides.pop(get_ch_query, None)
+    body = resp.json()
+    assert resp.status_code == 200, resp.text
+    # WH-A = 100/4 = 25, WH-B = 40/8 = 5  -> sorted desc
+    assert body["groups"]["labels"] == ["WH-A", "WH-B"]
+    assert body["groups"]["values"] == [25.0, 5.0]
+
+
+@pytest.mark.asyncio
+async def test_values_grouped_empty_group_by_422(client, db_session):
+    db_session.add(Metric(id="g_e", display_name="E", formula="x", unit=""))
+    await db_session.commit()
+    resp = await client.get("/api/v1/values?metric=g_e&window=24h&bucket=1h&group_by=")
+    assert resp.status_code == 422

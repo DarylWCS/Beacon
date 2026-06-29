@@ -105,6 +105,7 @@ describe('BindMetricDialog', () => {
     const accsWithSrc = [{ id: 'picks_hr', display_name: 'P', type: 'SUM', event_sources: [{ event_type: 'Perform a Pick', field: 'Pick Qty' }] }]
     render(<BindMetricDialog card={barCard} metrics={ms} accumulators={accsWithSrc} eventTypeFields={{ 'Perform a Pick': ['Warehouse'] }}
       onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
     expect((screen.getByLabelText('Chart type') as HTMLSelectElement).value).toBe('bar')
     expect(screen.getByLabelText('Group by')).toBeInTheDocument()
   })

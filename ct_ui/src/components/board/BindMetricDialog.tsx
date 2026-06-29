@@ -10,6 +10,9 @@ import type { AccumulatorSummary } from '../../api/accumulators'
 
 const NEW = '__new__'
 
+const CHART_TYPES = ['kpi', 'line', 'bar', 'donut'] as const
+type ChartType = (typeof CHART_TYPES)[number]
+
 export function BindMetricDialog({
   card, metrics, accumulators, eventTypeFields, onSubmit, onCreateMetric, onClose, busy = false, error = null,
 }: {
@@ -38,8 +41,6 @@ export function BindMetricDialog({
   const [cb, setCb] = useState(existing?.bucket ?? '1h')
   const [groupBy, setGroupBy] = useState(existing?.group_by ?? '')
 
-  const CHART_TYPES = ['kpi', 'line', 'bar', 'donut'] as const
-  type ChartType = (typeof CHART_TYPES)[number]
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
   )

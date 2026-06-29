@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { listMetrics, createMetric, type NewMetric } from '../api/metrics'
 import { listAccumulators } from '../api/accumulators'
+import { listEventTypes } from '../api/eventTypes'
 import { atlasApi } from '../api/atlas'
 import type { MetricBinding } from '../types/card'
 
@@ -9,6 +10,9 @@ export function useMetrics() {
 }
 export function useAccumulators() {
   return useQuery({ queryKey: ['accumulators'], queryFn: listAccumulators })
+}
+export function useEventTypes() {
+  return useQuery({ queryKey: ['event-types'], queryFn: listEventTypes })
 }
 export function useCreateMetric() {
   const qc = useQueryClient()

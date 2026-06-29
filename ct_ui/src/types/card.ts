@@ -17,10 +17,12 @@ export interface FormData { submitLabel: string; fields: FormField[] }
 
 export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData
 
-export interface MetricBinding { metric_id: string; window: string; bucket: string; good?: 'up' | 'down' }
+export interface MetricBinding { metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string }
 export interface MetricValue {
   metric: string; display_name: string; unit: string
-  value: number | null; delta: number; delta_label: string; spark: number[]
+  value?: number | null; delta?: number; delta_label?: string; spark?: number[]
+  bucket_labels?: string[]
+  groups?: { labels: string[]; values: number[] }
 }
 
 export interface Card {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { metricValueToKpi } from './metricCard'
+import { metricValueToKpi, metricValueToLine, metricValueToBar, metricValueToDonut } from './metricCard'
 import type { MetricValue } from '../types/card'
 
 const mv: MetricValue = {
@@ -31,5 +31,33 @@ describe('metricValueToKpi', () => {
   })
   it('defaults direction to up', () => {
     expect(metricValueToKpi(mv).good).toBe('up')
+  })
+})
+
+import { metricValueToLine as mLine, metricValueToBar as mBar, metricValueToDonut as mDonut } from './metricCard'
+
+describe('dimensional mappers', () => {
+  it('maps series → LineData', () => {
+    const mv = { metric: 'm', display_name: 'Picks', unit: '', spark: [1, 2, 3], bucket_labels: ['a', 'b', 'c'] } as MetricValue
+    const d = mLine(mv)
+    expect(d.labels).toEqual(['a', 'b', 'c'])
+    expect(d.series).toEqual([{ name: 'Picks', values: [1, 2, 3], accent: true }])
+  })
+
+  it('maps groups → BarData', () => {
+    const mv = { metric: 'm', display_name: 'x', unit: '', groups: { labels: ['A', 'B'], values: [5, 3] } } as MetricValue
+    expect(mBar(mv)).toEqual({ labels: ['A', 'B'], values: [5, 3] })
+  })
+
+  it('maps groups → DonutData segments', () => {
+    const mv = { metric: 'm', display_name: 'x', unit: '', groups: { labels: ['A', 'B'], values: [5, 3] } } as MetricValue
+    expect(mDonut(mv)).toEqual({ segments: [{ name: 'A', value: 5 }, { name: 'B', value: 3 }] })
+  })
+
+  it('mappers tolerate missing data', () => {
+    const mv = { metric: 'm', display_name: 'x', unit: '' } as MetricValue
+    expect(mLine(mv).labels).toEqual([])
+    expect(mBar(mv).values).toEqual([])
+    expect(mDonut(mv).segments).toEqual([])
   })
 })

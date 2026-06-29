@@ -2,7 +2,8 @@ import { apiClient } from '../lib/api'
 import type { MetricBinding, MetricValue } from '../types/card'
 
 export function getMetricValue(b: MetricBinding): Promise<MetricValue> {
-  const q = `metric=${encodeURIComponent(b.metric_id)}&window=${encodeURIComponent(b.window)}&bucket=${encodeURIComponent(b.bucket)}`
+  let q = `metric=${encodeURIComponent(b.metric_id)}&window=${encodeURIComponent(b.window)}&bucket=${encodeURIComponent(b.bucket)}`
+  if (b.group_by) q += `&group_by=${encodeURIComponent(b.group_by)}`
   return apiClient.get<MetricValue>(`/values?${q}`)
 }
 

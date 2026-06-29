@@ -1,5 +1,5 @@
 import { apiClient } from '../lib/api'
-import type { Card } from '../types/card'
+import type { Card, MetricBinding } from '../types/card'
 import type { Board, BoardGroup, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
 import type { Alert } from '../types/alert'
 import type { AssistantResponse } from '../types/chat'
@@ -22,6 +22,10 @@ export const atlasApi = {
   addCard: (boardId: string, key: string) => apiClient.post<Card>(`/boards/${boardId}/cards`, { key }),
   reorderCards: (boardId: string, items: ReorderItem[]) => apiClient.patch<Card[]>(`/boards/${boardId}/cards`, items),
   refreshCard: (cardId: string) => apiClient.patch<Card>(`/cards/${cardId}`, { refresh: true }),
+  bindCard: (cardId: string, patch: { title?: string; metric_binding: MetricBinding }) =>
+    apiClient.patch<Card>(`/cards/${cardId}`, patch),
+  unbindCard: (cardId: string) =>
+    apiClient.patch<Card>(`/cards/${cardId}`, { metric_binding: null }),
   duplicateCard: (cardId: string) => apiClient.post<Card>(`/cards/${cardId}/duplicate`),
   removeCard: (cardId: string) => apiClient.delete(`/cards/${cardId}`),
   // prefs

@@ -17,7 +17,7 @@ export interface FormData { submitLabel: string; fields: FormField[] }
 
 export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData
 
-export interface MetricBinding { metric_id: string; window: string; bucket: string }
+export interface MetricBinding { metric_id: string; window: string; bucket: string; good?: 'up' | 'down' }
 export interface MetricValue {
   metric: string; display_name: string; unit: string
   value: number | null; delta: number; delta_label: string; spark: number[]

@@ -24,4 +24,12 @@ describe('metricValueToKpi', () => {
     const k = metricValueToKpi({ ...mv, value: null })
     expect(k.value).toBe('–')
   })
+
+  it('uses the supplied direction', () => {
+    const k = metricValueToKpi(mv, 'down')
+    expect(k.good).toBe('down')
+  })
+  it('defaults direction to up', () => {
+    expect(metricValueToKpi(mv).good).toBe('up')
+  })
 })

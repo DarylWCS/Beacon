@@ -1,7 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { CardBody } from './CardBody'
 import type { Card } from '../../types/card'
+import * as hook from '../../hooks/useMetricValue'
 
 function card(type: Card['type'], data: Card['data']): Card {
   return { id: 'c1', key: 'k', type, title: 'T', span: type === 'kpi' || type === 'donut' ? 1 : 2, position: 0, data }
@@ -34,13 +35,31 @@ describe('CardBody', () => {
 })
 
 describe('CardBody binding states', () => {
-  it('renders coming-soon for a bound non-KPI card', () => {
-    render(<CardBody card={makeCard({ type: 'bar', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h' } })} />)
-    expect(screen.getByTestId('card-coming-soon')).toBeInTheDocument()
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    // Default mock for all tests — live wrappers need this to avoid QueryClient errors
+    vi.spyOn(hook, 'useMetricValue').mockReturnValue({
+      data: undefined, isLoading: true, isError: false,
+    } as ReturnType<typeof hook.useMetricValue>)
   })
 
   it('renders the static card when unbound', () => {
     render(<CardBody card={makeCard({ type: 'bar' })} />)
     expect(screen.queryByTestId('card-coming-soon')).toBeNull()
+  })
+
+  it('routes a bound line card to the live line wrapper', () => {
+    render(<CardBody card={makeCard({ type: 'line', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h' } })} />)
+    expect(screen.queryByTestId('card-coming-soon')).toBeNull()
+  })
+
+  it('routes a bound bar card to the live bar wrapper', () => {
+    render(<CardBody card={makeCard({ type: 'bar', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h', group_by: 'Warehouse' } })} />)
+    expect(screen.queryByTestId('card-coming-soon')).toBeNull()
+  })
+
+  it('still shows coming-soon for a bound table card', () => {
+    render(<CardBody card={makeCard({ type: 'table', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h' } })} />)
+    expect(screen.getByTestId('card-coming-soon')).toBeInTheDocument()
   })
 })

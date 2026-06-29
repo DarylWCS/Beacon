@@ -74,3 +74,31 @@ def build_series_sql(acc_type: str, event_sources: list[dict], database: str,
         f"  TO toStartOfInterval({{end:DateTime64(3)}}, INTERVAL {n} SECOND) STEP {n}"
     )
     return sql, {"start": start, "end": end}
+
+
+def _grouped_union(acc_type: str, event_sources: list[dict], database: str, group_by: str) -> str:
+    if not event_sources:
+        raise MetricSqlError("accumulator has no event_sources")
+    g = slug(group_by)
+    where = "WHERE timestamp >= {start:DateTime64(3)} AND timestamp < {end:DateTime64(3)}"
+    parts = []
+    for src in event_sources:
+        table = f"{slug(database)}.{slug(src['event_type'])}_raw"
+        if acc_type == "COUNT":
+            select = f"SELECT {g} AS g, timestamp"
+        else:
+            select = f"SELECT {slug(src['field'])} AS val, {g} AS g, timestamp"
+        parts.append(f"{select} FROM {table} FINAL {where}")
+    return "\n    UNION ALL\n    ".join(parts)
+
+
+def build_grouped_sql(acc_type: str, event_sources: list[dict], database: str,
+                      start: datetime, end: datetime, group_by: str) -> tuple[str, dict]:
+    agg = _agg_expr(acc_type)
+    inner = _grouped_union(acc_type, event_sources, database, group_by)
+    sql = (
+        f"SELECT g, {agg} AS v FROM (\n    {inner}\n)\n"
+        f"GROUP BY g\n"
+        f"ORDER BY v DESC"
+    )
+    return sql, {"start": start, "end": end}

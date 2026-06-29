@@ -51,3 +51,10 @@ def first_scalar(rows: list[tuple], default: float = 0.0) -> float:
     if rows and rows[0] and rows[0][0] is not None:
         return float(rows[0][0])
     return default
+
+
+def to_labels(rows: list[tuple], n: int) -> list[str]:
+    labels = [r[0].isoformat() if hasattr(r[0], "isoformat") else str(r[0]) for r in rows]
+    if len(labels) >= n:
+        return labels[-n:]
+    return [""] * (n - len(labels)) + labels

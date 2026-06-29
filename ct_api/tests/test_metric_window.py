@@ -61,3 +61,21 @@ def test_first_scalar():
     assert first_scalar([(42,)]) == 42.0
     assert first_scalar([]) == 0.0
     assert first_scalar([(None,)], default=3.0) == 3.0
+
+
+def test_to_labels_iso_and_truncate():
+    from app.metrics.window import to_labels
+    rows = [
+        (datetime(2026, 6, 28, 10, 0, tzinfo=timezone.utc), 1),
+        (datetime(2026, 6, 28, 11, 0, tzinfo=timezone.utc), 2),
+        (datetime(2026, 6, 28, 12, 0, tzinfo=timezone.utc), 3)
+    ]
+    out = to_labels(rows, 3)
+    assert out == ["2026-06-28T10:00:00+00:00", "2026-06-28T11:00:00+00:00", "2026-06-28T12:00:00+00:00"]
+    assert to_labels(rows, 2) == ["2026-06-28T11:00:00+00:00", "2026-06-28T12:00:00+00:00"]
+
+
+def test_to_labels_pads_front_when_short():
+    from app.metrics.window import to_labels
+    rows = [("b1", 1)]
+    assert to_labels(rows, 3) == ["", "", "b1"]

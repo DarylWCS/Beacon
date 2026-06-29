@@ -4,13 +4,15 @@ import type { HTMLAttributes } from 'react'
 import { CardShell } from '../cards/CardShell'
 import type { Card } from '../../types/card'
 
-export function SortableCard({ card, aiBadge, onExpand, onDuplicate, onRemove, onRefresh }: {
+export function SortableCard({ card, aiBadge, onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect }: {
   card: Card
   aiBadge?: boolean
   onExpand: () => void
   onDuplicate: () => void
   onRemove: () => void
   onRefresh?: () => void
+  onConnect: () => void
+  onDisconnect: () => void
 }) {
   const { setNodeRef, listeners, transform, transition, isDragging, isOver } = useSortable({ id: card.id })
   // dnd-kit `listeners` are pointer/keyboard handlers; we deliberately do NOT spread
@@ -21,6 +23,7 @@ export function SortableCard({ card, aiBadge, onExpand, onDuplicate, onRemove, o
         card={card} aiBadge={aiBadge} isDragging={isDragging} isDragOver={isOver}
         dragHandleProps={listeners as HTMLAttributes<HTMLButtonElement>}
         onExpand={onExpand} onDuplicate={onDuplicate} onRemove={onRemove} onRefresh={onRefresh}
+        onConnect={onConnect} onDisconnect={onDisconnect}
       />
     </div>
   )

@@ -15,7 +15,7 @@ const BOARD: BoardT = {
 const LIB = [{ group: 'Summary stats', items: [{ key: 'fillrate', label: 'Order fill rate', icon: 'box', desc: 'KPI' }] }]
 
 function actions() {
-  return { onAddCard: vi.fn(), onRemoveCard: vi.fn(), onDuplicateCard: vi.fn(), onRefreshCard: vi.fn(), onReorder: vi.fn() }
+  return { onAddCard: vi.fn(), onRemoveCard: vi.fn(), onDuplicateCard: vi.fn(), onRefreshCard: vi.fn(), onReorder: vi.fn(), onUnbindCard: vi.fn() }
 }
 beforeEach(() => useToastStore.setState({ toasts: [] }))
 

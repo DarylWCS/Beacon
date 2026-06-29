@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render, screen, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CardShell } from './CardShell'
 import { useToastStore } from '../../store/toast'
 import type { Card } from '../../types/card'
@@ -14,9 +15,26 @@ beforeEach(() => useToastStore.setState({ toasts: [] }))
 
 function noop() {}
 
+function makeCard(overrides: Partial<Card> = {}): Card {
+  return { ...CARD, ...overrides }
+}
+
+function renderShell(props: Partial<Parameters<typeof CardShell>[0]> & { card: Card }) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(
+    <QueryClientProvider client={qc}>
+      <CardShell
+        onExpand={noop} onDuplicate={noop} onRemove={noop}
+        onConnect={noop} onDisconnect={noop}
+        {...props}
+      />
+    </QueryClientProvider>
+  )
+}
+
 describe('CardShell', () => {
   it('renders the title, subtitle, type-icon chip, drag handle, and body', () => {
-    const { container } = render(<CardShell card={CARD} onExpand={noop} onDuplicate={noop} onRemove={noop} />)
+    const { container } = renderShell({ card: CARD })
     expect(screen.getByRole('heading', { name: 'On-time delivery' })).toBeInTheDocument()
     expect(screen.getByText('last 14d')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Drag to reorder' })).toBeInTheDocument()
@@ -25,7 +43,7 @@ describe('CardShell', () => {
   })
   it('opens the ⋯ menu and fires action callbacks', async () => {
     const onExpand = vi.fn(), onDuplicate = vi.fn(), onRemove = vi.fn()
-    render(<CardShell card={CARD} onExpand={onExpand} onDuplicate={onDuplicate} onRemove={onRemove} />)
+    renderShell({ card: CARD, onExpand, onDuplicate, onRemove })
     await userEvent.click(screen.getByRole('button', { name: 'Card options' }))
     await userEvent.click(screen.getByRole('button', { name: /Open fullscreen/ }))
     expect(onExpand).toHaveBeenCalledOnce()
@@ -34,15 +52,36 @@ describe('CardShell', () => {
     expect(onRemove).toHaveBeenCalledOnce()
   })
   it('default Refresh action toasts', async () => {
-    render(<CardShell card={CARD} onExpand={noop} onDuplicate={noop} onRemove={noop} />)
+    renderShell({ card: CARD })
     await userEvent.click(screen.getByRole('button', { name: 'Card options' }))
     await userEvent.click(screen.getByRole('button', { name: /Refresh data/ }))
     expect(useToastStore.getState().toasts.at(-1)?.msg).toMatch(/Refreshed/)
   })
   it('shows the AI badge only when aiBadge is set', () => {
-    const { rerender } = render(<CardShell card={CARD} onExpand={noop} onDuplicate={noop} onRemove={noop} />)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <CardShell card={CARD} onExpand={noop} onDuplicate={noop} onRemove={noop} onConnect={noop} onDisconnect={noop} />
+      </QueryClientProvider>
+    )
     expect(screen.queryByText('AI')).not.toBeInTheDocument()
-    rerender(<CardShell card={CARD} aiBadge onExpand={noop} onDuplicate={noop} onRemove={noop} />)
+    rerender(
+      <QueryClientProvider client={qc}>
+        <CardShell card={CARD} aiBadge onExpand={noop} onDuplicate={noop} onRemove={noop} onConnect={noop} onDisconnect={noop} />
+      </QueryClientProvider>
+    )
     expect(screen.getByText('AI')).toBeInTheDocument()
+  })
+  it('shows Connect when unbound', () => {
+    renderShell({ card: makeCard({ metric_binding: undefined }) })
+    fireEvent.click(screen.getByLabelText('Card options'))
+    expect(screen.getByText('Connect to metric…')).toBeInTheDocument()
+    expect(screen.queryByText('Disconnect')).toBeNull()
+  })
+  it('shows Edit and Disconnect when bound', () => {
+    renderShell({ card: makeCard({ metric_binding: { metric_id: 'm', window: '24h', bucket: '1h' } }) })
+    fireEvent.click(screen.getByLabelText('Card options'))
+    expect(screen.getByText('Edit metric…')).toBeInTheDocument()
+    expect(screen.getByText('Disconnect')).toBeInTheDocument()
   })
 })

@@ -12,7 +12,7 @@ const TYPE_ICON: Record<Card['type'], IconName> = {
 
 export function CardShell({
   card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
-  onExpand, onDuplicate, onRemove, onRefresh,
+  onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect,
 }: {
   card: Card
   aiBadge?: boolean
@@ -23,6 +23,8 @@ export function CardShell({
   onDuplicate: () => void
   onRemove: () => void
   onRefresh?: () => void
+  onConnect: () => void
+  onDisconnect: () => void
 }) {
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
@@ -62,6 +64,14 @@ export function CardShell({
                 <button type="button" onClick={() => { setMenu(false); onExpand() }}><Icon name="expand" size={15} />Open fullscreen</button>
                 <button type="button" onClick={() => { setMenu(false); onDuplicate() }}><Icon name="duplicate" size={15} />Duplicate</button>
                 <button type="button" onClick={() => { setMenu(false); refresh() }}><Icon name="refresh" size={15} />Refresh data</button>
+                {card.metric_binding ? (
+                  <>
+                    <button type="button" onClick={() => { setMenu(false); onConnect() }}><Icon name="kpi" size={15} />Edit metric…</button>
+                    <button type="button" onClick={() => { setMenu(false); onDisconnect() }}><Icon name="x" size={15} />Disconnect</button>
+                  </>
+                ) : (
+                  <button type="button" onClick={() => { setMenu(false); onConnect() }}><Icon name="kpi" size={15} />Connect to metric…</button>
+                )}
                 <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />
                 <button type="button" className="danger" onClick={() => { setMenu(false); onRemove() }}><Icon name="trash" size={15} />Remove</button>
               </Popover>

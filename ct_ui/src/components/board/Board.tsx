@@ -6,13 +6,14 @@ import { Icon } from '../ui/Icon'
 import { SortableCard } from './SortableCard'
 import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
+import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, LibraryGroup } from '../../types/board'
 import type { Card } from '../../types/card'
 
 export function Board({
-  board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder,
+  board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -22,9 +23,11 @@ export function Board({
   onDuplicateCard: (cardId: string) => void
   onRefreshCard: (cardId: string) => void
   onReorder: (items: { id: string; position: number }[]) => void
+  onUnbindCard: (cardId: string) => void
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
+  const [connecting, setConnecting] = useState<Card | null>(null)
   const addAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
   const cards = board.cards
@@ -89,6 +92,8 @@ export function Board({
                     onDuplicate={() => duplicate(c.id)}
                     onRemove={() => remove(c.id)}
                     onRefresh={() => refresh(c.id)}
+                    onConnect={() => setConnecting(c)}
+                    onDisconnect={() => { onUnbindCard(c.id); push('Metric disconnected', 'neutral') }}
                   />
                 ))}
               </div>
@@ -98,6 +103,7 @@ export function Board({
       </div>
 
       {expand && <ExpandModal card={expand} onClose={() => setExpand(null)} />}
+      {connecting && <BindMetricDialogContainer card={connecting} onClose={() => setConnecting(null)} />}
     </div>
   )
 }

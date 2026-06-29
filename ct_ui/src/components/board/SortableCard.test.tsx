@@ -17,7 +17,7 @@ describe('SortableCard', () => {
     render(
       <DndContext>
         <SortableContext items={['k1']}>
-          <SortableCard card={CARD} onExpand={noop} onDuplicate={noop} onRemove={noop} onRefresh={noop} />
+          <SortableCard card={CARD} onExpand={noop} onDuplicate={noop} onRemove={noop} onRefresh={noop} onConnect={noop} onDisconnect={noop} />
         </SortableContext>
       </DndContext>
     )

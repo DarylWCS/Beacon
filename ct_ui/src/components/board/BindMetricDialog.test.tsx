@@ -30,6 +30,7 @@ describe('BindMetricDialog', () => {
     fireEvent.change(screen.getByLabelText('Window'), { target: { value: '7d' } })
     fireEvent.click(screen.getByRole('button', { name: /connect/i }))
     expect(onSubmit).toHaveBeenCalledWith({
+      type: 'kpi',
       title: 'Picks / hr',
       binding: { metric_id: 'picks_hr', window: '7d', bucket: '1d', good: 'up' },
     })
@@ -96,6 +97,35 @@ describe('BindMetricDialog', () => {
     fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
     expect(screen.getByText(/no groupable fields/i)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+  })
+
+  it('renders the Chart type selector seeded from card.type', () => {
+    const barCard = { ...card, type: 'bar' } as Card
+    const ms = [{ id: 'picks_hr', display_name: 'Picks / hr', unit: '/hr', formula: 'picks_hr' }]
+    const accsWithSrc = [{ id: 'picks_hr', display_name: 'P', type: 'SUM', event_sources: [{ event_type: 'Perform a Pick', field: 'Pick Qty' }] }]
+    render(<BindMetricDialog card={barCard} metrics={ms} accumulators={accsWithSrc} eventTypeFields={{ 'Perform a Pick': ['Warehouse'] }}
+      onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    expect((screen.getByLabelText('Chart type') as HTMLSelectElement).value).toBe('bar')
+    expect(screen.getByLabelText('Group by')).toBeInTheDocument()
+  })
+
+  it('switching chart type to bar reveals Group by and includes type in payload', () => {
+    const onSubmit = vi.fn()
+    const ms = [{ id: 'picks_hr', display_name: 'Picks / hr', unit: '/hr', formula: 'picks_hr' }]
+    const accsWithSrc = [{ id: 'picks_hr', display_name: 'P', type: 'SUM', event_sources: [{ event_type: 'Perform a Pick', field: 'Pick Qty' }] }]
+    render(<BindMetricDialog card={card} metrics={ms} accumulators={accsWithSrc} eventTypeFields={{ 'Perform a Pick': ['Warehouse'] }}
+      onSubmit={onSubmit} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    // kpi card: no Group by initially
+    expect(screen.queryByLabelText('Group by')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'bar' } })
+    expect(screen.getByLabelText('Group by')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'Warehouse' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'bar',
+      binding: expect.objectContaining({ group_by: 'Warehouse' }),
+    }))
   })
 
   it('switching metric clears a stale group dimension', () => {

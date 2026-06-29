@@ -17,7 +17,7 @@ export function BindMetricDialog({
   metrics: MetricSummary[]
   accumulators: AccumulatorSummary[]
   eventTypeFields: Record<string, string[]>
-  onSubmit: (p: { title: string; binding: MetricBinding }) => void
+  onSubmit: (p: { type: string; title: string; binding: MetricBinding }) => void
   onCreateMetric: (m: NewMetric) => Promise<MetricSummary>
   onClose: () => void
   busy?: boolean
@@ -38,6 +38,12 @@ export function BindMetricDialog({
   const [cb, setCb] = useState(existing?.bucket ?? '1h')
   const [groupBy, setGroupBy] = useState(existing?.group_by ?? '')
 
+  const CHART_TYPES = ['kpi', 'line', 'bar', 'donut'] as const
+  type ChartType = (typeof CHART_TYPES)[number]
+  const [chartType, setChartType] = useState<ChartType>(
+    (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
+  )
+
   // inline-create state
   const [newName, setNewName] = useState('')
   const [newFormula, setNewFormula] = useState('')
@@ -48,7 +54,7 @@ export function BindMetricDialog({
   const isNew = metricId === NEW
   const isCustom = preset === 'custom'
   const customOk = !isCustom || isValidCustomWindow(cw, cb)
-  const needsGroup = card.type === 'bar' || card.type === 'donut'
+  const needsGroup = chartType === 'bar' || chartType === 'donut'
   const selectedMetric = allMetrics.find((mm) => mm.id === metricId)
   const groupOptions = needsGroup && selectedMetric
     ? groupableFields(selectedMetric.formula, accumulators, eventTypeFields)
@@ -88,7 +94,7 @@ export function BindMetricDialog({
     const resolvedBucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
     if (needsGroup && groupBy) binding.group_by = groupBy
-    onSubmit({ title, binding })
+    onSubmit({ type: chartType, title, binding })
   }
 
   const label = { display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--text-soft)', marginBottom: 4 }
@@ -98,6 +104,16 @@ export function BindMetricDialog({
   return (
     <Modal open onClose={onClose} title="Connect to metric" subtitle={card.title}>
       <div style={{ minWidth: 360 }}>
+        <div style={row}>
+          <label style={label} htmlFor="bm-charttype">Chart type</label>
+          <select id="bm-charttype" aria-label="Chart type" style={field} value={chartType}
+            onChange={(e) => setChartType(e.target.value as ChartType)}>
+            <option value="kpi">KPI</option>
+            <option value="line">Line</option>
+            <option value="bar">Bar</option>
+            <option value="donut">Donut</option>
+          </select>
+        </div>
         <div style={row}>
           <label style={label} htmlFor="bm-metric">Metric</label>
           <select id="bm-metric" aria-label="Metric" style={field} value={metricId}
@@ -160,7 +176,12 @@ export function BindMetricDialog({
           <div style={row}>
             <label style={label} htmlFor="bm-group">Group by</label>
             {groupOptions.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>No groupable fields for this metric.</div>
+              <>
+                <select id="bm-group" aria-label="Group by" style={field} value="" disabled>
+                  <option value="">—</option>
+                </select>
+                <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>No groupable fields for this metric.</div>
+              </>
             ) : (
               <select id="bm-group" aria-label="Group by" style={field} value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value)}>

@@ -22,7 +22,7 @@ export const atlasApi = {
   addCard: (boardId: string, key: string) => apiClient.post<Card>(`/boards/${boardId}/cards`, { key }),
   reorderCards: (boardId: string, items: ReorderItem[]) => apiClient.patch<Card[]>(`/boards/${boardId}/cards`, items),
   refreshCard: (cardId: string) => apiClient.patch<Card>(`/cards/${cardId}`, { refresh: true }),
-  bindCard: (cardId: string, patch: { title?: string; metric_binding: MetricBinding }) =>
+  bindCard: (cardId: string, patch: { title?: string; type?: string; metric_binding: MetricBinding }) =>
     apiClient.patch<Card>(`/cards/${cardId}`, patch),
   unbindCard: (cardId: string) =>
     apiClient.patch<Card>(`/cards/${cardId}`, { metric_binding: null }),

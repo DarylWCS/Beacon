@@ -24,8 +24,8 @@ export function useCreateMetric() {
 export function useBindCard() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: ({ cardId, title, binding }: { cardId: string; title?: string; binding: MetricBinding }) =>
-      atlasApi.bindCard(cardId, { title, metric_binding: binding }),
+    mutationFn: ({ cardId, type, title, binding }: { cardId: string; type?: string; title?: string; binding: MetricBinding }) =>
+      atlasApi.bindCard(cardId, { title, type, metric_binding: binding }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['boards'] }) },
   })
 }

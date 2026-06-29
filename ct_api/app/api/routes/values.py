@@ -71,13 +71,15 @@ async def get_values(
     return await _series(m, by_id, ch, prev_start, cur_start, cur_end, n, int(b.total_seconds()), window)
 
 
-async def _grouped(m, by_id, ch, cur_start, cur_end, group_by):
+async def _grouped(m: Metric, by_id: dict[str, Accumulator], ch, cur_start, cur_end, group_by):
     per_acc: dict[str, dict[str, float | None]] = {}
     try:
         for aid, acc in by_id.items():
             sql_g, p_g = build_grouped_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end, group_by)
             rows = await asyncio.to_thread(ch, sql_g, p_g)
             per_acc[aid] = {str(r[0]): r[1] for r in rows if r[0] is not None}
+    except HTTPException:
+        raise
     except MetricSqlError as e:
         raise HTTPException(500, f"Invalid accumulator definition: {e}")
     except Exception as e:  # ClickHouse unreachable / bad group_by column
@@ -105,7 +107,7 @@ async def _grouped(m, by_id, ch, cur_start, cur_end, group_by):
     }
 
 
-async def _series(m, by_id, ch, prev_start, cur_start, cur_end, n, bucket_seconds, window):
+async def _series(m: Metric, by_id: dict[str, Accumulator], ch, prev_start, cur_start, cur_end, n, bucket_seconds, window):
     cur_vals: dict[str, float | None] = {}
     prev_vals: dict[str, float | None] = {}
     series: dict[str, list[float]] = {}
@@ -121,7 +123,8 @@ async def _series(m, by_id, ch, prev_start, cur_start, cur_end, n, bucket_second
             series[aid] = to_spark(rows_s, n)
             if series_rows is None:
                 series_rows = rows_s
-    # MetricSqlError MUST precede Exception: it is an Exception subclass and the broad clause maps to 503
+    except HTTPException:
+        raise
     except MetricSqlError as e:
         raise HTTPException(500, f"Invalid accumulator definition: {e}")
     except Exception as e:  # ClickHouse unreachable / query error

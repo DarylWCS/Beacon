@@ -51,11 +51,19 @@ describe('CardBody binding states', () => {
   it('routes a bound line card to the live line wrapper', () => {
     render(<CardBody card={makeCard({ type: 'line', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h' } })} />)
     expect(screen.queryByTestId('card-coming-soon')).toBeNull()
+    expect(screen.getByTestId('card-loading')).toBeInTheDocument()
   })
 
   it('routes a bound bar card to the live bar wrapper', () => {
     render(<CardBody card={makeCard({ type: 'bar', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h', group_by: 'Warehouse' } })} />)
     expect(screen.queryByTestId('card-coming-soon')).toBeNull()
+    expect(screen.getByTestId('card-loading')).toBeInTheDocument()
+  })
+
+  it('routes a bound donut card to the live donut wrapper', () => {
+    render(<CardBody card={makeCard({ type: 'donut', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h', group_by: 'Warehouse' } })} />)
+    expect(screen.queryByTestId('card-coming-soon')).toBeNull()
+    expect(screen.getByTestId('card-loading')).toBeInTheDocument()
   })
 
   it('still shows coming-soon for a bound table card', () => {

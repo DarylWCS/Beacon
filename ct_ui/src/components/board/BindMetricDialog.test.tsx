@@ -86,4 +86,39 @@ describe('BindMetricDialog', () => {
       onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
     expect(screen.queryByLabelText('Group by')).toBeNull()
   })
+
+  it('blocks connect for a bar card with no groupable fields', () => {
+    const barCard = { ...card, type: 'bar' } as Card
+    const ms = [{ id: 'picks_hr', display_name: 'Picks / hr', unit: '/hr', formula: 'picks_hr' }]
+    const accsWithSrc = [{ id: 'picks_hr', display_name: 'P', type: 'SUM', event_sources: [{ event_type: 'Perform a Pick', field: 'Pick Qty' }] }]
+    render(<BindMetricDialog card={barCard} metrics={ms} accumulators={accsWithSrc} eventTypeFields={{}}
+      onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    expect(screen.getByText(/no groupable fields/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+  })
+
+  it('switching metric clears a stale group dimension', () => {
+    const barCard = { ...card, type: 'bar' } as Card
+    const ms = [
+      { id: 'picks_hr', display_name: 'Picks / hr', unit: '/hr', formula: 'picks_hr' },
+      { id: 'units_hr', display_name: 'Units / hr', unit: '/hr', formula: 'units_hr' },
+    ]
+    const accsWithSrc: AccumulatorSummary[] = [
+      { id: 'picks_hr', display_name: 'Picks', type: 'SUM', event_sources: [{ event_type: 'Pick', field: 'Qty' }] },
+      { id: 'units_hr', display_name: 'Units', type: 'SUM', event_sources: [{ event_type: 'Move', field: 'Qty' }] },
+    ]
+    const etf = { Pick: ['Warehouse', 'Employee'], Move: ['Zone'] }
+    render(<BindMetricDialog card={barCard} metrics={ms} accumulators={accsWithSrc} eventTypeFields={etf}
+      onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    // Select metric A and pick a dimension
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'Warehouse' } })
+    expect((screen.getByLabelText('Group by') as HTMLSelectElement).value).toBe('Warehouse')
+    // Switch to metric B — dimension should be cleared
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'units_hr' } })
+    expect((screen.getByLabelText('Group by') as HTMLSelectElement).value).toBe('')
+    // Connect must be disabled until a new dimension is chosen
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+  })
 })

@@ -57,6 +57,7 @@ export function BindMetricDialog({
 
   function selectMetric(id: string) {
     setMetricId(id)
+    setGroupBy('')
     const m = allMetrics.find((x) => x.id === id)
     if (m) setTitle(m.display_name)
   }
@@ -70,6 +71,7 @@ export function BindMetricDialog({
       })
       setExtraMetrics((prev) => [...prev, m])
       setMetricId(m.id)
+      setGroupBy('')
       setTitle(m.display_name)
       setNewName('')
       setNewFormula('')
@@ -85,7 +87,7 @@ export function BindMetricDialog({
     const resolvedWindow = isCustom ? cw : preset
     const resolvedBucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
-    if (needsGroup) binding.group_by = groupBy
+    if (needsGroup && groupBy) binding.group_by = groupBy
     onSubmit({ title, binding })
   }
 

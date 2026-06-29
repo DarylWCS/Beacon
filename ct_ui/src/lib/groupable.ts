@@ -14,10 +14,15 @@ export function groupableFields(
   const eventTypes = new Set<string>()
   for (const a of referenced) for (const s of a.event_sources) eventTypes.add(s.event_type)
   if (eventTypes.size === 0) return []
-  let common: Set<string> | null = null
-  for (const et of eventTypes) {
-    const f = new Set(eventTypeFields[et] ?? [])
-    common = common === null ? f : new Set([...common].filter((x) => f.has(x)))
+  let common: string[] | null = null
+  for (const et of Array.from(eventTypes)) {
+    const fields = eventTypeFields[et] ?? []
+    if (common === null) {
+      common = [...fields]
+    } else {
+      const fset = new Set(fields)
+      common = common.filter((x) => fset.has(x))
+    }
   }
-  return [...(common ?? [])].sort()
+  return (common ?? []).sort()
 }

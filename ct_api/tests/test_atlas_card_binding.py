@@ -25,10 +25,10 @@ async def test_patch_card_sets_binding_and_roundtrips(client, db_session):
     binding = {"metric_id": "pick_count", "window": "24h", "bucket": "1h"}
     resp = await client.patch("/api/v1/cards/c1", json={"metric_binding": binding})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["metric_binding"] == {**binding, "good": "up"}
+    assert resp.json()["metric_binding"] == {**binding, "good": "up", "group_by": None}
 
     again = await client.get("/api/v1/boards")
-    assert again.json()[0]["cards"][0]["metric_binding"] == {**binding, "good": "up"}
+    assert again.json()[0]["cards"][0]["metric_binding"] == {**binding, "good": "up", "group_by": None}
 
 
 @pytest.mark.asyncio
@@ -40,7 +40,7 @@ async def test_patch_other_field_preserves_binding(client, db_session):
     await client.patch("/api/v1/cards/c1", json={"title": "Updated"})
     again = await client.get("/api/v1/boards")
     card = again.json()[0]["cards"][0]
-    assert card["metric_binding"] == {**binding, "good": "up"}
+    assert card["metric_binding"] == {**binding, "good": "up", "group_by": None}
     assert card["title"] == "Updated"
 
 
@@ -71,3 +71,20 @@ async def test_binding_good_defaults_up(client, db_session):
     binding = {"metric_id": "pick_count", "window": "24h", "bucket": "1h"}
     resp = await client.patch("/api/v1/cards/c1", json={"metric_binding": binding})
     assert resp.json()["metric_binding"]["good"] == "up"
+
+
+@pytest.mark.asyncio
+async def test_binding_group_by_roundtrips(client, db_session):
+    await _seed_board_with_kpi(db_session)
+    binding = {"metric_id": "m", "window": "24h", "bucket": "1h", "good": "up", "group_by": "Warehouse"}
+    resp = await client.patch("/api/v1/cards/c1", json={"metric_binding": binding})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["metric_binding"]["group_by"] == "Warehouse"
+
+
+@pytest.mark.asyncio
+async def test_binding_group_by_defaults_none(client, db_session):
+    await _seed_board_with_kpi(db_session)
+    binding = {"metric_id": "m", "window": "24h", "bucket": "1h"}
+    resp = await client.patch("/api/v1/cards/c1", json={"metric_binding": binding})
+    assert resp.json()["metric_binding"]["group_by"] is None

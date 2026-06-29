@@ -7,6 +7,7 @@ class MetricBinding(BaseModel):
     window: str
     bucket: str
     good: Literal["up", "down"] = "up"
+    group_by: str | None = None
 
 
 class CardResponse(BaseModel):

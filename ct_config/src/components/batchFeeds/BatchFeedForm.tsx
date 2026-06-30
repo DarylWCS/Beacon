@@ -65,6 +65,7 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         target_table: defaultValues.target_table,
         snowflake_database: (defaultValues.target_config?.database as string) ?? '',
         snowflake_warehouse: (defaultValues.target_config?.warehouse as string) ?? '',
+        clickhouse_database: (defaultValues.target_config?.database as string) ?? '',
         load_mode: defaultValues.load_mode,
         watermark_column: defaultValues.watermark_column ?? '',
         snapshot_date_column: defaultValues.snapshot_date_column ?? 'snapshot_date',
@@ -94,6 +95,7 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         target_table: '',
         snowflake_database: '',
         snowflake_warehouse: '',
+        clickhouse_database: '',
         load_mode: 'full_refresh',
         watermark_column: '',
         snapshot_date_column: 'snapshot_date',
@@ -242,8 +244,25 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
             />
           </div>
         )}
+        {watch('destination_type') === 'clickhouse' && (
+          <div>
+            <Input
+              label="Database"
+              {...register('clickhouse_database')}
+              placeholder="ct_warehouse"
+            />
+            <p style={{ ...hintStyle, marginTop: 4, marginBottom: 0 }}>
+              ClickHouse database to write into. If blank, falls back to the Schema field below, then the CLICKHOUSE_DATABASE env default.
+            </p>
+          </div>
+        )}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-          <Input label="Schema" {...register('target_schema')} error={errors.target_schema?.message} placeholder={watch('destination_type') === 'snowflake' ? 'PUBLIC' : 'public'} />
+          <Input
+            label={watch('destination_type') === 'clickhouse' ? 'Schema (database fallback)' : 'Schema'}
+            {...register('target_schema')}
+            error={errors.target_schema?.message}
+            placeholder={watch('destination_type') === 'snowflake' ? 'PUBLIC' : 'public'}
+          />
           <Input label="Table" {...register('target_table')} error={errors.target_table?.message} placeholder="scwt_item" />
         </div>
         <div className="flex items-center" style={{ gap: 10 }}>

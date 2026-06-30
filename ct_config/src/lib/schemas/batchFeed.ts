@@ -25,6 +25,7 @@ export const batchFeedSchema = z
     target_table: z.string().min(1, 'Target table is required'),
     snowflake_database: z.string().optional().default(''),
     snowflake_warehouse: z.string().optional().default(''),
+    clickhouse_database: z.string().optional().default(''),
 
     // Load
     load_mode: z.enum(['full_refresh', 'incremental', 'snapshot_append']),
@@ -49,6 +50,17 @@ export const batchFeedSchema = z
         code: z.ZodIssueCode.custom,
         path: ['columns'],
         message: 'Mark at least one column as primary key for incremental upsert',
+      });
+    }
+    if (
+      data.load_mode === 'incremental' &&
+      data.watermark_column &&
+      !data.columns.some((c) => c.target_column === data.watermark_column)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['watermark_column'],
+        message: 'Watermark column must match one of the mapped target columns below',
       });
     }
     if (data.load_mode === 'snapshot_append' && data.destination_type !== 'snowflake' && data.destination_type !== 'clickhouse') {

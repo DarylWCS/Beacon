@@ -356,7 +356,12 @@ def _resolve_watermark_source(feed: BatchFeed, watermark_target: str) -> str:
     for c in feed.columns:
         if c.target_column == watermark_target:
             return c.source_column
-    return watermark_target
+    raise ValueError(
+        f"Feed {feed.name}: incremental watermark_column {watermark_target!r} is not "
+        f"a mapped target column. Add a column mapping whose target is "
+        f"{watermark_target!r} (its source must be the DB2 column to watermark on), "
+        f"or change the watermark_column to one of the mapped columns."
+    )
 
 
 def _stringify_watermark(value: object) -> str | None:

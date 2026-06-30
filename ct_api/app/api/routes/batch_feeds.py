@@ -97,6 +97,18 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
     new_target_type = update_data.get("target_type", feed.target_type)
     if new_load_mode == "incremental" and not new_watermark:
         raise HTTPException(400, "watermark_column is required when load_mode='incremental'")
+    if new_load_mode == "incremental" and new_watermark:
+        # The watermark must resolve to a mapped column (see BatchFeedCreate).
+        if columns_data is not None:
+            mapped = {c["target_column"] for c in columns_data}
+        else:
+            mapped = {c.target_column for c in feed.columns}
+        if new_watermark not in mapped:
+            raise HTTPException(
+                400,
+                f"watermark_column {new_watermark!r} must match one of the mapped "
+                f"target columns when load_mode='incremental'",
+            )
     if new_load_mode == "snapshot_append" and new_target_type not in ("snowflake", "clickhouse"):
         raise HTTPException(
             400,

@@ -58,7 +58,20 @@ class BatchFeedBase(BaseModel):
 
 
 class BatchFeedCreate(BatchFeedBase):
-    pass
+    @model_validator(mode="after")
+    def _check_watermark_is_mapped(self) -> "BatchFeedCreate":
+        # An incremental watermark must resolve to a mapped column so the feed
+        # runner can translate it to the source (DB2) column name. Otherwise the
+        # generated query references an unknown column (DB2 SQL0206N).
+        if self.load_mode == "incremental" and self.watermark_column:
+            mapped = {c.target_column for c in self.columns}
+            if self.watermark_column not in mapped:
+                raise ValueError(
+                    f"watermark_column {self.watermark_column!r} must match one of the "
+                    f"mapped target columns when load_mode='incremental'. Add a column "
+                    f"mapping with that target (sourced from the DB2 watermark column)."
+                )
+        return self
 
 
 class BatchFeedUpdate(BaseModel):

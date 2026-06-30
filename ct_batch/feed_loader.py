@@ -35,7 +35,7 @@ class BatchFeed:
     enabled: bool
     batch_size: int
     auto_create_target: bool
-    target_type: str = "postgres"  # 'postgres' | 'snowflake'
+    target_type: str = "postgres"  # 'postgres' | 'snowflake' | 'clickhouse'
     target_config: dict = field(default_factory=dict)
     primary_key_columns: list[str] = field(default_factory=list)
     watermark_column: str | None = None

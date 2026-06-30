@@ -138,6 +138,7 @@ class _FeedStub:
     auto_create_target: bool = True
     batch_size: int = 1000
     snapshot_date_column: str | None = None
+    target_config: dict = field(default_factory=dict)
 
 
 def _new_sink_with_client(client):
@@ -499,6 +500,124 @@ def test_incremental_write_appends_version_column():
     assert versions[0] == versions[1]
     assert call["rows"][0][:2] == (1, "x")
     assert call["rows"][1][:2] == (2, "y")
+
+
+def test_coerce_temporal_clamps_out_of_range_date_to_epoch():
+    from datetime import date as _d
+    from sinks.clickhouse import _coerce_temporal
+    # 1001-01-01 (DB2 'no date' sentinel) is below ClickHouse Date's 1970 floor.
+    assert _coerce_temporal(_d(1001, 1, 1)) == _d(1970, 1, 1)
+    # Above Date's upper bound (2149-06-06) is also clamped.
+    assert _coerce_temporal(_d(2200, 1, 1)) == _d(1970, 1, 1)
+    # In-range dates pass through untouched.
+    assert _coerce_temporal(_d(2025, 12, 17)) == _d(2025, 12, 17)
+    assert _coerce_temporal(_d(1970, 1, 1)) == _d(1970, 1, 1)
+
+
+def test_coerce_temporal_clamps_out_of_range_datetime_to_epoch():
+    from datetime import datetime as _dt
+    from sinks.clickhouse import _coerce_temporal
+    assert _coerce_temporal(_dt(1001, 1, 1)) == _dt(1970, 1, 1)
+    assert _coerce_temporal(_dt(2025, 1, 1, 12, 30)) == _dt(2025, 1, 1, 12, 30)
+
+
+def test_coerce_temporal_passes_through_non_temporal_values():
+    from sinks.clickhouse import _coerce_temporal
+    assert _coerce_temporal("MRPCO") == "MRPCO"
+    assert _coerce_temporal(42) == 42
+    assert _coerce_temporal(None) is None
+
+
+def test_coerce_temporal_stringifies_time():
+    # ClickHouse has no time-of-day type (TIME -> String), so a datetime.time
+    # must be rendered to a string or clickhouse-connect raises
+    # "'datetime.time' object has no attribute 'encode'".
+    from datetime import time as _t
+    from sinks.clickhouse import _coerce_temporal
+    assert _coerce_temporal(_t(13, 24, 55)) == "13:24:55"
+    assert _coerce_temporal(_t(0, 0, 0)) == "00:00:00"
+
+
+def test_full_refresh_write_stringifies_time():
+    from datetime import time as _t
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    feed.columns.append(_ColStub("create_time", "create_time", "TIME", nullable=True))
+    rows = [{"id": 1, "status": "open", "create_time": _t(8, 30, 0)}]
+    sink.write_batch(feed, RunContext(), rows)
+    assert client.inserts[0]["rows"][0][2] == "08:30:00"
+
+
+def test_full_refresh_write_clamps_out_of_range_date():
+    from datetime import date as _d
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    feed.columns.append(_ColStub("ship_date", "ship_date", "DATE", nullable=False))
+    rows = [{"id": 1, "status": "open", "ship_date": _d(1001, 1, 1)}]
+    sink.write_batch(feed, RunContext(), rows)
+    # ship_date is the 3rd value in the tuple (id, status, ship_date)
+    assert client.inserts[0]["rows"][0][2] == _d(1970, 1, 1)
+
+
+def test_database_prefers_target_config_database():
+    """target_config.database wins over feed.target_schema for the CH database."""
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    feed.target_schema = "public"
+    feed.target_config = {"database": "analytics"}
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS `analytics`" in joined
+    assert "CREATE TABLE IF NOT EXISTS `analytics`.`pallet_state`" in joined
+    assert "`public`" not in joined
+
+
+def test_database_falls_back_to_target_schema_when_no_target_config():
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _snapshot_feed()
+    feed.target_schema = "warehouse"
+    feed.target_config = {}
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS `warehouse`" in joined
+
+
+def test_database_falls_back_to_env_when_schema_and_config_empty():
+    """If neither target_config.database nor target_schema is set, use the
+    connection's configured database (CLICKHOUSE_DATABASE)."""
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)  # _CfgStub.clickhouse_database == "default"
+    feed = _snapshot_feed()
+    feed.target_schema = ""
+    feed.target_config = {}
+    ctx = RunContext(snapshot_date=date(2026, 5, 13))
+    sink.begin_run(feed, ctx)
+    joined = " | ".join(client.commands)
+    assert "CREATE DATABASE IF NOT EXISTS `default`" in joined
+
+
+def test_database_resolution_applies_to_full_refresh_and_incremental():
+    # full_refresh
+    client = _FakeClient()
+    sink = _new_sink_with_client(client)
+    feed = _full_refresh_feed()
+    feed.target_config = {"database": "analytics"}
+    sink.begin_run(feed, RunContext())
+    assert "CREATE TABLE `analytics`.`reference__stg`" in " | ".join(client.commands)
+
+    # incremental
+    client2 = _FakeClient()
+    sink2 = _new_sink_with_client(client2)
+    feed2 = _incremental_feed()
+    feed2.target_config = {"database": "analytics"}
+    sink2.begin_run(feed2, RunContext())
+    assert "CREATE TABLE IF NOT EXISTS `analytics`.`orders`" in " | ".join(client2.commands)
 
 
 def test_snapshot_append_honors_snapshot_date_column_override():

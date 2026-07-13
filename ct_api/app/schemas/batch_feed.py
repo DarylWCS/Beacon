@@ -43,6 +43,8 @@ class BatchFeedBase(BaseModel):
     enabled: bool = True
     batch_size: int = 5000
     auto_create_target: bool = True
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -91,6 +93,8 @@ class BatchFeedUpdate(BaseModel):
     enabled: bool | None = None
     batch_size: int | None = None
     auto_create_target: bool | None = None
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] | None = None
 
 

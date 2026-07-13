@@ -12,6 +12,7 @@ import uvicorn
 
 from api import build_app
 from config import Config
+from connection_client import ConnectionClient
 from db import close_connector
 from feed_loader import FeedLoader
 from runner import FeedRunner
@@ -28,7 +29,8 @@ logger = logging.getLogger("ct_batch")
 def main() -> None:
     config = Config()
     loader = FeedLoader(config.ct_api_url, config.feed_refresh_interval_s)
-    runner = FeedRunner(config)
+    connection_client = ConnectionClient(config.ct_api_url, config.internal_token, config.feed_refresh_interval_s)
+    runner = FeedRunner(config, connection_client)
     scheduler = FeedScheduler(loader, runner, config.feed_refresh_interval_s)
 
     def _shutdown(*_):

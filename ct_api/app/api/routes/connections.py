@@ -79,8 +79,16 @@ async def update_connection(conn_id: str, data: ConnectionUpdate, db: AsyncSessi
     if not conn:
         raise HTTPException(404, "Connection not found")
 
-    if data.name is not None:
-        conn.name = data.name
+    # Names are stable identifiers: CDC references a connection by name via
+    # CDC_SOURCE_CONNECTION, so a silent rename would break that lookup. Reject
+    # a rename rather than orphan the reference; callers should create a new
+    # connection instead. (DELETE already guards feed references with a 409.)
+    if data.name is not None and data.name != conn.name:
+        raise HTTPException(
+            409,
+            "Connection name is immutable (it may be referenced by name, e.g. "
+            "CDC_SOURCE_CONNECTION); create a new connection instead of renaming.",
+        )
     if data.description is not None:
         conn.description = data.description
     if data.enabled is not None:

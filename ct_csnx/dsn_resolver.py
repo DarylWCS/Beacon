@@ -15,17 +15,27 @@ def _build_dsn(params: dict, secrets: dict) -> str:
 
 
 def resolve_db2_dsn(config) -> str:
+    env_dsn = getattr(config, "db2_dsn", "") or ""
     if not getattr(config, "source_connection", ""):
-        return config.db2_dsn
+        return env_dsn
+
     url = f"{config.ct_api_url.rstrip('/')}/connections/by-name/{config.source_connection}/resolved"
     try:
         resp = requests.get(url, headers={"X-Internal-Token": config.internal_token}, timeout=10)
         resp.raise_for_status()
         data = resp.json()
-        if data.get("conn_type") != "db2":
-            logger.warning("Connection %s is not db2; using env DB2_DSN", config.source_connection)
-            return config.db2_dsn
-        return _build_dsn(data.get("params", {}), data.get("secrets", {}))
+        if data.get("conn_type") == "db2":
+            return _build_dsn(data.get("params", {}), data.get("secrets", {}))
+        logger.warning("Connection %s is not db2; falling back to env DB2_DSN", config.source_connection)
     except Exception:
-        logger.warning("Could not resolve connection %s; using env DB2_DSN", config.source_connection, exc_info=True)
-        return config.db2_dsn
+        logger.warning("Could not resolve connection %s; falling back to env DB2_DSN",
+                       config.source_connection, exc_info=True)
+
+    # Only fall back to the env DSN when it is actually set. Returning an empty
+    # string here would produce an opaque ibm_db.connect("") failure downstream;
+    # raise a clear error instead so the caller can retry / surface the cause.
+    if env_dsn:
+        return env_dsn
+    raise RuntimeError(
+        f"Could not resolve DB2 connection {config.source_connection!r} and no DB2_DSN fallback is set"
+    )

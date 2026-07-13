@@ -71,6 +71,22 @@ async def test_snapshot_append_literal_clickhouse_but_postgres_connection_reject
     assert r.status_code == 400
 
 
+async def test_feed_rejects_non_db2_source_connection(client):
+    # F8: a source_connection_id pointing at a non-db2 (here clickhouse)
+    # connection derives source_type="clickhouse", which is not a valid source
+    # type. The route must reject it at create time rather than let the feed
+    # fail every run at SOURCE_REGISTRY.create.
+    conn = {"name": "ch-src", "conn_type": "clickhouse",
+            "fields": {"host": "h", "port": "8443", "user": "ct", "database": "d", "secure": True, "password": "pw"}}
+    cid = (await client.post("/api/v1/connections", json=conn)).json()["id"]
+    feed = {"name": "f-bad-src", "source_type": "db2", "source_config": {"schema": "S", "table": "T"},
+            "target_type": "postgres", "target_schema": "s", "target_table": "t",
+            "load_mode": "full_refresh", "schedule_cron": "0 * * * *", "source_connection_id": cid,
+            "columns": [{"source_column": "A", "target_column": "a", "target_type": "text", "ordinal": 0}]}
+    r = await client.post("/api/v1/batch-feeds", json=feed)
+    assert r.status_code == 400
+
+
 async def test_feed_rejects_db2_target_connection(client):
     # Important: a target_connection_id pointing at a db2 connection (db2 is
     # source-only) must be rejected, even though db2 isn't in the TargetType

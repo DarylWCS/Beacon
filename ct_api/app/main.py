@@ -7,7 +7,7 @@ from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, entity_trackers, entities, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
-    values,
+    values, connections,
 )
 from app.api.routes.entities import close_ct_data_connector
 
@@ -70,6 +70,7 @@ app.include_router(atlas_groups.router, prefix="/api/v1")
 app.include_router(atlas_alerts.router, prefix="/api/v1")
 app.include_router(atlas_prefs.router, prefix="/api/v1")
 app.include_router(atlas_assistant.router, prefix="/api/v1")
+app.include_router(connections.router, prefix="/api/v1")
 
 
 @app.get("/health")

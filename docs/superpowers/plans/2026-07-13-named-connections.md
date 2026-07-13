@@ -300,10 +300,13 @@ git commit -m "feat(ct-api): per-type connection field spec"
 - Modify: `ct_api/app/models/batch_feed.py`
 - Create: `ct_api/alembic/versions/008_add_connections.py`
 - Modify: `ct_api/app/main.py` (idempotent dev ALTERs)
+- Modify: `ct_api/tests/conftest.py` (test-harness compatibility — see Step 7)
 - Test: `ct_api/tests/test_connection_model.py`
 
+**Env note:** run ct_api tests with `./.venv/Scripts/python.exe -m pytest` (the system Python has an incompatible FastAPI). The shared `conftest.py` uses in-memory SQLite and creates only a hardcoded subset of tables; this task extends it so connection + feed DB tests in Tasks 5–8 can run.
+
 **Interfaces:**
-- Produces: `Connection` model with columns `id, name, description, conn_type, params (JSON), secrets_encrypted (Text), enabled, created_at, updated_at`; `BatchFeed.source_connection_id`, `BatchFeed.target_connection_id` (nullable String FKs).
+- Produces: `Connection` model with columns `id, name, description, conn_type, params (JSON), secrets_encrypted (Text), enabled, created_at, updated_at`; `BatchFeed.source_connection_id`, `BatchFeed.target_connection_id` (nullable String FKs); `batch_feeds` compiles on SQLite (for tests).
 
 - [ ] **Step 1: Write the failing test**
 
@@ -388,6 +391,16 @@ In `ct_api/app/models/batch_feed.py`, add two columns to `BatchFeed` (after `aut
 
 (`ForeignKey` is already imported in that file.)
 
+Also make `batch_feeds` compilable on SQLite (so the client-based feed tests in Tasks 5, 7, 8 can create the table) by giving the `postgresql.ARRAY` column a SQLite variant. Change the `primary_key_columns` column to:
+
+```python
+    primary_key_columns: Mapped[list[str]] = mapped_column(
+        ARRAY(Text).with_variant(JSON, "sqlite"), nullable=False, default=list
+    )
+```
+
+Add `JSON` to the top-of-file `from sqlalchemy import (...)` list. This is behavior-preserving on Postgres (still `ARRAY(Text)`); only the SQLite DDL differs.
+
 - [ ] **Step 5: Add idempotent dev ALTERs**
 
 In `ct_api/app/main.py` `lifespan`, after the existing `atlas_cards` ALTER block, add:
@@ -461,15 +474,31 @@ def downgrade() -> None:
 
 Verify `down_revision` matches the newest existing revision id: run `cd ct_api && python -c "import os; print([f for f in os.listdir('alembic/versions') if f.endswith('.py')])"` and open the latest file to confirm its `revision` string. Adjust `down_revision` if the real head differs from `007_add_current_table_config`.
 
-- [ ] **Step 7: Run tests to verify they pass**
+- [ ] **Step 7: Extend the test harness (conftest)**
 
-Run: `cd ct_api && python -m pytest tests/test_connection_model.py -v`
-Expected: PASS (3 tests).
+In `ct_api/tests/conftest.py`, extend the `db_session` fixture's `wanted` table list so connection and feed tests can create their tables on SQLite. Change the comprehension filter to also include `connections` and the `batch_feed*` tables:
 
-- [ ] **Step 8: Commit**
+```python
+        wanted = [
+            t for name, t in Base.metadata.tables.items()
+            if name.startswith("atlas_")
+            or name.startswith("batch_feed")
+            or name == "connections"
+            or name in ("event_types", "event_fields", "metrics", "accumulators")
+        ]
+```
+
+This relies on the `primary_key_columns` SQLite variant from Step 3 so `batch_feeds` now compiles under SQLite.
+
+- [ ] **Step 8: Run tests to verify they pass**
+
+Run: `cd ct_api && ./.venv/Scripts/python.exe -m pytest tests/test_connection_model.py -v`
+Expected: PASS (3 tests). Also run the full suite once to confirm the conftest change didn't break existing tests: `./.venv/Scripts/python.exe -m pytest -q` → all pass (127 baseline + 3 new).
+
+- [ ] **Step 9: Commit**
 
 ```bash
-git add ct_api/app/models/connection.py ct_api/app/models/__init__.py ct_api/app/models/batch_feed.py ct_api/app/main.py ct_api/alembic/versions/008_add_connections.py ct_api/tests/test_connection_model.py
+git add ct_api/app/models/connection.py ct_api/app/models/__init__.py ct_api/app/models/batch_feed.py ct_api/app/main.py ct_api/alembic/versions/008_add_connections.py ct_api/tests/conftest.py ct_api/tests/test_connection_model.py
 git commit -m "feat(ct-api): connections table + batch_feeds connection FKs"
 ```
 
@@ -1530,8 +1559,11 @@ And in `_parse_feed(...)` `return BatchFeed(...)`, add:
 Create `ct_batch/tests/test_runner_connection.py`:
 
 ```python
-import sys, os
+import sys, os, types
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# ibm_db has no host DLLs; stub it so importing `runner` -> `sources` -> `db2` works.
+sys.modules.setdefault("ibm_db", types.ModuleType("ibm_db"))
+sys.modules.setdefault("ibm_db_dbi", types.ModuleType("ibm_db_dbi"))
 
 from runner import _config_for_connection
 
@@ -1642,8 +1674,11 @@ git commit -m "feat(ct-batch): resolve source/sink connection per feed at run ti
 Create `ct_batch/tests/test_api_connection_test.py`:
 
 ```python
-import sys, os
+import sys, os, types
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+# ibm_db has no host DLLs; stub it so importing `api` -> `sources` -> `db2` works.
+sys.modules.setdefault("ibm_db", types.ModuleType("ibm_db"))
+sys.modules.setdefault("ibm_db_dbi", types.ModuleType("ibm_db_dbi"))
 
 from fastapi.testclient import TestClient
 import api as api_mod

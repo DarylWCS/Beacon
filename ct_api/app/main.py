@@ -36,6 +36,16 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS target_connection_id VARCHAR(50)")
         except Exception:
             pass
+
+    from app.seed_connections import seed_connections
+    from app.db import async_session
+    try:
+        async with async_session() as session:
+            await seed_connections(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("connection seed failed (non-fatal)")
+
     yield
     await engine.dispose()
     await close_connector()

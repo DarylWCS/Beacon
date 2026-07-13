@@ -93,7 +93,11 @@ Defined by a typed spec (used by both API validation and the UI form renderer):
 | `db2` | `host, port, database, user` | `password` |
 | `postgres` | `instance, db, user` | `password` |
 | `clickhouse` | `host, port, user, database, secure` | `password` |
-| `snowflake` | `account, user, warehouse, role, database` | `private_key`, `passphrase` (optional) |
+| `snowflake` | `account, user, warehouse, role, database, private_key_path` | `passphrase` (optional) |
+
+Snowflake's private key stays a **file path** mounted into the container (not
+stored in the DB), so the existing Snowflake sink key-loading is untouched; only
+the passphrase is a stored secret. Pragmatic v1 compromise for the least-used sink.
 
 ### Feed changes (`batch_feeds`)
 
@@ -130,18 +134,19 @@ Router `app/api/routes/connections.py` at `/api/v1/connections`:
 | POST | `/connections` | Create; secrets encrypted on write. |
 | PATCH | `/connections/{id}` | Update; blank/omitted secret preserves existing. |
 | DELETE | `/connections/{id}` | 409 if referenced by any feed or CDC config. |
-| POST | `/connections/{id}/test` | Delegates to ct-batch; returns `{ok, detail}`. |
-| POST | `/connections/{id}/discover` | Resolves connection, delegates to ct-batch discover. |
 | GET | `/connections/{id}/resolved` | **Internal**: params + decrypted secrets. Also `/connections/by-name/{name}/resolved` for cdc. |
 
 - `/resolved` is gated by an `X-Internal-Token` header (env `CT_INTERNAL_TOKEN`)
   and excluded from the public OpenAPI schema. It is the only endpoint that emits
   plaintext secrets, served only over the internal docker network.
-- **Test/discover delegation:** ct-api resolves (decrypts) the connection and
-  POSTs the params to ct-batch control endpoints (`ct-batch:8002/connections/test`
-  and the existing `/sources/{type}/discover`, adapted to accept full connection
-  params). ct-batch performs the real connect; for DB2, `test` reports
-  "connected, N tables visible in schema".
+- **Test/discover run in ct-batch, not ct-api.** The UI already reaches ct-batch
+  through the existing `/batch` proxy, and ct-batch already fetches config from
+  ct-api — so ct-batch owns `POST /connections/test` and `POST /connections/discover`.
+  Each accepts either a saved `connection_id` (ct-batch fetches `/resolved` from
+  ct-api) or an inline `{conn_type, params, secrets}` body (for testing an unsaved
+  form). ct-batch performs the real connect; for DB2, `test` reports "connected,
+  N tables visible in schema". This keeps the dependency direction worker→api and
+  never sends secrets to the browser.
 - Schemas in `app/schemas/connection.py` use a discriminated union on `conn_type`.
 
 ## Consumers

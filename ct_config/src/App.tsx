@@ -23,6 +23,8 @@ import { BatchFeedListPage } from './pages/batchFeeds/BatchFeedListPage';
 import { BatchFeedCreatePage } from './pages/batchFeeds/BatchFeedCreatePage';
 import { BatchFeedEditPage } from './pages/batchFeeds/BatchFeedEditPage';
 import { ConnectionListPage } from './pages/connections/ConnectionListPage';
+import { ConnectionCreatePage } from './pages/connections/ConnectionCreatePage';
+import { ConnectionEditPage } from './pages/connections/ConnectionEditPage';
 import { PipelineOverviewPage } from './pages/PipelineOverviewPage';
 
 export default function App() {
@@ -53,6 +55,8 @@ export default function App() {
           <Route path="batch-feeds/new" element={<BatchFeedCreatePage />} />
           <Route path="batch-feeds/:id" element={<BatchFeedEditPage />} />
           <Route path="connections" element={<ConnectionListPage />} />
+          <Route path="connections/new" element={<ConnectionCreatePage />} />
+          <Route path="connections/:id" element={<ConnectionEditPage />} />
           <Route path="pipeline" element={<PipelineOverviewPage />} />
         </Route>
       </Routes>

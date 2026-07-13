@@ -68,8 +68,10 @@ class CDCBusinessEventService:
     # -- DB2 connection ---
 
     def _connect_db2(self):
+        from dsn_resolver import resolve_db2_dsn
+        dsn = resolve_db2_dsn(self._config)
         logger.info("Connecting to DB2...")
-        self._db2_conn = ibm_db.connect(self._config.db2_dsn, "", "")
+        self._db2_conn = ibm_db.connect(dsn, "", "")
         ibm_db.exec_immediate(self._db2_conn, "SET CURRENT ISOLATION = UR")
         logger.info("DB2 connected (isolation=UR)")
 
@@ -334,8 +336,8 @@ def main():
 
     config = Config()
 
-    if not config.db2_dsn:
-        logger.error("DB2_DSN environment variable is required")
+    if not config.db2_dsn and not config.source_connection:
+        logger.error("Either DB2_DSN or CDC_SOURCE_CONNECTION is required")
         sys.exit(1)
 
     # Set up DB lookup executor if DB2 connection is configured

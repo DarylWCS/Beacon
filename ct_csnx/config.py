@@ -13,6 +13,8 @@ class Config:
 
     # DB2
     db2_dsn: str = field(default_factory=lambda: os.getenv("DB2_DSN", ""))
+    source_connection: str = field(default_factory=lambda: os.getenv("CDC_SOURCE_CONNECTION", ""))
+    internal_token: str = field(default_factory=lambda: os.getenv("CT_INTERNAL_TOKEN", ""))
     source_tables: list[str] = field(default_factory=lambda: [
         t.strip() for t in os.getenv(
             "CDC_SOURCE_TABLES",

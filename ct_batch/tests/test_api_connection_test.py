@@ -135,3 +135,23 @@ def test_discover_by_connection_id(monkeypatch):
     })
     assert r.status_code == 200
     assert r.json()["columns"] == [{"name": "id", "type": "INTEGER", "nullable": False}]
+
+
+def test_test_inline_unsupported_conn_type_is_400(monkeypatch):
+    c = _client(monkeypatch)
+    r = c.post("/connections/test", json={
+        "conn_type": "oracle",
+        "params": {},
+        "secrets": {},
+    })
+    assert r.status_code == 400
+
+
+def test_discover_inline_unsupported_conn_type_is_400(monkeypatch):
+    c = _client(monkeypatch)
+    r = c.post("/connections/discover", json={
+        "conn_type": "oracle",
+        "params": {},
+        "secrets": {},
+    })
+    assert r.status_code == 400

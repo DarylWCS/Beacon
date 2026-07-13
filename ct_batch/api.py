@@ -96,10 +96,16 @@ def build_app(scheduler: FeedScheduler, config, connection_client=None) -> FastA
             resolved = connection_client.resolve(body.connection_id)
             if resolved is None:
                 raise HTTPException(404, "connection not found")
-            return ConnConfig(resolved)
+            try:
+                return ConnConfig(resolved)
+            except ValueError as e:
+                raise HTTPException(400, str(e))
         if not body.conn_type:
             raise HTTPException(400, "connection_id or conn_type required")
-        return ConnConfig({"conn_type": body.conn_type, "params": body.params, "secrets": body.secrets})
+        try:
+            return ConnConfig({"conn_type": body.conn_type, "params": body.params, "secrets": body.secrets})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.post("/connections/test")
     def test_connection(body: ConnTestRequest):

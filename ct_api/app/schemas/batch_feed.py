@@ -51,7 +51,17 @@ class BatchFeedBase(BaseModel):
     def _check_load_mode_requirements(self) -> "BatchFeedBase":
         if self.load_mode == "incremental" and not self.watermark_column:
             raise ValueError("watermark_column is required when load_mode='incremental'")
-        if self.load_mode == "snapshot_append" and self.target_type not in ("snowflake", "clickhouse"):
+        # When a target_connection_id is set, the route derives target_type from
+        # the referenced connection's conn_type at request-handling time -- the
+        # literal target_type on the payload is not what will actually be used,
+        # so checking it here would both false-reject valid derived types and
+        # miss invalid derived types. Defer this check to the route, which
+        # validates the derived value instead.
+        if (
+            self.load_mode == "snapshot_append"
+            and not self.target_connection_id
+            and self.target_type not in ("snowflake", "clickhouse")
+        ):
             raise ValueError(
                 "load_mode='snapshot_append' is only supported with "
                 "target_type='snowflake' or target_type='clickhouse'"

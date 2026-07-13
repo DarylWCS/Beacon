@@ -5,6 +5,8 @@ Endpoints
   POST /feeds/{id}/run                    — submit an ad-hoc run (triggered_by='manual')
   POST /feeds/{id}/cancel                 — set the cooperative cancel flag
   POST /sources/{source_type}/discover    — list source columns for the UI's introspect button
+  POST /connections/test                  — open a saved or inline connection, report ok/detail
+  POST /connections/discover              — list source columns for a saved or inline connection
 """
 
 import logging
@@ -13,7 +15,9 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from conn_config import ConnConfig
 from scheduler import FeedScheduler
+from sinks import REGISTRY as SINK_REGISTRY
 from sources import REGISTRY
 
 
@@ -24,7 +28,15 @@ class DiscoverRequest(BaseModel):
     source_config: dict = Field(default_factory=dict)
 
 
-def build_app(scheduler: FeedScheduler, config) -> FastAPI:
+class ConnTestRequest(BaseModel):
+    connection_id: str | None = None
+    conn_type: str | None = None
+    params: dict = Field(default_factory=dict)
+    secrets: dict = Field(default_factory=dict)
+    source_config: dict = Field(default_factory=dict)
+
+
+def build_app(scheduler: FeedScheduler, config, connection_client=None) -> FastAPI:
     app = FastAPI(title="CT Batch", version="0.1.0")
 
     app.add_middleware(
@@ -69,6 +81,57 @@ def build_app(scheduler: FeedScheduler, config) -> FastAPI:
             columns = source.discover_columns(body.source_config)
         except Exception as e:
             logger.exception("discover failed for source_type=%s", source_type)
+            raise HTTPException(502, f"source error: {e}")
+        finally:
+            try:
+                source.close()
+            except Exception:
+                pass
+        return {"columns": columns}
+
+    def _resolve(body: ConnTestRequest) -> ConnConfig:
+        if body.connection_id:
+            if connection_client is None:
+                raise HTTPException(500, "connection client not configured")
+            resolved = connection_client.resolve(body.connection_id)
+            if resolved is None:
+                raise HTTPException(404, "connection not found")
+            return ConnConfig(resolved)
+        if not body.conn_type:
+            raise HTTPException(400, "connection_id or conn_type required")
+        return ConnConfig({"conn_type": body.conn_type, "params": body.params, "secrets": body.secrets})
+
+    @app.post("/connections/test")
+    def test_connection(body: ConnTestRequest):
+        cfg = _resolve(body)
+        source_types = set(REGISTRY.known_types())
+        try:
+            if cfg.conn_type in source_types:
+                handler = REGISTRY.create(cfg.conn_type, cfg)
+            else:
+                handler = SINK_REGISTRY.create(cfg.conn_type, cfg)
+            handler.open()
+            detail = "connected"
+            try:
+                handler.close()
+            except Exception:
+                pass
+            return {"ok": True, "detail": detail}
+        except Exception as e:
+            return {"ok": False, "detail": str(e)}
+
+    @app.post("/connections/discover")
+    def discover_by_connection(body: ConnTestRequest):
+        cfg = _resolve(body)
+        try:
+            source = REGISTRY.create(cfg.conn_type, cfg)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        try:
+            source.open()
+            columns = source.discover_columns(body.source_config)
+        except Exception as e:
+            logger.exception("discover failed for connection")
             raise HTTPException(502, f"source error: {e}")
         finally:
             try:

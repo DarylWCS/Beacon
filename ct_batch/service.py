@@ -44,7 +44,7 @@ def main() -> None:
 
     scheduler.start()
 
-    app = build_app(scheduler, config)
+    app = build_app(scheduler, config, connection_client)
     uvicorn.run(app, host=config.api_host, port=config.api_port, log_config=None)
 
 

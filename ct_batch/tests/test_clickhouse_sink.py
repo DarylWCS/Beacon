@@ -35,8 +35,17 @@ class _FakeClient:
 
 
 def _install_fake_clickhouse_connect():
-    """Stub `clickhouse_connect` so importing the sink works without the real lib."""
-    mod = types.ModuleType("clickhouse_connect")
+    """Stub `clickhouse_connect` so importing the sink works without the real lib.
+
+    Reuses the module object already in `sys.modules` (e.g. the stub conftest.py
+    installs) rather than replacing it outright. Other test modules may have
+    already done `import clickhouse_connect` inside `sinks/clickhouse.py` before
+    this file is collected (e.g. via `api.py` -> `sinks`), which binds their local
+    name to whatever object is in `sys.modules` at that moment. Swapping in a
+    brand-new module here would leave those earlier bindings pointing at a stale
+    object with no `get_client`, independent of collection order.
+    """
+    mod = sys.modules.get("clickhouse_connect") or types.ModuleType("clickhouse_connect")
 
     def get_client(**kwargs):
         raise NotImplementedError("patch clickhouse_connect.get_client per test")

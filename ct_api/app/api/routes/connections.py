@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +8,19 @@ from app.connections_spec import split_fields, secret_field_names, CONN_TYPES
 from app.models.connection import Connection
 from app.models.batch_feed import BatchFeed
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate, ConnectionResponse
+# NOTE: intentionally `import app.config` (not `from app.config import settings`).
+# app.main -- and therefore this module -- is imported exactly once, at test
+# collection time. Several test fixtures in this suite do
+# `importlib.reload(app.config)` or even `del sys.modules['app.config']` +
+# re-import to rotate CT_SECRET_KEY between tests, which replaces the
+# Settings singleton (and, for the del+reimport case, the app.config
+# submodule object itself). A name captured via `from app.config import
+# settings` at collection time would go stale the moment any later test file
+# does that swap. Referencing `app.config.settings` as a fully-qualified
+# attribute chain performs a live lookup on the (never-replaced) `app`
+# package at call time, so it always sees whichever Settings instance is
+# currently installed.
+import app.config
 
 router = APIRouter(prefix="/connections", tags=["connections"])
 
@@ -105,3 +118,42 @@ async def delete_connection(conn_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(409, "Connection is referenced by a batch feed")
     await db.delete(conn)
     await db.commit()
+
+
+def _resolved_payload(conn: Connection) -> dict:
+    return {
+        "id": conn.id, "name": conn.name, "conn_type": conn.conn_type,
+        "params": conn.params, "secrets": decrypt_secrets(conn.secrets_encrypted or ""),
+    }
+
+
+def _check_internal(token: str | None) -> None:
+    internal_token = app.config.settings.internal_token
+    if not internal_token or token != internal_token:
+        raise HTTPException(401, "invalid internal token")
+
+
+@router.get("/{conn_id}/resolved", include_in_schema=False)
+async def resolve_connection(
+    conn_id: str,
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    _check_internal(x_internal_token)
+    conn = (await db.execute(select(Connection).where(Connection.id == conn_id))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+    return _resolved_payload(conn)
+
+
+@router.get("/by-name/{name}/resolved", include_in_schema=False)
+async def resolve_connection_by_name(
+    name: str,
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    _check_internal(x_internal_token)
+    conn = (await db.execute(select(Connection).where(Connection.name == name))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+    return _resolved_payload(conn)

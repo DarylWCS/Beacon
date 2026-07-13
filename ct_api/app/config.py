@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     db_password: str = ""
     echo_sql: bool = False
     secret_key: str = Field(default="", validation_alias="CT_SECRET_KEY")  # base64 32-byte Fernet key; env CT_SECRET_KEY
+    internal_token: str = Field(default="", validation_alias="CT_INTERNAL_TOKEN")  # gates /resolved endpoints; env CT_INTERNAL_TOKEN
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

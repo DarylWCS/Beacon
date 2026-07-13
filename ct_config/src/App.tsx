@@ -22,6 +22,7 @@ import { EntityTrackerEditPage } from './pages/entityTrackers/EntityTrackerEditP
 import { BatchFeedListPage } from './pages/batchFeeds/BatchFeedListPage';
 import { BatchFeedCreatePage } from './pages/batchFeeds/BatchFeedCreatePage';
 import { BatchFeedEditPage } from './pages/batchFeeds/BatchFeedEditPage';
+import { ConnectionListPage } from './pages/connections/ConnectionListPage';
 import { PipelineOverviewPage } from './pages/PipelineOverviewPage';
 
 export default function App() {
@@ -51,6 +52,7 @@ export default function App() {
           <Route path="batch-feeds" element={<BatchFeedListPage />} />
           <Route path="batch-feeds/new" element={<BatchFeedCreatePage />} />
           <Route path="batch-feeds/:id" element={<BatchFeedEditPage />} />
+          <Route path="connections" element={<ConnectionListPage />} />
           <Route path="pipeline" element={<PipelineOverviewPage />} />
         </Route>
       </Routes>

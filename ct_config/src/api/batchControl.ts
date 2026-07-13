@@ -36,6 +36,11 @@ export const batchControlApi = {
     request<{ columns: DiscoveredColumn[] }>('POST', `/sources/${sourceType}/discover`, {
       source_config: sourceConfig,
     }),
+  discoverColumnsByConnection: (connectionId: string, sourceConfig: Record<string, unknown>) =>
+    request<{ columns: DiscoveredColumn[] }>('POST', '/connections/discover', {
+      connection_id: connectionId,
+      source_config: sourceConfig,
+    }),
   testConnection: (payload: {
     connection_id?: string;
     conn_type?: string;

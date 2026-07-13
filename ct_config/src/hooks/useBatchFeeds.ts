@@ -76,3 +76,10 @@ export function useDiscoverColumns() {
       batchControlApi.discoverColumns(sourceType, sourceConfig),
   });
 }
+
+export function useDiscoverColumnsByConnection() {
+  return useMutation({
+    mutationFn: ({ connectionId, sourceConfig }: { connectionId: string; sourceConfig: Record<string, unknown> }) =>
+      batchControlApi.discoverColumnsByConnection(connectionId, sourceConfig),
+  });
+}

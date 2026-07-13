@@ -6,7 +6,8 @@ import { Input } from '../common/Input';
 import { TextArea } from '../common/TextArea';
 import { Select } from '../common/Select';
 import { Button } from '../common/Button';
-import { useDiscoverColumns } from '../../hooks/useBatchFeeds';
+import { useDiscoverColumnsByConnection } from '../../hooks/useBatchFeeds';
+import { useConnections } from '../../hooks/useConnections';
 import { useNotificationStore } from '../../store/notifications';
 import type { BatchFeed } from '../../types/batchFeed';
 
@@ -50,17 +51,22 @@ function flattenErrors(node: unknown, prefix = ''): { path: string; message: str
 
 export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: BatchFeedFormProps) {
   const addNotification = useNotificationStore((s) => s.addNotification);
-  const discover = useDiscoverColumns();
+  const discover = useDiscoverColumnsByConnection();
+  const { data: connections = [] } = useConnections();
+  const sourceConns = connections.filter((c) => c.conn_type === 'db2');
+  const targetConns = connections.filter((c) => ['postgres', 'snowflake', 'clickhouse'].includes(c.conn_type));
 
   const initial: BatchFeedFormValues = defaultValues
     ? {
         name: defaultValues.name,
         description: defaultValues.description ?? '',
         source_type: defaultValues.source_type,
+        source_connection_id: defaultValues.source_connection_id ?? '',
         source_schema: (defaultValues.source_config?.schema as string) ?? '',
         source_table: (defaultValues.source_config?.table as string) ?? '',
         source_where: (defaultValues.source_config?.where as string) ?? '',
         destination_type: defaultValues.target_type ?? 'postgres',
+        target_connection_id: defaultValues.target_connection_id ?? '',
         target_schema: defaultValues.target_schema,
         target_table: defaultValues.target_table,
         snowflake_database: (defaultValues.target_config?.database as string) ?? '',
@@ -87,10 +93,12 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         name: '',
         description: '',
         source_type: 'db2',
+        source_connection_id: '',
         source_schema: 'CSNX',
         source_table: '',
         source_where: '',
         destination_type: 'postgres',
+        target_connection_id: '',
         target_schema: 'public',
         target_table: '',
         snowflake_database: '',
@@ -127,6 +135,12 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
   const sourceType = watch('source_type');
   const enabled = watch('enabled');
   const autoCreate = watch('auto_create_target');
+  const sourceConnectionId = watch('source_connection_id');
+  const targetConnectionId = watch('target_connection_id');
+  const selectedSourceConn = sourceConns.find((c) => c.id === sourceConnectionId);
+  const selectedTargetConn = targetConns.find((c) => c.id === targetConnectionId);
+  const sourceConnField = register('source_connection_id');
+  const targetConnField = register('target_connection_id');
 
   function handleInvalid(errs: FieldErrors<BatchFeedFormValues>) {
     console.warn('BatchFeedForm validation failed:', errs);
@@ -145,13 +159,18 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
   async function handleDiscover() {
     const schema = watch('source_schema');
     const table = watch('source_table');
+    const connectionId = watch('source_connection_id');
+    if (!connectionId) {
+      addNotification({ type: 'error', message: 'Select a source connection before introspecting.' });
+      return;
+    }
     if (!schema || !table) {
       addNotification({ type: 'error', message: 'Set source schema and table before introspecting.' });
       return;
     }
     try {
       const { columns } = await discover.mutateAsync({
-        sourceType: watch('source_type'),
+        connectionId,
         sourceConfig: { schema, table },
       });
       if (columns.length === 0) {
@@ -200,12 +219,24 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
 
       {/* Source */}
       <Card title="Source">
-        <Select
-          label="Source Type"
-          options={SOURCE_TYPES}
-          error={errors.source_type?.message}
-          {...register('source_type')}
-        />
+        <div>
+          <Select
+            label="Source Connection"
+            options={sourceConns.map((c) => ({ value: c.id, label: c.name }))}
+            placeholder="Select a connection…"
+            error={errors.source_connection_id?.message}
+            required
+            {...sourceConnField}
+            onChange={(e) => {
+              sourceConnField.onChange(e);
+              const conn = sourceConns.find((c) => c.id === e.target.value);
+              if (conn) setValue('source_type', conn.conn_type);
+            }}
+          />
+          {selectedSourceConn && (
+            <span style={badgeStyle}>{typeLabel(selectedSourceConn.conn_type)}</span>
+          )}
+        </div>
         {sourceType === 'db2' && (
           <>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
@@ -224,12 +255,24 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
 
       {/* Target */}
       <Card title="Target">
-        <Select
-          label="Destination Type"
-          options={DESTINATION_TYPES}
-          error={errors.destination_type?.message}
-          {...register('destination_type')}
-        />
+        <div>
+          <Select
+            label="Target Connection"
+            options={targetConns.map((c) => ({ value: c.id, label: c.name }))}
+            placeholder="Select a connection…"
+            error={errors.target_connection_id?.message}
+            required
+            {...targetConnField}
+            onChange={(e) => {
+              targetConnField.onChange(e);
+              const conn = targetConns.find((c) => c.id === e.target.value);
+              if (conn) setValue('destination_type', conn.conn_type as 'postgres' | 'snowflake' | 'clickhouse');
+            }}
+          />
+          {selectedTargetConn && (
+            <span style={badgeStyle}>{typeLabel(selectedTargetConn.conn_type)}</span>
+          )}
+        </div>
         {watch('destination_type') === 'snowflake' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <Input
@@ -470,6 +513,12 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
   );
 }
 
+// --------- Human-friendly label for a connection's conn_type ---------
+function typeLabel(type: string): string {
+  const found = [...SOURCE_TYPES, ...DESTINATION_TYPES].find((t) => t.value === type);
+  return found ? found.label : type;
+}
+
 // --------- Map common DB2 types to a reasonable Postgres default ---------
 function mapDb2TypeToPostgres(db2: string): string {
   const t = db2.toUpperCase();
@@ -497,6 +546,19 @@ const hintStyle: React.CSSProperties = {
   fontSize: 12,
   color: 'var(--c-text-muted)',
   marginBottom: 12,
+};
+const badgeStyle: React.CSSProperties = {
+  display: 'inline-block',
+  marginTop: 6,
+  padding: '2px 8px',
+  borderRadius: 999,
+  fontSize: 11,
+  fontWeight: 600,
+  textTransform: 'uppercase',
+  letterSpacing: '0.03em',
+  color: 'var(--c-accent)',
+  background: 'var(--c-accent-light)',
+  border: '1px solid var(--c-border)',
 };
 const headerCellStyle: React.CSSProperties = {
   fontSize: 11,

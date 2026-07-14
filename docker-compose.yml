@@ -54,13 +54,6 @@ services:
       # Once seeded into the encrypted store, these can be dropped from compose.
       DB2_DSN: "DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=WC55pwd1"
       DB_DATA_NAME: ct_data
-      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT:-}
-      SNOWFLAKE_USER: ${SNOWFLAKE_USER:-}
-      SNOWFLAKE_PRIVATE_KEY_PATH: /app/snowflake_key.p8
-      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
-      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-CT_INGEST_WH}
-      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-CT_INGEST_ROLE}
-      SNOWFLAKE_SNAPSHOT_DATABASE: ${SNOWFLAKE_SNAPSHOT_DATABASE:-ct_snapshots}
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
       # in .env can't override it. Used by the /values metric-serving endpoint.
       CLICKHOUSE_HOST: clickhouse
@@ -268,13 +261,6 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: "8002"
       TZ: America/Chicago
-      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
-      SNOWFLAKE_USER: ${SNOWFLAKE_USER}
-      SNOWFLAKE_PRIVATE_KEY_PATH: /app/snowflake_key.p8
-      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
-      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-CT_INGEST_WH}
-      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-CT_INGEST_ROLE}
-      SNOWFLAKE_SNAPSHOT_DATABASE: ${SNOWFLAKE_SNAPSHOT_DATABASE:-ct_snapshots}
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
       # in .env can't override. Feeds write to their own target_schema database.
       CLICKHOUSE_HOST: clickhouse
@@ -285,7 +271,6 @@ services:
       CLICKHOUSE_SECURE: "false"
     volumes:
       - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
-      - ./snowflake_key.p8:/app/snowflake_key.p8:ro
     restart: unless-stopped
 
 volumes:

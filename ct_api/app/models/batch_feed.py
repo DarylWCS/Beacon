@@ -25,18 +25,26 @@ class BatchFeed(Base, TimestampMixin):
     source_type: Mapped[str] = mapped_column(String(50), nullable=False)
     source_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     target_type: Mapped[str] = mapped_column(String(50), nullable=False, default="postgres", server_default=text("'postgres'"))
-    target_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    target_config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
     target_schema: Mapped[str] = mapped_column(String(100), nullable=False)
     target_table: Mapped[str] = mapped_column(String(100), nullable=False)
     load_mode: Mapped[str] = mapped_column(String(20), nullable=False)
     watermark_column: Mapped[str | None] = mapped_column(String(100), nullable=True)
     snapshot_date_column: Mapped[str | None] = mapped_column(String(100), nullable=True)
     watermark_value: Mapped[str | None] = mapped_column(Text, nullable=True)
-    primary_key_columns: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
+    primary_key_columns: Mapped[list[str]] = mapped_column(
+        ARRAY(Text).with_variant(JSON, "sqlite"), nullable=False, default=list
+    )
     schedule_cron: Mapped[str] = mapped_column(String(100), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, default=5000)
     auto_create_target: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    source_connection_id: Mapped[str | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="RESTRICT"), nullable=True
+    )
+    target_connection_id: Mapped[str | None] = mapped_column(
+        ForeignKey("connections.id", ondelete="RESTRICT"), nullable=True
+    )
 
     columns: Mapped[list["BatchFeedColumn"]] = relationship(
         back_populates="feed",
@@ -95,6 +103,6 @@ class BatchFeedRun(Base):
     watermark_after: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     triggered_by: Mapped[str] = mapped_column(String(20), nullable=False)
-    config_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    config_snapshot: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict, server_default=text("'{}'"))
 
     feed: Mapped["BatchFeed"] = relationship(back_populates="runs")

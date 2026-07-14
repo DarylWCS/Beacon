@@ -21,6 +21,7 @@ import zlib
 from datetime import date, datetime, timezone
 from zoneinfo import ZoneInfo
 
+from conn_config import ConnConfig
 from db import get_config_connection
 from feed_loader import BatchFeed
 from sinks import REGISTRY as SINK_REGISTRY
@@ -36,8 +37,9 @@ class RunCancelled(Exception):
 
 
 class FeedRunner:
-    def __init__(self, config) -> None:
+    def __init__(self, config, connection_client=None) -> None:
         self._config = config
+        self._connection_client = connection_client
         self._cancel_flags: dict[str, threading.Event] = {}
         self._lock = threading.Lock()
 
@@ -155,8 +157,10 @@ class FeedRunner:
         snapshot_date = _today_in_local_tz() if feed.load_mode == "snapshot_append" else None
         ctx = RunContext(snapshot_date=snapshot_date)
 
-        source = SOURCE_REGISTRY.create(feed.source_type, self._config)
-        sink = SINK_REGISTRY.create(feed.target_type, self._config)
+        source_cfg = _config_for_connection(self._connection_client, feed.source_connection_id, self._config)
+        target_cfg = _config_for_connection(self._connection_client, feed.target_connection_id, self._config)
+        source = SOURCE_REGISTRY.create(feed.source_type, source_cfg)
+        sink = SINK_REGISTRY.create(feed.target_type, target_cfg)
 
         rows_read = 0
         rows_written = 0
@@ -296,6 +300,20 @@ class FeedRunner:
 
 
 # --------- helpers ---------
+
+
+def _config_for_connection(connection_client, conn_id, fallback):
+    """Return a ConnConfig for the referenced connection, or `fallback` (the
+    global env Config) when no connection id is set. Raise if an id is set but
+    cannot be resolved."""
+    if not conn_id:
+        return fallback
+    if connection_client is None:
+        raise RuntimeError("connection id set but no connection client configured")
+    resolved = connection_client.resolve(conn_id)
+    if resolved is None:
+        raise RuntimeError(f"could not resolve connection {conn_id!r}")
+    return ConnConfig(resolved)
 
 
 def _map_row(row: dict, feed: BatchFeed) -> dict:

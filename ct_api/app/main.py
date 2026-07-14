@@ -7,7 +7,7 @@ from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, entity_trackers, entities, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
-    values,
+    values, connections,
 )
 from app.api.routes.entities import close_ct_data_connector
 
@@ -29,6 +29,23 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS metric_binding JSON")
         except Exception:
             pass
+        try:
+            await conn.exec_driver_sql(
+                "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS source_connection_id VARCHAR(50)")
+            await conn.exec_driver_sql(
+                "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS target_connection_id VARCHAR(50)")
+        except Exception:
+            pass
+
+    from app.seed_connections import seed_connections
+    from app.db import async_session
+    try:
+        async with async_session() as session:
+            await seed_connections(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("connection seed failed (non-fatal)")
+
     yield
     await engine.dispose()
     await close_connector()
@@ -63,6 +80,7 @@ app.include_router(atlas_groups.router, prefix="/api/v1")
 app.include_router(atlas_alerts.router, prefix="/api/v1")
 app.include_router(atlas_prefs.router, prefix="/api/v1")
 app.include_router(atlas_assistant.router, prefix="/api/v1")
+app.include_router(connections.router, prefix="/api/v1")
 
 
 @app.get("/health")

@@ -16,6 +16,7 @@ import redis
 from buffer import EventBuffer
 from clickhouse_writer import ClickHouseWriter
 from config import Config
+from event_conn import resolve_event_clickhouse
 from loader import EventTypeLoader
 from schema import slug
 
@@ -127,6 +128,7 @@ def main():
         format="%(asctime)s %(levelname)-8s [%(name)s] %(message)s",
     )
     config = Config()
+    resolve_event_clickhouse(config)
     logger.info("ct-writer starting -- api=%s prefix=%s", config.ct_api_url, config.routed_stream_prefix)
 
     writer = ClickHouseWriter(config)

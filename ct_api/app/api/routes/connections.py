@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -6,6 +8,7 @@ from app.db import get_db
 from app.crypto import encrypt_secrets, decrypt_secrets
 from app.connections_spec import split_fields, secret_field_names, CONN_TYPES
 from app.models.connection import Connection
+from app.models.app_setting import AppSetting, EVENT_CH_KEY
 from app.models.batch_feed import BatchFeed
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate, ConnectionResponse
 # NOTE: intentionally `import app.config` (not `from app.config import settings`).
@@ -22,6 +25,7 @@ from app.schemas.connection import ConnectionCreate, ConnectionUpdate, Connectio
 # currently installed.
 import app.config
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/connections", tags=["connections"])
 
 
@@ -109,6 +113,21 @@ async def update_connection(conn_id: str, data: ConnectionUpdate, db: AsyncSessi
 
     await db.commit()
     await db.refresh(conn)
+
+    # If this connection is the currently-designated event-storage connection,
+    # push the edit (host/secret/enabled change, etc.) into the /values
+    # ClickHouse client immediately -- mirroring the settings PUT handler --
+    # so it doesn't keep querying a stale target until ct-api restarts.
+    designated = (await db.execute(
+        select(AppSetting).where(AppSetting.key == EVENT_CH_KEY, AppSetting.value == conn_id)
+    )).scalar_one_or_none()
+    if designated is not None:
+        try:
+            from app.event_connection import refresh_event_clickhouse
+            await refresh_event_clickhouse(db)
+        except Exception:
+            logger.exception("Failed to refresh /values ClickHouse client after connection edit")
+
     return _to_response(conn)
 
 
@@ -124,6 +143,13 @@ async def delete_connection(conn_id: str, db: AsyncSession = Depends(get_db)):
     )).scalar_one_or_none()
     if ref is not None:
         raise HTTPException(409, "Connection is referenced by a batch feed")
+    designated = (await db.execute(
+        select(AppSetting).where(
+            AppSetting.key == EVENT_CH_KEY, AppSetting.value == conn_id
+        )
+    )).scalar_one_or_none()
+    if designated is not None:
+        raise HTTPException(409, "Connection is designated as the event storage connection")
     await db.delete(conn)
     await db.commit()
 
@@ -139,6 +165,27 @@ def _check_internal(token: str | None) -> None:
     internal_token = app.config.settings.internal_token
     if not internal_token or token != internal_token:
         raise HTTPException(401, "invalid internal token")
+
+
+@router.get("/for-event-store/resolved", include_in_schema=False)
+async def resolve_event_store_connection(
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    _check_internal(x_internal_token)
+    row = (await db.execute(
+        select(AppSetting).where(AppSetting.key == EVENT_CH_KEY)
+    )).scalar_one_or_none()
+    if not row or not row.value:
+        raise HTTPException(404, "No event storage connection designated")
+    conn = (await db.execute(
+        select(Connection).where(Connection.id == row.value)
+    )).scalar_one_or_none()
+    if not conn or not conn.enabled or conn.conn_type != "clickhouse":
+        raise HTTPException(
+            409, "Designated event storage connection is missing, disabled, or not clickhouse"
+        )
+    return _resolved_payload(conn)
 
 
 @router.get("/{conn_id}/resolved", include_in_schema=False)

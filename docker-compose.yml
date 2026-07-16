@@ -129,6 +129,8 @@ services:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
+      ct-api:
+        condition: service_healthy
     environment:
       EVENT_SINK: clickhouse
       CONSUMER_GROUP: event-store-clickhouse
@@ -136,6 +138,10 @@ services:
       INPUT_STREAM: ct.events
       BATCH_SIZE: "500"
       FLUSH_INTERVAL_S: "10"
+      # Resolve the UI-designated event ClickHouse connection from ct-api; the
+      # CLICKHOUSE_* values below remain the fallback when none is designated.
+      CT_API_URL: http://ct-api:8001/api/v1
+      CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       # local ClickHouse (the `clickhouse` service) over plain HTTP on the compose
       # network. Hardcoded (not ${...}) so the cloud values in .env can't override it.
       CLICKHOUSE_HOST: clickhouse
@@ -176,6 +182,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       CT_API_URL: http://ct-api:8001/api/v1
+      CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       ROUTED_STREAM_PREFIX: "ct.events."
       CONSUMER_GROUP: ct-writer
       REFRESH_INTERVAL_S: "30"

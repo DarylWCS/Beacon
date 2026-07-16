@@ -17,6 +17,7 @@ class Config:
     # Config API
     ct_api_url: str = field(default_factory=lambda: os.getenv("CT_API_URL", "http://localhost:8001/api/v1"))
     refresh_interval_s: int = field(default_factory=lambda: int(os.getenv("REFRESH_INTERVAL_S", "30")))
+    internal_token: str = field(default_factory=lambda: os.getenv("CT_INTERNAL_TOKEN", ""))
 
     # Batching
     batch_size: int = field(default_factory=lambda: int(os.getenv("BATCH_SIZE", "500")))

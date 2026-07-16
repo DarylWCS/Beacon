@@ -14,6 +14,8 @@ def _auto_sql(dataset, database: str, qp: dict[str, str], max_rows: int):
     cols = col_names
     if "columns" in qp:
         cols = [c.strip() for c in qp["columns"].split(",") if c.strip()]
+        if not cols:
+            raise QueryParamError("columns must name at least one column")
         bad = [c for c in cols if c not in col_names]
         if bad:
             raise QueryParamError(f"unknown columns: {', '.join(bad)}")
@@ -39,6 +41,10 @@ def _auto_sql(dataset, database: str, qp: dict[str, str], max_rows: int):
         offset = int(qp.get("offset", 0))
     except ValueError:
         raise QueryParamError("limit/offset must be integers")
+    if limit < 1:
+        raise QueryParamError("limit must be positive")
+    if offset < 0:
+        raise QueryParamError("offset must be non-negative")
     sql = f"SELECT {', '.join(cols)} FROM {database}.{dataset.table}"
     if where:
         sql += " WHERE " + " AND ".join(where)
@@ -48,6 +54,7 @@ def _auto_sql(dataset, database: str, qp: dict[str, str], max_rows: int):
 
 def _defined_sql(dataset, database: str, qp: dict[str, str], max_rows: int):
     binds = {}
+    declared_param_names = {p["name"] for p in dataset.params}
     for p in dataset.params:
         name = p["name"]
         if name in qp:
@@ -56,12 +63,22 @@ def _defined_sql(dataset, database: str, qp: dict[str, str], max_rows: int):
             binds[name] = p["default"]
         elif p.get("required"):
             raise QueryParamError(f"missing required parameter: {name}")
+    # Reject unknown parameters
+    reserved = {"limit", "offset", "format"}
+    for k in qp:
+        if k not in declared_param_names and k not in reserved:
+            raise QueryParamError(f"unknown parameter: {k}")
     inner = dataset.sql_template.format(db=database)
     try:
         limit = min(int(qp.get("limit", max_rows)), max_rows)
+        offset = int(qp.get("offset", 0))
     except ValueError:
-        raise QueryParamError("limit must be an integer")
-    return f"SELECT * FROM ({inner}) LIMIT {limit}", binds
+        raise QueryParamError("limit/offset must be integers")
+    if limit < 1:
+        raise QueryParamError("limit must be positive")
+    if offset < 0:
+        raise QueryParamError("offset must be non-negative")
+    return f"SELECT * FROM ({inner}) LIMIT {limit} OFFSET {offset}", binds
 
 
 def build_dataset_sql(dataset, database: str, query_params: dict[str, str],

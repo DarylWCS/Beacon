@@ -56,7 +56,7 @@ def test_defined_dataset_binds_declared_params():
                                    max_rows=100)
     assert sql == ("SELECT * FROM (SELECT site, count() c "
                    "FROM ct_events.task_completed_raw "
-                   "WHERE timestamp >= %(from)s GROUP BY site) LIMIT 100")
+                   "WHERE timestamp >= %(from)s GROUP BY site) LIMIT 100 OFFSET 0")
     assert binds == {"from": "2026-07-01"}
 
 
@@ -148,3 +148,33 @@ def test_route_get_dataset_403():
     app = _app_with(ch=FakeChClient(), catalog=catalog, clients=clients)
     r = app.get("/v1/datasets/task_completed_raw", headers={"X-API-Key": KEY})
     assert r.status_code == 403
+
+
+def test_defined_dataset_rejects_unknown_param():
+    """Test that DEFINED dataset rejects unknown parameters."""
+    with pytest.raises(QueryParamError, match="unknown parameter"):
+        build_dataset_sql(DEFINED, "ct_events",
+                         {"from": "2026-07-01", "bogus": "x"}, max_rows=100)
+
+
+def test_defined_dataset_offset_applied():
+    """Test that DEFINED dataset applies offset in SQL."""
+    sql, binds = build_dataset_sql(DEFINED, "ct_events",
+                                   {"from": "2026-07-01", "limit": "10", "offset": "20"},
+                                   max_rows=100)
+    assert sql.endswith("LIMIT 10 OFFSET 20")
+    assert binds == {"from": "2026-07-01"}
+
+
+def test_negative_limit_offset_rejected():
+    """Test that negative limit/offset are rejected."""
+    with pytest.raises(QueryParamError, match="limit must be positive"):
+        build_dataset_sql(RAW, "ct_events", {"limit": "-5"}, max_rows=1000)
+    with pytest.raises(QueryParamError, match="offset must be non-negative"):
+        build_dataset_sql(RAW, "ct_events", {"offset": "-1"}, max_rows=1000)
+
+
+def test_empty_columns_rejected():
+    """Test that empty columns list is rejected."""
+    with pytest.raises(QueryParamError, match="columns must name at least one column"):
+        build_dataset_sql(RAW, "ct_events", {"columns": " "}, max_rows=1000)

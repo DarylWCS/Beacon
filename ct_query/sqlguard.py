@@ -46,6 +46,10 @@ def validate_sql(sql: str, allowed_tables: set[str], max_rows: int) -> str:
         raise SqlValidationError("INTO OUTFILE is not allowed")
 
     for node in stmt.walk():
+        # SETTINGS can appear on nested SELECTs too (subqueries), not just the
+        # root -- the root-level check above alone is bypassable.
+        if isinstance(node, exp.Select) and node.args.get("settings"):
+            raise SqlValidationError("SETTINGS clause is not allowed")
         if isinstance(node, exp.Table):
             schema = (node.db or "").lower()
             name = (node.name or "").lower()

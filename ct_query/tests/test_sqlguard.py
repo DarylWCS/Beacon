@@ -92,6 +92,14 @@ def test_settings_and_outfile():
     rejected("SELECT event_id FROM task_completed_raw INTO OUTFILE '/tmp/x'")
 
 
+def test_settings_in_nested_subquery_rejected():
+    # Security-review fix round 1: SETTINGS on a nested SELECT bypassed the
+    # root-only check. (Nested INTO OUTFILE is not parseable by sqlglot's
+    # clickhouse dialect, so it's already rejected as a parse error.)
+    rejected("SELECT * FROM (SELECT event_id FROM task_completed_raw "
+             "SETTINGS max_memory_usage = 1) t")
+
+
 def test_unparseable():
     rejected("SELEKT chaos FROM nowhere !!!")
 

@@ -9,6 +9,7 @@ from app.models.entity import Entity
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
 from app.models.connection import Connection
 from app.models.app_setting import AppSetting
+from app.models.api_client import ApiClient  # noqa: F401
 from app.models.atlas import Board, Card, Alert, AlertRead, UserPref
 
 __all__ = [

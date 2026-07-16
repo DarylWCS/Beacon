@@ -46,6 +46,8 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
         out = []
         for n in names:
             d = catalog.get(n)
+            if d is None:  # catalog refreshed between names() and get()
+                continue
             out.append({"name": d.name, "kind": d.kind, "description": d.description,
                         "columns": [{"name": c, "type": t} for c, t in d.columns],
                         "params": d.params})

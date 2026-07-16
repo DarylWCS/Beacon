@@ -63,6 +63,10 @@ def build_datasets(event_types: list[dict], defined: list[dict]) -> dict[str, "D
     for d in defined:
         if not d.get("enabled", True):
             continue
+        if d["name"] in out:
+            logger.warning("Defined dataset %r collides with an auto-derived table; skipping it",
+                           d["name"])
+            continue
         out[d["name"]] = Dataset(name=d["name"], kind="defined",
                                  sql_template=d["sql_template"],
                                  params=d.get("params", []),

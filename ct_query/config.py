@@ -1,0 +1,31 @@
+import os
+from dataclasses import dataclass, field
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+@dataclass
+class Config:
+    # Config API (internal)
+    ct_api_url: str = field(default_factory=lambda: os.getenv("CT_API_URL", "http://localhost:8001/api/v1"))
+    internal_token: str = field(default_factory=lambda: os.getenv("CT_INTERNAL_TOKEN", ""))
+    client_refresh_interval_s: int = field(default_factory=lambda: int(os.getenv("CLIENT_REFRESH_INTERVAL_S", "30")))
+    catalog_refresh_interval_s: int = field(default_factory=lambda: int(os.getenv("CATALOG_REFRESH_INTERVAL_S", "60")))
+
+    # HTTP
+    api_host: str = field(default_factory=lambda: os.getenv("API_HOST", "0.0.0.0"))
+    api_port: int = field(default_factory=lambda: int(os.getenv("API_PORT", "8003")))
+
+    # ClickHouse fallback (used when ct-api resolution is unavailable)
+    clickhouse_host: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_HOST", ""))
+    clickhouse_port: int = field(default_factory=lambda: int(os.getenv("CLICKHOUSE_PORT", "8123")))
+    clickhouse_user: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_USER", ""))
+    clickhouse_password: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_PASSWORD", ""))
+    clickhouse_database: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "ct_events"))
+    clickhouse_secure: bool = field(default_factory=lambda: os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true")
+
+    # Limits / audit
+    query_timeout_s: int = field(default_factory=lambda: int(os.getenv("QUERY_TIMEOUT_S", "120")))
+    audit_flush_interval_s: float = field(default_factory=lambda: float(os.getenv("AUDIT_FLUSH_INTERVAL_S", "5")))
+    audit_batch_size: int = field(default_factory=lambda: int(os.getenv("AUDIT_BATCH_SIZE", "200")))

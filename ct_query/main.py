@@ -22,7 +22,7 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
     app.state.ch = ch
     app.state.audit = audit
 
-    from auth import RateLimiter, get_client
+    from auth import RateLimiter, get_client, allowed_datasets
     app.state.limiter = RateLimiter()
 
     @app.get("/healthz")
@@ -39,6 +39,17 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
     @app.get("/v1/whoami")
     def whoami(ctx=Depends(get_client)):
         return {"client_id": ctx.client_id, "name": ctx.name, "scopes": ctx.scopes}
+
+    @app.get("/v1/datasets")
+    def list_datasets(ctx=Depends(get_client)):
+        names = allowed_datasets(ctx, catalog.names()) if catalog else []
+        out = []
+        for n in names:
+            d = catalog.get(n)
+            out.append({"name": d.name, "kind": d.kind, "description": d.description,
+                        "columns": [{"name": c, "type": t} for c, t in d.columns],
+                        "params": d.params})
+        return out
 
     return app
 

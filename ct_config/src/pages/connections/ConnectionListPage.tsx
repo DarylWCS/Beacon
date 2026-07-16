@@ -1,5 +1,45 @@
 import { Link } from 'react-router-dom';
 import { useConnections, useDeleteConnection } from '../../hooks/useConnections';
+import {
+  useEventClickhouseConnection,
+  useSetEventClickhouseConnection,
+} from '../../hooks/useEventClickhouseConnection';
+
+function EventStoragePanel() {
+  const { data: connections = [] } = useConnections();
+  const { data: current } = useEventClickhouseConnection();
+  const setConn = useSetEventClickhouseConnection();
+
+  const chOptions = connections.filter((c) => c.conn_type === 'clickhouse' && c.enabled);
+  const value = current?.connection_id ?? '';
+
+  return (
+    <div className="mb-6 p-4 rounded border bg-gray-50">
+      <div className="font-medium mb-1">Event storage (ClickHouse)</div>
+      <div className="text-sm text-gray-600 mb-2">
+        The connection where event tables are written and read. Empty = local default (env).
+      </div>
+      <select
+        className="border rounded px-2 py-1 text-sm"
+        value={value}
+        onChange={(e) =>
+          setConn.mutate(e.target.value || null, { onError: (err) => alert(String(err)) })
+        }
+      >
+        <option value="">Using local default (env)</option>
+        {chOptions.map((c) => (
+          <option key={c.id} value={c.id}>{c.name}</option>
+        ))}
+      </select>
+      {setConn.isSuccess && (
+        <div className="text-xs text-amber-700 mt-2">
+          Restart the event-store and writer for this to take effect
+          (docker compose restart ct-event-store-clickhouse ct-writer).
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function ConnectionListPage() {
   const { data: connections = [], isLoading } = useConnections();
@@ -15,6 +55,7 @@ export function ConnectionListPage() {
           New Connection
         </Link>
       </div>
+      <EventStoragePanel />
       <table className="w-full text-sm border-collapse">
         <thead>
           <tr className="text-left border-b">

@@ -1,4 +1,5 @@
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import HTTPException
@@ -66,3 +67,35 @@ def test_401_and_200_via_whoami():
     r = c.get("/v1/whoami", headers={"X-API-Key": KEY})
     assert r.status_code == 200
     assert r.json() == {"client_id": "c1", "name": "t", "scopes": ["sql"]}
+
+
+def test_429_via_http_rate_limit():
+    """Test that rate-limited requests return 429 through the HTTP path."""
+    limited = {KEY_HASH: {"id": "c1", "name": "t", "scopes": ["sql"],
+                          "rate_limit_per_min": 1, "max_result_rows": 1000}}
+    c = _app_with(limited)
+    # First request should succeed
+    r1 = c.get("/v1/whoami", headers={"X-API-Key": KEY})
+    assert r1.status_code == 200
+    # Second request in same minute should be rate-limited
+    r2 = c.get("/v1/whoami", headers={"X-API-Key": KEY})
+    assert r2.status_code == 429
+
+
+def test_rate_limiter_concurrency_safety():
+    """Test that RateLimiter.allow() is thread-safe under concurrent calls."""
+    rl = RateLimiter()
+    num_threads = 8
+    iterations_per_thread = 50
+
+    def call_allow():
+        for _ in range(iterations_per_thread):
+            rl.allow("c", 1000, now=100.0)
+
+    with ThreadPoolExecutor(max_workers=num_threads) as executor:
+        futures = [executor.submit(call_allow) for _ in range(num_threads)]
+        for future in futures:
+            future.result()
+
+    # Expected: 8 threads * 50 iterations = 400 calls all recorded
+    assert rl._counts[("c", 1)] == 400

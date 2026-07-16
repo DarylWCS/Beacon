@@ -5,6 +5,7 @@ a second way to produce ClientContext; nothing downstream changes.
 """
 
 import hashlib
+import threading
 import time
 from dataclasses import dataclass
 
@@ -26,16 +27,18 @@ class RateLimiter:
 
     def __init__(self):
         self._counts: dict[tuple[str, int], int] = {}
+        self._lock = threading.Lock()
 
     def allow(self, client_id: str, limit_per_min: int, now: float | None = None) -> bool:
-        minute = int((now if now is not None else time.time()) // 60)
-        # drop stale windows so the dict can't grow unbounded
-        for k in [k for k in self._counts if k[1] < minute - 1]:
-            del self._counts[k]
-        key = (client_id, minute)
-        n = self._counts.get(key, 0) + 1
-        self._counts[key] = n
-        return n <= limit_per_min
+        with self._lock:
+            minute = int((now if now is not None else time.time()) // 60)
+            # drop stale windows so the dict can't grow unbounded
+            for k in [k for k in self._counts if k[1] < minute - 1]:
+                self._counts.pop(k, None)
+            key = (client_id, minute)
+            n = self._counts.get(key, 0) + 1
+            self._counts[key] = n
+            return n <= limit_per_min
 
 
 def get_client(request: Request) -> ClientContext:
@@ -49,11 +52,11 @@ def get_client(request: Request) -> ClientContext:
     ctx = ClientContext(client_id=row["id"], name=row["name"], scopes=row["scopes"],
                         rate_limit_per_min=row["rate_limit_per_min"],
                         max_result_rows=row["max_result_rows"])
+    # stash for the audit middleware (Task 13) before checking rate limits
+    request.state.client = ctx
     limiter = getattr(request.app.state, "limiter", None)
     if limiter is not None and not limiter.allow(ctx.client_id, ctx.rate_limit_per_min):
         raise HTTPException(429, "rate limit exceeded")
-    # stash for the audit middleware (Task 13)
-    request.state.client = ctx
     return ctx
 
 

@@ -34,7 +34,8 @@ efficiently.
 
 ### In scope (v1)
 
-- New FastAPI service `ct_query` (container `ct-query`, port 8002).
+- New FastAPI service `ct_query` (container `ct-query`, port 8003 — 8002 is
+  already taken by ct-batch).
 - API-key authentication for **all** clients (Power BI included).
 - Per-application scopes: dataset allowlists + an `sql` scope for the raw-SQL tier.
 - Two query tiers: curated dataset endpoints, and a restricted read-only SQL
@@ -75,7 +76,7 @@ efficiently.
 
 ```
 [ Power BI ]     --(X-API-Key)--\
-                                 >-- [ ct-query :8002 ] --(read-only user)--> [ ClickHouse cloud ]
+                                 >-- [ ct-query :8003 ] --(read-only user)--> [ ClickHouse cloud ]
 [ anyLogistix ]  --(X-API-Key)--/          |    \
                                            |     \--(audit batch)--> ClickHouse api_audit_log
                                            |
@@ -133,7 +134,8 @@ Scope semantics:
   types, description).
 - `GET /v1/datasets/{name}` — parameterized read:
   - `from` / `to` — timestamp range on the dataset's time column
-  - `limit` + cursor pagination (keyset on the ordering column)
+  - `limit` + `offset` pagination (v1; keyset cursors deferred — bulk pulls
+    should use the streaming CSV/NDJSON path, which needs no pagination)
   - `columns=` projection
   - simple equality filters on declared columns (`?employee_code=DJF`)
   - `order_by=`

@@ -8,6 +8,7 @@ from app.models.entity_tracker import EntityTracker, EntityState
 from app.models.entity import Entity
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
 from app.models.connection import Connection
+from app.models.app_setting import AppSetting
 from app.models.atlas import Board, Card, Alert, AlertRead, UserPref
 
 __all__ = [
@@ -21,5 +22,6 @@ __all__ = [
     "Entity",
     "BatchFeed", "BatchFeedColumn", "BatchFeedRun",
     "Connection",
+    "AppSetting",
     "Board", "Card", "Alert", "AlertRead", "UserPref",
 ]

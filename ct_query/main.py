@@ -28,6 +28,38 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
     from auth import RateLimiter, get_client, allowed_datasets
     app.state.limiter = RateLimiter()
 
+    import json as _json
+    import time as _time
+
+    @app.middleware("http")
+    async def audit_middleware(request, call_next):
+        if audit is None or not request.url.path.startswith("/v1/"):
+            return await call_next(request)
+        start = _time.monotonic()
+        status, error_class = 500, ""
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        except Exception as e:
+            error_class = e.__class__.__name__
+            raise
+        finally:
+            ctx = getattr(request.state, "client", None)
+            audit.record({
+                "client_id": ctx.client_id if ctx else "",
+                "client_name": ctx.name if ctx else "",
+                "auth_method": "api_key" if ctx else "",
+                "endpoint": request.url.path,
+                "dataset": request.path_params.get("name", ""),
+                "query_text": getattr(request.state, "audit_query", ""),
+                "params": _json.dumps(dict(request.query_params)),
+                "rows_returned": 0, "bytes_sent": 0,
+                "duration_ms": int((_time.monotonic() - start) * 1000),
+                "status": status, "error_class": error_class,
+                "source_ip": request.client.host if request.client else "",
+            })
+
     @app.get("/healthz")
     def healthz():
         ch_ok = bool(ch) and ch.ping()

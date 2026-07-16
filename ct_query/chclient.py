@@ -95,6 +95,9 @@ class ChClient:
     def command(self, sql: str):
         return self._get().command(sql)
 
+    def insert(self, table: str, rows: list, column_names: list):
+        return self._get().insert(table, rows, column_names=column_names)
+
     def ping(self) -> bool:
         try:
             return self._get().ping()

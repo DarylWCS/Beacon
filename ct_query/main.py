@@ -54,6 +54,7 @@ def run() -> None:
     from audit import AuditBuffer
 
     ch = ChClient(cfg)
+    ch.resolve()
     registry = ClientRegistry(cfg)
     catalog = Catalog(cfg)
     audit = AuditBuffer(cfg, ch)

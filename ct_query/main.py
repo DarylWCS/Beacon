@@ -53,6 +53,35 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
                         "params": d.params})
         return out
 
+    from fastapi import HTTPException, Request
+    from auth import require_dataset
+    from queries import QueryParamError, build_dataset_sql
+
+    def _stream_response(sql, binds, fmt):
+        # Task 11 will implement streaming for CSV/NDJSON formats
+        raise HTTPException(400, "format not yet supported")
+
+    @app.get("/v1/datasets/{name}")
+    def read_dataset(name: str, request: Request, ctx=Depends(get_client)):
+        d = catalog.get(name) if catalog else None
+        if d is None:
+            raise HTTPException(404, f"unknown dataset {name!r}")
+        require_dataset(ctx, name)
+        qp = dict(request.query_params)
+        fmt = qp.pop("format", "json")
+        try:
+            sql, binds = build_dataset_sql(d, ch.database, qp, ctx.max_result_rows)
+        except QueryParamError as e:
+            raise HTTPException(400, str(e))
+        if fmt != "json":
+            return _stream_response(sql, binds, fmt)   # Task 11
+        try:
+            res = ch.query(sql, binds)
+        except Exception as e:
+            raise HTTPException(504, f"query failed: {e.__class__.__name__}")
+        rows = [dict(zip(res.column_names, r)) for r in res.result_rows]
+        return {"meta": {"name": name, "row_count": len(rows)}, "data": rows}
+
     return app
 
 

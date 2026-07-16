@@ -77,7 +77,10 @@ class ChClient:
             import clickhouse_connect
             if self._params is None:
                 self.resolve()
-            self._client = clickhouse_connect.get_client(**self._params)
+            self._client = clickhouse_connect.get_client(
+                **self._params,
+                settings={"max_execution_time": self._cfg.query_timeout_s},
+            )
         return self._client
 
     @property

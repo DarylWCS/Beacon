@@ -78,3 +78,31 @@ def test_middleware_records_authed_request():
     assert buf.stats()["pending"] == 1
     c.get("/healthz")  # not audited
     assert buf.stats()["pending"] == 1
+
+
+def test_middleware_records_rows_returned_for_json_dataset_response():
+    # Security-review finding: rows_returned was hardcoded to 0 for every
+    # response, even the JSON dataset path where the handler already knows
+    # the row count.
+    from catalog import Dataset
+
+    ch = FakeCh()
+    buf = AuditBuffer(Config(), ch)
+
+    class FakeCatalog:
+        _d = Dataset(name="task_completed_raw", kind="raw", table="task_completed_raw",
+                     columns=[("event_id", "String"), ("timestamp", "DateTime64(3)")],
+                     time_column="timestamp")
+
+        def names(self):
+            return [self._d.name]
+
+        def get(self, n):
+            return self._d if n == self._d.name else None
+
+    app = create_app(Config(), registry=REG, catalog=FakeCatalog(), ch=ch, audit=buf)
+    c = TestClient(app)
+    r = c.get("/v1/datasets/task_completed_raw", headers={"X-API-Key": KEY})
+    assert r.status_code == 200
+    assert len(r.json()["data"]) == 1
+    assert buf._pending[-1]["rows_returned"] == 1

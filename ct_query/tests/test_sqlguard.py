@@ -12,13 +12,16 @@ from tests.test_auth import FakeRegistry
 ALLOWED = {"task_completed_raw", "adjustment_raw"}
 
 
-def ok(sql, max_rows=1000):
-    return validate_sql(sql, ALLOWED, max_rows)
+DATABASE = "ct_events"
 
 
-def rejected(sql):
+def ok(sql, max_rows=1000, database=DATABASE):
+    return validate_sql(sql, ALLOWED, max_rows, database)
+
+
+def rejected(sql, database=DATABASE):
     with pytest.raises(SqlValidationError):
-        validate_sql(sql, ALLOWED, 1000)
+        validate_sql(sql, ALLOWED, 1000, database)
 
 
 def test_simple_select_allowed_and_limit_injected():
@@ -45,6 +48,12 @@ def test_qualified_allowed_table():
     ok("SELECT event_id FROM ct_events.task_completed_raw")
 
 
+def test_resolved_database_qualifier_allowed():
+    # Security-review finding: the guard must resolve the caller's qualifier
+    # against the *actual* connection database, not just check the table name.
+    ok("SELECT event_id FROM ct_events.task_completed_raw", database="ct_events")
+
+
 def test_aggregates_and_group_by():
     ok("SELECT employee_code, count() c FROM task_completed_raw GROUP BY employee_code")
 
@@ -66,6 +75,13 @@ def test_unauthorized_table_in_subquery():
 def test_system_tables():
     rejected("SELECT * FROM system.tables")
     rejected("SELECT * FROM system.users")
+
+
+def test_foreign_database_qualifier_rejected():
+    # Security-review finding: a caller scoped to task_completed_raw could
+    # dodge the allowlist by qualifying the table with a different database
+    # (the guard previously only checked the table NAME, ignoring node.db).
+    rejected("SELECT event_id FROM otherdb.task_completed_raw")
 
 
 def test_ddl_dml():

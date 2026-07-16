@@ -27,7 +27,7 @@ BLOCKED_TABLE_FUNCS = {
 }
 
 
-def validate_sql(sql: str, allowed_tables: set[str], max_rows: int) -> str:
+def validate_sql(sql: str, allowed_tables: set[str], max_rows: int, database: str) -> str:
     if not sql or not sql.strip():
         raise SqlValidationError("empty query")
     try:
@@ -55,6 +55,9 @@ def validate_sql(sql: str, allowed_tables: set[str], max_rows: int) -> str:
             name = (node.name or "").lower()
             if schema in BLOCKED_SCHEMAS:
                 raise SqlValidationError(f"access to {schema}.* is not allowed")
+            if schema and schema != database.lower():
+                raise SqlValidationError(
+                    f"database {schema!r} is not allowed; use {database!r} or omit the qualifier")
             if name not in allowed_tables:
                 raise SqlValidationError(f"table {name!r} is not in your allowed datasets")
         if isinstance(node, (exp.Anonymous, exp.Func)) and isinstance(node.parent, exp.Table):

@@ -54,7 +54,7 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
                 "dataset": request.path_params.get("name", ""),
                 "query_text": getattr(request.state, "audit_query", ""),
                 "params": _json.dumps(dict(request.query_params)),
-                "rows_returned": 0, "bytes_sent": 0,
+                "rows_returned": getattr(request.state, "audit_rows", 0), "bytes_sent": 0,
                 "duration_ms": int((_time.monotonic() - start) * 1000),
                 "status": status, "error_class": error_class,
                 "source_ip": request.client.host if request.client else "",
@@ -124,6 +124,7 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
         except Exception as e:
             raise HTTPException(504, f"query failed: {e.__class__.__name__}")
         rows = [dict(zip(res.column_names, r)) for r in res.result_rows]
+        request.state.audit_rows = len(rows)
         return {"meta": {"name": name, "row_count": len(rows)}, "data": rows}
 
     from pydantic import BaseModel
@@ -145,7 +146,7 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
                 auto_tables.add(n)
         allowed = set(allowed_datasets(ctx, sorted(auto_tables)))
         try:
-            safe_sql = validate_sql(body.query, allowed, ctx.max_result_rows)
+            safe_sql = validate_sql(body.query, allowed, ctx.max_result_rows, ch.database)
         except SqlValidationError as e:
             raise HTTPException(400, str(e))
         if body.format != "json":
@@ -155,6 +156,7 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
         except Exception as e:
             raise HTTPException(504, f"query failed: {e.__class__.__name__}")
         rows = [dict(zip(res.column_names, r)) for r in res.result_rows]
+        request.state.audit_rows = len(rows)
         return {"meta": {"row_count": len(rows)}, "data": rows}
 
     return app

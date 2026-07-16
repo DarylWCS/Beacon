@@ -7,7 +7,7 @@ audit buffer) and serves with uvicorn.
 
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 
 from config import Config
 
@@ -22,6 +22,9 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
     app.state.ch = ch
     app.state.audit = audit
 
+    from auth import RateLimiter, get_client
+    app.state.limiter = RateLimiter()
+
     @app.get("/healthz")
     def healthz():
         ch_ok = bool(ch) and ch.ping()
@@ -32,6 +35,10 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
             "audit_buffer": audit.stats() if audit else None,
             "clients_loaded": registry.count() if registry else 0,
         }
+
+    @app.get("/v1/whoami")
+    def whoami(ctx=Depends(get_client)):
+        return {"client_id": ctx.client_id, "name": ctx.name, "scopes": ctx.scopes}
 
     return app
 

@@ -51,6 +51,22 @@ def test_overwrites_from_connection(monkeypatch):
     assert cfg.clickhouse_secure is True
 
 
+def test_malformed_port_leaves_env_atomic(monkeypatch):
+    cfg = _Cfg()
+    payload = {"conn_type": "clickhouse",
+               "params": {"host": "cloud", "port": "not-a-port", "user": "ct_ingest",
+                          "database": "ct_events_new", "secure": True},
+               "secrets": {"password": "pw"}}
+    monkeypatch.setattr(event_conn.requests, "get", lambda *a, **k: _Resp(200, payload))
+    event_conn.resolve_event_clickhouse(cfg)  # must not raise
+    assert cfg.clickhouse_host == "localenv"
+    assert cfg.clickhouse_port == 8123
+    assert cfg.clickhouse_user == "ct"
+    assert cfg.clickhouse_password == "local"
+    assert cfg.clickhouse_database == "ct_events"
+    assert cfg.clickhouse_secure is False
+
+
 def test_404_leaves_env(monkeypatch):
     cfg = _Cfg()
     monkeypatch.setattr(event_conn.requests, "get", lambda *a, **k: _Resp(404))

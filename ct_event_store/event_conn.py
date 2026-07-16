@@ -45,12 +45,20 @@ def resolve_event_clickhouse(config) -> None:
             return
         p = data.get("params", {}) or {}
         s = data.get("secrets", {}) or {}
-        config.clickhouse_host = p.get("host", "")
-        config.clickhouse_port = _as_int(p.get("port"), 8443)
-        config.clickhouse_user = p.get("user", "")
-        config.clickhouse_password = s.get("password", "")
-        config.clickhouse_database = p.get("database", "ct_events")
-        config.clickhouse_secure = _as_bool(p.get("secure"), True)
+        # Compute all six values into locals first so any coercion failure leaves
+        # the env-derived config fully intact (all-or-nothing).
+        host = p.get("host", "")
+        port = _as_int(p.get("port"), 8443)
+        user = p.get("user", "")
+        password = s.get("password", "")
+        database = p.get("database", "ct_events")
+        secure = _as_bool(p.get("secure"), True)
+        config.clickhouse_host = host
+        config.clickhouse_port = port
+        config.clickhouse_user = user
+        config.clickhouse_password = password
+        config.clickhouse_database = database
+        config.clickhouse_secure = secure
         logger.info(
             "Resolved event ClickHouse connection host=%s db=%s secure=%s",
             config.clickhouse_host, config.clickhouse_database, config.clickhouse_secure,

@@ -65,3 +65,23 @@ async def test_404_when_nothing_designated(client, monkeypatch):
     monkeypatch.setattr(app.config.settings, "internal_token", "test-internal-token")
     r = await client.get("/api/v1/connections/for-query/resolved", headers=INTERNAL)
     assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_delete_blocked_when_designated_as_query_connection(client):
+    query_id = await _mk_ch_conn(client, "ch-query")
+    await client.put("/api/v1/settings/query-clickhouse-connection",
+                     json={"connection_id": query_id})
+    r = await client.delete(f"/api/v1/connections/{query_id}")
+    assert r.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_delete_blocked_when_designated_under_both_keys(client):
+    conn_id = await _mk_ch_conn(client, "ch-both")
+    await client.put("/api/v1/settings/event-clickhouse-connection",
+                     json={"connection_id": conn_id})
+    await client.put("/api/v1/settings/query-clickhouse-connection",
+                     json={"connection_id": conn_id})
+    r = await client.delete(f"/api/v1/connections/{conn_id}")
+    assert r.status_code == 409

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Header
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +25,7 @@ from app.schemas.connection import ConnectionCreate, ConnectionUpdate, Connectio
 # currently installed.
 import app.config
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/connections", tags=["connections"])
 
 
@@ -110,6 +113,21 @@ async def update_connection(conn_id: str, data: ConnectionUpdate, db: AsyncSessi
 
     await db.commit()
     await db.refresh(conn)
+
+    # If this connection is the currently-designated event-storage connection,
+    # push the edit (host/secret/enabled change, etc.) into the /values
+    # ClickHouse client immediately -- mirroring the settings PUT handler --
+    # so it doesn't keep querying a stale target until ct-api restarts.
+    designated = (await db.execute(
+        select(AppSetting).where(AppSetting.key == EVENT_CH_KEY, AppSetting.value == conn_id)
+    )).scalar_one_or_none()
+    if designated is not None:
+        try:
+            from app.event_connection import refresh_event_clickhouse
+            await refresh_event_clickhouse(db)
+        except Exception:
+            logger.exception("Failed to refresh /values ClickHouse client after connection edit")
+
     return _to_response(conn)
 
 

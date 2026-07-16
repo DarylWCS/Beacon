@@ -46,6 +46,14 @@ async def lifespan(app: FastAPI):
         import logging
         logging.getLogger("ct_api").exception("connection seed failed (non-fatal)")
 
+    try:
+        from app.event_connection import refresh_event_clickhouse
+        async with async_session() as session:
+            await refresh_event_clickhouse(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("event clickhouse resolve failed (non-fatal)")
+
     yield
     await engine.dispose()
     await close_connector()

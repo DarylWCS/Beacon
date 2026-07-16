@@ -22,6 +22,9 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
     app.state.ch = ch
     app.state.audit = audit
 
+    from starlette.middleware.gzip import GZipMiddleware
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
+
     from auth import RateLimiter, get_client, allowed_datasets
     app.state.limiter = RateLimiter()
 
@@ -56,10 +59,19 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
     from fastapi import HTTPException, Request
     from auth import require_dataset
     from queries import QueryParamError, build_dataset_sql
+    from starlette.responses import StreamingResponse
 
-    def _stream_response(sql, binds, fmt):
-        # Task 11 will implement streaming for CSV/NDJSON formats
-        raise HTTPException(400, "format not yet supported")
+    _FORMATS = {
+        "csv": ("CSVWithNames", "text/csv; charset=utf-8"),
+        "ndjson": ("JSONEachRow", "application/x-ndjson"),
+    }
+
+    def _stream_response(sql: str, binds: dict, fmt: str):
+        if fmt not in _FORMATS:
+            raise HTTPException(400, f"unknown format {fmt!r}; use json, csv, or ndjson")
+        ch_fmt, media_type = _FORMATS[fmt]
+        return StreamingResponse(ch.raw_stream(sql, binds, fmt=ch_fmt),
+                                 media_type=media_type)
 
     @app.get("/v1/datasets/{name}")
     def read_dataset(name: str, request: Request, ctx=Depends(get_client)):

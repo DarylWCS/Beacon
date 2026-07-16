@@ -94,6 +94,37 @@ def create_app(cfg: Config, registry=None, catalog=None, ch=None, audit=None) ->
         rows = [dict(zip(res.column_names, r)) for r in res.result_rows]
         return {"meta": {"name": name, "row_count": len(rows)}, "data": rows}
 
+    from pydantic import BaseModel
+    from auth import require_sql
+    from sqlguard import SqlValidationError, validate_sql
+
+    class SqlRequest(BaseModel):
+        query: str
+        format: str = "json"
+
+    @app.post("/v1/sql")
+    def run_sql(body: SqlRequest, request: Request, ctx=Depends(get_client)):
+        require_sql(ctx)
+        request.state.audit_query = body.query  # Task 13 reads this
+        auto_tables = set()
+        for n in (catalog.names() if catalog else []):
+            d = catalog.get(n)  # catalog may refresh between names() and get()
+            if d is not None and d.kind in ("raw", "current"):
+                auto_tables.add(n)
+        allowed = set(allowed_datasets(ctx, sorted(auto_tables)))
+        try:
+            safe_sql = validate_sql(body.query, allowed, ctx.max_result_rows)
+        except SqlValidationError as e:
+            raise HTTPException(400, str(e))
+        if body.format != "json":
+            return _stream_response(safe_sql, {}, body.format)
+        try:
+            res = ch.query(safe_sql, {})
+        except Exception as e:
+            raise HTTPException(504, f"query failed: {e.__class__.__name__}")
+        rows = [dict(zip(res.column_names, r)) for r in res.result_rows]
+        return {"meta": {"row_count": len(rows)}, "data": rows}
+
     return app
 
 

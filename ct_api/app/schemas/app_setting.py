@@ -9,3 +9,13 @@ class EventClickhouseConnectionResponse(BaseModel):
 
 class EventClickhouseConnectionUpdate(BaseModel):
     connection_id: str | None = None
+
+
+class QueryClickhouseConnectionResponse(BaseModel):
+    connection_id: str | None = None
+    connection_name: str | None = None
+    conn_type: str | None = None
+
+
+class QueryClickhouseConnectionUpdate(BaseModel):
+    connection_id: str | None = None

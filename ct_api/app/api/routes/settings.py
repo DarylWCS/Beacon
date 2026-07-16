@@ -5,20 +5,22 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models.app_setting import AppSetting, EVENT_CH_KEY
+from app.models.app_setting import AppSetting, EVENT_CH_KEY, QUERY_CH_KEY
 from app.models.connection import Connection
 from app.schemas.app_setting import (
     EventClickhouseConnectionResponse,
     EventClickhouseConnectionUpdate,
+    QueryClickhouseConnectionResponse,
+    QueryClickhouseConnectionUpdate,
 )
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/settings", tags=["settings"])
 
 
-async def _current(db: AsyncSession) -> EventClickhouseConnectionResponse:
+async def _current(db: AsyncSession, key: str = EVENT_CH_KEY) -> EventClickhouseConnectionResponse:
     row = (await db.execute(
-        select(AppSetting).where(AppSetting.key == EVENT_CH_KEY)
+        select(AppSetting).where(AppSetting.key == key)
     )).scalar_one_or_none()
     if not row or not row.value:
         return EventClickhouseConnectionResponse()
@@ -70,3 +72,39 @@ async def set_event_clickhouse_connection(
         logger.exception("Failed to refresh /values ClickHouse client after settings change")
 
     return await _current(db)
+
+
+@router.get("/query-clickhouse-connection", response_model=QueryClickhouseConnectionResponse)
+async def get_query_clickhouse_connection(db: AsyncSession = Depends(get_db)):
+    current = await _current(db, QUERY_CH_KEY)
+    return QueryClickhouseConnectionResponse(**current.model_dump())
+
+
+@router.put("/query-clickhouse-connection", response_model=QueryClickhouseConnectionResponse)
+async def set_query_clickhouse_connection(
+    data: QueryClickhouseConnectionUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    if data.connection_id:
+        conn = (await db.execute(
+            select(Connection).where(Connection.id == data.connection_id)
+        )).scalar_one_or_none()
+        if not conn:
+            raise HTTPException(422, "connection_id does not exist")
+        if not conn.enabled:
+            raise HTTPException(422, "connection is disabled")
+        if conn.conn_type != "clickhouse":
+            raise HTTPException(422, "connection is not a clickhouse connection")
+
+    row = (await db.execute(
+        select(AppSetting).where(AppSetting.key == QUERY_CH_KEY)
+    )).scalar_one_or_none()
+    if row is None:
+        db.add(AppSetting(key=QUERY_CH_KEY, value=(data.connection_id or None)))
+    else:
+        row.value = data.connection_id or None
+    await db.commit()
+
+    # No refresh push here: ct-query resolves its connection at its own startup.
+    current = await _current(db, QUERY_CH_KEY)
+    return QueryClickhouseConnectionResponse(**current.model_dump())

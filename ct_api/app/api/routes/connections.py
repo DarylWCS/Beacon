@@ -8,7 +8,7 @@ from app.db import get_db
 from app.crypto import encrypt_secrets, decrypt_secrets
 from app.connections_spec import split_fields, secret_field_names, CONN_TYPES
 from app.models.connection import Connection
-from app.models.app_setting import AppSetting, EVENT_CH_KEY
+from app.models.app_setting import AppSetting, EVENT_CH_KEY, QUERY_CH_KEY
 from app.models.batch_feed import BatchFeed
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate, ConnectionResponse
 # NOTE: intentionally `import app.config` (not `from app.config import settings`).
@@ -145,11 +145,11 @@ async def delete_connection(conn_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(409, "Connection is referenced by a batch feed")
     designated = (await db.execute(
         select(AppSetting).where(
-            AppSetting.key == EVENT_CH_KEY, AppSetting.value == conn_id
-        )
+            AppSetting.key.in_((EVENT_CH_KEY, QUERY_CH_KEY)), AppSetting.value == conn_id
+        ).limit(1)
     )).scalar_one_or_none()
     if designated is not None:
-        raise HTTPException(409, "Connection is designated as the event storage connection")
+        raise HTTPException(409, "Connection is designated as the event storage or query connection")
     await db.delete(conn)
     await db.commit()
 
@@ -186,6 +186,28 @@ async def resolve_event_store_connection(
             409, "Designated event storage connection is missing, disabled, or not clickhouse"
         )
     return _resolved_payload(conn)
+
+
+@router.get("/for-query/resolved", include_in_schema=False)
+async def resolve_query_connection(
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """The connection ct-query should use: the designated query connection,
+    falling back to the event-storage connection when no query pointer is set."""
+    _check_internal(x_internal_token)
+    for key in (QUERY_CH_KEY, EVENT_CH_KEY):
+        row = (await db.execute(
+            select(AppSetting).where(AppSetting.key == key)
+        )).scalar_one_or_none()
+        if not row or not row.value:
+            continue
+        conn = (await db.execute(
+            select(Connection).where(Connection.id == row.value)
+        )).scalar_one_or_none()
+        if conn and conn.enabled and conn.conn_type == "clickhouse":
+            return _resolved_payload(conn)
+    raise HTTPException(404, "No query or event storage connection designated")
 
 
 @router.get("/{conn_id}/resolved", include_in_schema=False)

@@ -29,6 +29,27 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS metric_binding JSON")
         except Exception:
             pass
+        # batch_feeds: cdc load mode (see alembic/versions/002_cdc_replica_feeds.py).
+        # Each statement is idempotent or tolerates re-run; ADD CONSTRAINT after a
+        # DROP IF EXISTS raises on a concurrent second boot, which the except swallows.
+        for sql in (
+            "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS keep_history BOOLEAN NOT NULL DEFAULT TRUE",
+            "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS retention_months INTEGER",
+            "ALTER TABLE batch_feeds ALTER COLUMN schedule_cron DROP NOT NULL",
+            "ALTER TABLE batch_feeds DROP CONSTRAINT IF EXISTS batch_feeds_load_mode_check",
+            "ALTER TABLE batch_feeds ADD CONSTRAINT batch_feeds_load_mode_check "
+            "CHECK (load_mode IN ('full_refresh','incremental','snapshot_append','cdc'))",
+            "ALTER TABLE batch_feeds DROP CONSTRAINT IF EXISTS batch_feeds_cdc_schedule_check",
+            "ALTER TABLE batch_feeds ADD CONSTRAINT batch_feeds_cdc_schedule_check "
+            "CHECK (load_mode = 'cdc' OR schedule_cron IS NOT NULL)",
+            "ALTER TABLE batch_feeds DROP CONSTRAINT IF EXISTS batch_feeds_cdc_target_check",
+            "ALTER TABLE batch_feeds ADD CONSTRAINT batch_feeds_cdc_target_check "
+            "CHECK (load_mode <> 'cdc' OR (target_type = 'clickhouse' AND cardinality(primary_key_columns) > 0))",
+        ):
+            try:
+                await conn.exec_driver_sql(sql)
+            except Exception:
+                pass
     yield
     await engine.dispose()
     await close_connector()

@@ -9,6 +9,8 @@ from app.schemas.batch_feed import (
     BatchFeedUpdate,
     BatchFeedResponse,
     BatchFeedRunResponse,
+    LoadMode,
+    check_load_mode_rules,
 )
 
 router = APIRouter(prefix="/batch-feeds", tags=["batch-feeds"])
@@ -33,11 +35,14 @@ def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
 @router.get("", response_model=list[BatchFeedResponse])
 async def list_batch_feeds(
     enabled: bool | None = Query(None, description="Filter by enabled status"),
+    load_mode: LoadMode | None = Query(None, description="Filter by load mode (e.g. cdc)"),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(BatchFeed).options(selectinload(BatchFeed.columns)).order_by(BatchFeed.created_at)
     if enabled is not None:
         stmt = stmt.where(BatchFeed.enabled == enabled)
+    if load_mode is not None:
+        stmt = stmt.where(BatchFeed.load_mode == load_mode)
     result = await db.execute(stmt)
     return result.scalars().all()
 
@@ -72,6 +77,8 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
         enabled=data.enabled,
         batch_size=data.batch_size,
         auto_create_target=data.auto_create_target,
+        keep_history=data.keep_history,
+        retention_months=data.retention_months,
     )
     feed.columns = _columns_from_payload([c.model_dump() for c in data.columns])
     db.add(feed)
@@ -92,16 +99,16 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
     update_data = data.model_dump(exclude_unset=True)
     columns_data = update_data.pop("columns", None)
 
-    new_load_mode = update_data.get("load_mode", feed.load_mode)
-    new_watermark = update_data.get("watermark_column", feed.watermark_column)
-    new_target_type = update_data.get("target_type", feed.target_type)
-    if new_load_mode == "incremental" and not new_watermark:
-        raise HTTPException(400, "watermark_column is required when load_mode='incremental'")
-    if new_load_mode == "snapshot_append" and new_target_type not in ("snowflake", "clickhouse"):
-        raise HTTPException(
-            400,
-            "load_mode='snapshot_append' is only supported with target_type='snowflake' or target_type='clickhouse'",
+    try:
+        check_load_mode_rules(
+            load_mode=update_data.get("load_mode", feed.load_mode),
+            target_type=update_data.get("target_type", feed.target_type),
+            watermark_column=update_data.get("watermark_column", feed.watermark_column),
+            primary_key_columns=update_data.get("primary_key_columns", feed.primary_key_columns) or [],
+            schedule_cron=update_data.get("schedule_cron", feed.schedule_cron),
         )
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
     for key, value in update_data.items():
         setattr(feed, key, value)

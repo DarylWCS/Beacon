@@ -10,12 +10,22 @@ class BatchFeed(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("name", name="batch_feeds_name_key"),
         CheckConstraint(
-            "load_mode in ('full_refresh','incremental','snapshot_append')",
+            "load_mode in ('full_refresh','incremental','snapshot_append','cdc')",
             name="batch_feeds_load_mode_check",
         ),
         CheckConstraint(
             "load_mode <> 'incremental' or watermark_column is not null",
             name="batch_feeds_incremental_watermark_check",
+        ),
+        # cdc feeds are driven by the CDC poller, not cron; everything else needs a schedule.
+        CheckConstraint(
+            "load_mode = 'cdc' or schedule_cron is not null",
+            name="batch_feeds_cdc_schedule_check",
+        ),
+        # cdc replicas land in ClickHouse and need a sorting key for the _current table.
+        CheckConstraint(
+            "load_mode <> 'cdc' or (target_type = 'clickhouse' and cardinality(primary_key_columns) > 0)",
+            name="batch_feeds_cdc_target_check",
         ),
     )
 
@@ -33,10 +43,14 @@ class BatchFeed(Base, TimestampMixin):
     snapshot_date_column: Mapped[str | None] = mapped_column(String(100), nullable=True)
     watermark_value: Mapped[str | None] = mapped_column(Text, nullable=True)
     primary_key_columns: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False, default=list)
-    schedule_cron: Mapped[str] = mapped_column(String(100), nullable=False)
+    schedule_cron: Mapped[str | None] = mapped_column(String(100), nullable=True)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, default=5000)
     auto_create_target: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # cdc only: write the append-only <table>_raw history table (False for flat reference tables)
+    keep_history: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, server_default=text("true"))
+    # cdc only: TTL on <table>_raw in months; NULL keeps history forever
+    retention_months: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     columns: Mapped[list["BatchFeedColumn"]] = relationship(
         back_populates="feed",

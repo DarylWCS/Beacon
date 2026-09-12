@@ -2,7 +2,7 @@
 
 This guide covers the DB2 configuration required to enable Change Data Capture (CDC) via Debezium for the Control Tower pipeline.
 
-**Target Database:** CSNXCQA on 34.60.17.146:50000
+**Target Database:** CLICKS on 34.60.17.146:50000
 
 ---
 
@@ -139,7 +139,7 @@ export DB2_HOST=34.60.17.146
 export DB2_PORT=50000
 export DB2_USER=db2inst1
 export DB2_PASSWORD=WC55pwd1
-export DB2_DATABASE=CSNXCQA
+export DB2_DATABASE=CLICKS
 export KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 
 envsubst < ct_csnx/debezium/connector-config.json | curl -X POST \

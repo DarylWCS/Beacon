@@ -5,7 +5,7 @@ An event-driven real-time KPI processing system for warehouse management. Contro
 ## Architecture
 
 ```
-DB2 (CSNXCQA)                                          Cloud SQL (PostgreSQL)
+DB2 (CLICKS)                                           Cloud SQL (PostgreSQL)
      |                                                  +-----------------+
      v                                                  | ct_config       |
 +-------------+     +--------+     +--------------+     | (mappings, etc) |
@@ -144,7 +144,7 @@ ct/
 | `ct_config` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Configuration store (event types, CDC mappings, accumulators, metrics) |
 | `ct_events` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Event audit log (all business events) |
 | `ct_data` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Accumulator running values |
-| `CSNXCQA` | DB2 (`34.60.17.146:50000`) | Source warehouse data (read-only via CDC) |
+| `CLICKS` | DB2 (`34.60.17.146:50000`) | Source warehouse data (read-only via CDC) |
 
 ## Key Concepts
 

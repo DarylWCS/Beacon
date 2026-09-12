@@ -6,7 +6,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│                          DB2 (CSNXCQA)                                  │
+│                          DB2 (CLICKS)                                   │
 │                                                                         │
 │  Source Tables: SCWT_TASK, SCWT_ITEM_MOVEMENT, SCWT_ADJUSTMENT,        │
 │                 SCWT_ASSIGN_DETAIL, SCWT_ASSIGN_HEADER                 │

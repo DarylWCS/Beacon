@@ -62,7 +62,7 @@ class FeedRunner:
                 self._cancel_flags.pop(feed.id, None)
 
     def _run_inner(self, feed: BatchFeed, triggered_by: str, cancel: threading.Event) -> dict:
-        if feed.load_mode not in ("full_refresh", "incremental", "snapshot_append"):
+        if feed.load_mode not in ("full_refresh", "incremental", "snapshot_append", "cdc"):
             raise ValueError(f"Unknown load_mode: {feed.load_mode!r}")
 
         config_conn = get_config_connection(self._config)
@@ -338,6 +338,8 @@ def _build_snapshot(feed: BatchFeed) -> dict:
         "schedule_cron": feed.schedule_cron,
         "batch_size": feed.batch_size,
         "auto_create_target": feed.auto_create_target,
+        "keep_history": feed.keep_history,
+        "retention_months": feed.retention_months,
         "column_count": len(feed.columns),
         "feed_updated_at": feed.updated_at,
     }

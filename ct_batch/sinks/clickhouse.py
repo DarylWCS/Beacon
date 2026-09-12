@@ -1,10 +1,14 @@
 """ClickHouseSink — batch-feed sink writing to ClickHouse Cloud.
 
-Supports all three load modes:
+Supports all four load modes:
   - snapshot_append: ReplacingMergeTree partitioned by snapshot_date,
     DROP PARTITION today, INSERT.
   - full_refresh:    MergeTree staging swap via EXCHANGE TABLES.
   - incremental:     ReplacingMergeTree(_version), insert-only.
+  - cdc:             one-time *seed* of a replica feed. Streams the source table
+    into <table>_current at version 0 (and <table>_raw as op 'R' when the feed
+    keeps history). The tables are owned and created by ct-replica-*; the seed
+    refuses to run until they exist.
 
 `feed.target_schema` maps to a ClickHouse database; `feed.target_table`
 maps to a ClickHouse table. Identifiers are always backtick-quoted
@@ -118,6 +122,8 @@ class ClickHouseSink:
             return self._begin_full_refresh(feed, ctx)
         if feed.load_mode == "incremental":
             return self._begin_incremental(feed, ctx)
+        if feed.load_mode == "cdc":
+            return self._begin_cdc_seed(feed, ctx)
         raise ValueError(f"ClickHouseSink does not support load_mode={feed.load_mode!r}")
 
     def write_batch(self, feed, ctx: RunContext, rows: list[dict]) -> int:
@@ -129,12 +135,14 @@ class ClickHouseSink:
             return self._write_full_refresh(feed, ctx, rows)
         if feed.load_mode == "incremental":
             return self._write_incremental(feed, ctx, rows)
+        if feed.load_mode == "cdc":
+            return self._write_cdc_seed(feed, ctx, rows)
         raise ValueError(f"ClickHouseSink does not support load_mode={feed.load_mode!r}")
 
     def commit_run(self, feed, ctx: RunContext) -> None:
         if feed.load_mode == "full_refresh":
             return self._commit_full_refresh(feed, ctx)
-        # snapshot_append and incremental commit per-batch
+        # snapshot_append, incremental and cdc seed commit per-batch
 
     def rollback_run(self, feed, ctx: RunContext) -> None:
         if feed.load_mode == "full_refresh":
@@ -295,3 +303,46 @@ class ClickHouseSink:
         ]
         self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
         return len(tuples)
+
+    # ---- cdc seed ------------------------------------------------------
+    #
+    # The replica writers (ct-replica-current / ct-replica-raw) own the table
+    # DDL. The seed only inserts, at version 0 so any change captured by CDC --
+    # before, during or after the seed -- outranks it in the ReplacingMergeTree.
+
+    @staticmethod
+    def _cdc_tables(feed) -> list[str]:
+        tables = [f"{feed.target_table}_current"]
+        if getattr(feed, "keep_history", True):
+            tables.append(f"{feed.target_table}_raw")
+        return tables
+
+    def _begin_cdc_seed(self, feed, ctx: RunContext) -> None:
+        db = feed.target_schema
+        missing = [t for t in self._cdc_tables(feed) if not self._table_exists(db, t)]
+        if missing:
+            raise RuntimeError(
+                f"cdc seed: {db}.{', '.join(missing)} do(es) not exist yet. Enable the feed and wait "
+                f"for ct-replica-current/ct-replica-raw to create the tables, then seed."
+            )
+        ctx.seed_at = datetime.now(tz=timezone.utc)
+        logger.info("ClickHouse cdc seed: %s.%s ready (tables=%s)", db, feed.target_table, self._cdc_tables(feed))
+
+    def _write_cdc_seed(self, feed, ctx: RunContext, rows: list[dict]) -> int:
+        db = feed.target_schema
+        base = feed.target_table
+        cols = [c.target_column for c in feed.columns]
+        seed_at = ctx.seed_at
+
+        current = [tuple(r.get(c) for c in cols) + (0, 0, seed_at) for r in rows]
+        self._client.insert(
+            f"{_q(db)}.{_q(base + '_current')}", current,
+            column_names=cols + ["_commitseq", "is_deleted", "_captured_at"],
+        )
+        if getattr(feed, "keep_history", True):
+            raw = [tuple(r.get(c) for c in cols) + ("R", 0, 0, seed_at) for r in rows]
+            self._client.insert(
+                f"{_q(db)}.{_q(base + '_raw')}", raw,
+                column_names=cols + ["_op", "_commitseq", "_intentseq", "_captured_at"],
+            )
+        return len(rows)

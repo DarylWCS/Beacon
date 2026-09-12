@@ -84,6 +84,10 @@ def _order_by(feed: Feed, *extra: str) -> str:
     return "(" + ", ".join(keys) + ")"
 
 
+# Views are CREATE OR REPLACE, not IF NOT EXISTS: ClickHouse expands a view's SELECT *
+# into a fixed column list when the view is created, so a column added to the table
+# later is invisible through the view until it is recreated. Replacing on every
+# ensure() is metadata-only and keeps v_/vh_ in step with drift ALTERs.
 def build_raw_ddl(feed: Feed) -> list[str]:
     db = _q(feed.target_schema)
     table = f"{db}.{_q(raw_table(feed))}"
@@ -108,7 +112,7 @@ def build_raw_ddl(feed: Feed) -> list[str]:
         f"SETTINGS non_replicated_deduplication_window = {DEDUP_WINDOW}"
     )
     view = (
-        f"CREATE VIEW IF NOT EXISTS {db}.{_q(history_view(feed))} AS\n"
+        f"CREATE OR REPLACE VIEW {db}.{_q(history_view(feed))} AS\n"
         f"SELECT * FROM {table} ORDER BY `_commitseq`, `_intentseq`"
     )
     return [create, view]
@@ -129,7 +133,7 @@ def build_current_ddl(feed: Feed) -> list[str]:
         f"SETTINGS non_replicated_deduplication_window = {DEDUP_WINDOW}"
     )
     view = (
-        f"CREATE VIEW IF NOT EXISTS {db}.{_q(current_view(feed))} AS\n"
+        f"CREATE OR REPLACE VIEW {db}.{_q(current_view(feed))} AS\n"
         f"SELECT * EXCEPT (`_commitseq`, `_captured_at`, `is_deleted`)\n"
         f"FROM {table} FINAL\n"
         f"WHERE `is_deleted` = 0"

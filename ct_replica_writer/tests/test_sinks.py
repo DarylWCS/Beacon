@@ -126,5 +126,7 @@ def test_ensure_creates_db_tables_views_and_adds_missing_columns():
     RawSink(_Cfg(), client).ensure(FEED)
     assert client.commands[0] == "CREATE DATABASE IF NOT EXISTS `ct_master`"
     assert client.commands[1].startswith("CREATE TABLE IF NOT EXISTS `ct_master`.`scwt_task_raw`")
-    assert client.commands[2].startswith("CREATE VIEW IF NOT EXISTS `ct_master`.`vh_scwt_task`")
-    assert client.commands[3] == "ALTER TABLE `ct_master`.`scwt_task_raw` ADD COLUMN IF NOT EXISTS `status` Nullable(String)"
+    # drift ALTER must precede the view: ClickHouse freezes a view's column list at creation
+    assert client.commands[2] == "ALTER TABLE `ct_master`.`scwt_task_raw` ADD COLUMN IF NOT EXISTS `status` Nullable(String)"
+    assert client.commands[3].startswith("CREATE OR REPLACE VIEW `ct_master`.`vh_scwt_task`")
+    assert len(client.commands) == 4

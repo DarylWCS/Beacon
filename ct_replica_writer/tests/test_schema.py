@@ -42,7 +42,7 @@ def test_raw_ddl_shape():
     for meta in ("`_op` LowCardinality(String)", "`_commitseq` UInt128", "`_intentseq` UInt128",
                  "`_captured_at` DateTime64(3)", "`_ingested_at` DateTime DEFAULT now()"):
         assert meta in create
-    assert view.startswith("CREATE VIEW IF NOT EXISTS `ct_master`.`vh_scwt_task`")
+    assert view.startswith("CREATE OR REPLACE VIEW `ct_master`.`vh_scwt_task`")
     assert "ORDER BY `_commitseq`, `_intentseq`" in view
 
 

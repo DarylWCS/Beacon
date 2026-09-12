@@ -99,15 +99,20 @@ class _Sink:
         return {r[0] for r in res.result_rows}
 
     def _ensure(self, feed: Feed, table: str, ddl: list[str]) -> None:
+        """ddl[0] creates the table; the rest are views. Order matters: the table first,
+        then any drift ALTERs, then the views -- ClickHouse fixes a view's column list at
+        creation, so views must be (re)built after the table has all its columns."""
+        create_table, *views = ddl
         self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(feed.target_schema)}")
-        for sql in ddl:
-            self._client.command(sql)
+        self._client.command(create_table)
         # schema drift: a column added to the feed mapping after the table was created
         existing = self._existing_columns(feed.target_schema, table)
         for col in feed.columns:
             if col.target_column not in existing:
                 self._client.command(build_add_column(feed, table, col))
                 logger.info("Added column %s to %s.%s", col.target_column, feed.target_schema, table)
+        for sql in views:
+            self._client.command(sql)
 
     # -- insert ---
 

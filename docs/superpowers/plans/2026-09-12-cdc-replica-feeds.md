@@ -425,10 +425,10 @@
 
 ### Task 15: `SCWT_TASK` end to end (v0.9 step 6)
 
-- [ ] **Step 1:** Confirm registration: `SELECT SOURCE_TABLE, CD_TABLE FROM ASN.IBMSNAP_REGISTER WHERE SOURCE_TABLE='SCWT_TASK'` returns a row; capture is running.
-- [ ] **Step 2:** In the Config UI create feed `scwt_task_replica`: source `CSNX.SCWT_TASK`, introspect columns, PK `TASK_ID` (confirm against `SYSCAT.KEYCOLUSE`), target `clickhouse` / `ct_master` / `scwt_task`, mode `cdc`, keep history on, retention 36. Save, enable.
-- [ ] **Step 3:** Within 60 s: `cdc-service` logs discovery; both writers log `ensure` for `ct_master.scwt_task_current` / `_raw`; `SHOW TABLES FROM ct_master` lists both tables and both views.
-- [ ] **Step 4:** Click **Seed now**. `batch_feed_runs` shows `success`, `rows_written` = `SELECT COUNT(*) FROM CSNX.SCWT_TASK`.
+- [x] **Step 1:** Confirm registration: `SELECT SOURCE_TABLE, CD_TABLE FROM ASN.IBMSNAP_REGISTER WHERE SOURCE_TABLE='SCWT_TASK'` returns a row; capture is running.
+- [x] **Step 2:** In the Config UI create feed `scwt_task_replica`: source `CSNX.SCWT_TASK`, introspect columns, PK `TASK_ID` (confirm against `SYSCAT.KEYCOLUSE`), target `clickhouse` / `ct_master` / `scwt_task`, mode `cdc`, keep history on, retention 36. Save, enable.
+- [x] **Step 3:** Within 60 s: `cdc-service` logs discovery; both writers log `ensure` for `ct_master.scwt_task_current` / `_raw`; `SHOW TABLES FROM ct_master` lists both tables and both views.
+- [x] **Step 4:** Click **Seed now**. `batch_feed_runs` shows `success`, `rows_written` = `SELECT COUNT(*) FROM CSNX.SCWT_TASK`.
 - [ ] **Step 5:** Verify:
   ```sql
   SELECT count() FROM ct_master.v_scwt_task;                       -- = DB2 count
@@ -450,3 +450,21 @@
 - Config UI panels for `ct.cdc.status` / `ct.replica.status.*`.
 - Postgres `OffsetStore`.
 - The same PEL-drain fix for `ct_writer` and `ct_event_store` (they share the defect).
+
+---
+
+## Pilot findings (2026-09-12, `SCWT_TASK` on `CLICKS`)
+
+Result: seed of 221,851 rows in 92 s; `v_scwt_task` = DB2 count; 500-row keyed sample, all 125 columns, 0 mismatches. Steps 5 (live update/delete through `ct.replica`) and 6 (poller restart with no gap) still need a write on `CLICKS`.
+
+Fixed during the pilot (all with tests):
+
+1. **`ct_batch/sinks/clickhouse.py` — value coercion for every ClickHouse write path.** DB2 `TIME` arrives as `datetime.time` and the type map sends it to `String`; clickhouse-connect 1.8 cannot encode it (`'datetime.time' object has no attribute 'encode'`). Values bound for `String` columns are now ISO-formatted; `Date` values are clamped to 1970-01-01..2149-06-06 and `DateTime64` to 1900..2299, which is what the server itself does on its input path. `COMPLETE_DATE` on `CLICKS` holds 9 impossible dates (`0001-07-01`, `8026-08-04`, ...) that would otherwise fail a batch. This also affects the 121 existing `full_refresh` ClickHouse feeds: `clickhouse-connect` is unpinned (`>=0.7.0`) and the 26 Aug success ran an older version. **Recommend pinning** `clickhouse-connect==1.8.0` in `ct_batch`, `ct_replica_writer`, `ct_writer`, `ct_event_store`, `ct_api`.
+2. **`ct_replica_writer/schema.py` — views are `CREATE OR REPLACE`.** ClickHouse expands a view's `SELECT *` at creation; `IF NOT EXISTS` left `v_`/`vh_` frozen without columns added by drift `ALTER`s.
+3. **`ct_replica_writer/sinks.py` — `_ensure` order is table, drift `ALTER`s, then views**, so a rebuilt view sees the new columns in the same reconcile.
+
+Found, not changed:
+
+- The existing `csnx-scwt_task` mapping (copied for the pilot) has drifted from `CLICKS`: it names `SCHEDULE_TASK` and `TASK_SUB_TYPE`, which do not exist there, and omits `AVL_QTY_IMPACT` and `TASK_CREATE_SEQ`. The runner writes a missing source column as NULL silently; the pilot feed was corrected via the API, the batch feed was left alone. Worth a warning in `runner._map_row` when a mapped source column is absent from the fetched row, and a re-introspect of the 121 feeds against `CLICKS`.
+- The two phantom columns remain on `ct_master.scwt_task_*` as all-NULL columns (column removal is not automated by design).
+- `cdc-service` writes `ct.cdc.status` only when a poll returns rows, so an idle table has no status entry; a periodic heartbeat would make "idle" distinguishable from "dead".

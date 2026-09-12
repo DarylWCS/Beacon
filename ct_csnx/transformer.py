@@ -135,6 +135,25 @@ def _check_trigger(
     return True
 
 
+# Fixed namespace for CT business-event ids. Do not change: ids must stay stable across releases.
+_EVENT_ID_NS = uuid.UUID("6f1c3a2e-4b9d-4c1e-9a7f-2d8e5b0c1a3f")
+
+
+def deterministic_event_id(mapping_id: str, cd: dict | None) -> str:
+    """Same CD row through the same mapping -> same event_id.
+
+    Offsets are persisted and advanced only after publish, so a crash in between
+    re-emits a batch. Downstream ReplacingMergeTree(event_id) tables collapse the
+    replay only if the id is a function of the source row rather than a fresh uuid4.
+    `cd` is absent for events that did not come from a CD row (e.g. the simulator),
+    which keep a random id.
+    """
+    if not cd:
+        return str(uuid.uuid4())
+    key = f"{mapping_id}:{cd.get('schema')}.{cd.get('table')}:{cd.get('commitseq')}:{cd.get('intentseq')}"
+    return str(uuid.uuid5(_EVENT_ID_NS, key))
+
+
 def transform_event(
     debezium_event: dict,
     mapping: CDCMapping,
@@ -196,7 +215,7 @@ def transform_event(
     # Build the business event
     event: dict = {
         "event_type": mapping.event_type,
-        "event_id": str(uuid.uuid4()),
+        "event_id": deterministic_event_id(mapping.id, debezium_event.get("cd")),
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "source": f"{mapping.source_schema.lower()}.{mapping.source_table.lower()}",
     }

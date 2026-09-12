@@ -25,3 +25,12 @@ class Config:
     # Redis
     redis_url: str = field(default_factory=lambda: os.getenv("REDIS_URL", "redis://localhost:6379"))
     output_stream: str = field(default_factory=lambda: os.getenv("OUTPUT_STREAM", "ct.events"))
+
+    # Replica feeds (batch feeds with load_mode=cdc) -- one shared stream, one entry per CD row
+    replica_stream: str = field(default_factory=lambda: os.getenv("REPLICA_STREAM", "ct.replica"))
+    replica_batch_rows: int = field(default_factory=lambda: int(os.getenv("REPLICA_BATCH_ROWS", "5000")))
+    replica_stream_maxlen: int = field(default_factory=lambda: int(os.getenv("REPLICA_STREAM_MAXLEN", "5000000")))
+
+    # Per-CD-table offsets and status, persisted in Redis hashes
+    offsets_key: str = field(default_factory=lambda: os.getenv("OFFSETS_KEY", "ct.cdc.offsets"))
+    status_key: str = field(default_factory=lambda: os.getenv("STATUS_KEY", "ct.cdc.status"))

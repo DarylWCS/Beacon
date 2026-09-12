@@ -103,3 +103,56 @@ def test_commit_and_rollback_are_noops_for_cdc():
     sink.commit_run(feed, ctx)
     sink.rollback_run(feed, ctx)
     assert client.commands == before
+
+
+def test_time_and_other_non_str_values_are_coerced_for_string_columns():
+    """DB2 TIME arrives as datetime.time; ClickHouse has no time type so the column is
+    String, and clickhouse-connect cannot encode a time object. Ints headed for Int
+    columns must be left alone."""
+    from datetime import date, time
+
+    client = _client_with_tables("scwt_task_current", "scwt_task_raw")
+    sink = _new_sink_with_client(client)
+    feed = _CdcFeedStub(columns=[
+        _ColStub("TASK_ID", "task_id", "INTEGER", nullable=False, is_primary_key=True),
+        _ColStub("START_TM", "start_tm", "time", nullable=True),      # -> String
+        _ColStub("NOTE", "note", "text", nullable=True),              # -> String
+        _ColStub("QTY", "qty", "INTEGER", nullable=True),
+    ])
+    ctx = RunContext()
+    sink.begin_run(feed, ctx)
+    sink.write_batch(feed, ctx, [
+        {"task_id": 1, "start_tm": time(14, 3, 11), "note": date(2026, 9, 12), "qty": 5},
+        {"task_id": 2, "start_tm": None, "note": "plain", "qty": None},
+    ])
+    rows = client.inserts[0]["rows"]
+    assert rows[0][:4] == (1, "14:03:11", "2026-09-12", 5)
+    assert rows[1][:4] == (2, None, "plain", None)
+
+
+def test_out_of_range_dates_are_clamped_like_clickhouse_saturates():
+    """DB2 holds impossible dates (0001-07-01, 8026-08-04); ClickHouse Date spans
+    1970-01-01..2149-06-06 and the server saturates on its own input path, so the
+    Python path must do the same rather than fail the batch."""
+    from datetime import date, datetime
+
+    client = _client_with_tables("scwt_task_current", "scwt_task_raw")
+    sink = _new_sink_with_client(client)
+    feed = _CdcFeedStub(columns=[
+        _ColStub("TASK_ID", "task_id", "INTEGER", nullable=False, is_primary_key=True),
+        _ColStub("COMPLETE_DATE", "complete_date", "date", nullable=True),
+        _ColStub("UPD_TS", "upd_ts", "timestamp", nullable=True),
+    ])
+    ctx = RunContext()
+    sink.begin_run(feed, ctx)
+    sink.write_batch(feed, ctx, [
+        {"task_id": 1, "complete_date": date(1, 7, 1), "upd_ts": datetime(1, 1, 1)},
+        {"task_id": 2, "complete_date": date(8026, 8, 4), "upd_ts": datetime(9999, 12, 31, 23, 59, 59)},
+        {"task_id": 3, "complete_date": date(2026, 8, 25), "upd_ts": datetime(2026, 8, 25, 14, 3, 11)},
+        {"task_id": 4, "complete_date": None, "upd_ts": None},
+    ])
+    rows = client.inserts[0]["rows"]
+    assert rows[0][1:3] == (date(1970, 1, 1), datetime(1900, 1, 1))
+    assert rows[1][1:3] == (date(2149, 6, 6), datetime(2299, 12, 31, 23, 59, 59, 999000))
+    assert rows[2][1:3] == (date(2026, 8, 25), datetime(2026, 8, 25, 14, 3, 11))
+    assert rows[3][1:3] == (None, None)

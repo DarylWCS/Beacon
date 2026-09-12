@@ -69,6 +69,65 @@ def _q(ident: str) -> str:
     return "`" + ident.replace("`", "``") + "`"
 
 
+# ClickHouse value ranges. The server itself saturates out-of-range dates on input
+# (toDate('0001-01-01') = 1970-01-01), so clamping here keeps the Python insert path
+# consistent with the JSONEachRow path the replica writers use.
+_DATE_MIN, _DATE_MAX = date(1970, 1, 1), date(2149, 6, 6)
+_DT64_MIN = datetime(1900, 1, 1)
+_DT64_MAX = datetime(2299, 12, 31, 23, 59, 59, 999000)
+
+
+def _coerce_string(value):
+    """DB2 delivers TIME as datetime.time (and may deliver other non-str values for
+    columns we map to String); clickhouse-connect can only encode str into a String
+    column. Times/dates use ISO form so the text sorts and parses sensibly."""
+    if value is None or isinstance(value, str):
+        return value
+    iso = getattr(value, "isoformat", None)
+    return iso() if callable(iso) else str(value)
+
+
+def _coerce_date(value):
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return min(max(value, _DATE_MIN), _DATE_MAX)
+    return value
+
+
+def _coerce_datetime(value):
+    if isinstance(value, datetime):
+        naive = value.replace(tzinfo=None) if value.tzinfo is not None else value
+        clamped = min(max(naive, _DT64_MIN), _DT64_MAX)
+        return clamped.replace(tzinfo=value.tzinfo) if value.tzinfo is not None else clamped
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day) if _DT64_MIN.date() <= value <= _DT64_MAX.date() \
+            else (_DT64_MIN if value < _DT64_MIN.date() else _DT64_MAX)
+    return value
+
+
+def _coercers(columns) -> dict:
+    """target_column -> coercer, for columns whose ClickHouse type needs one."""
+    out = {}
+    for c in columns:
+        base = _to_clickhouse_type(c.target_type, False)
+        if base == "String":
+            out[c.target_column] = _coerce_string
+        elif base == "Date":
+            out[c.target_column] = _coerce_date
+        elif base.startswith("DateTime64"):
+            out[c.target_column] = _coerce_datetime
+    return out
+
+
+def _row_values(columns, row: dict, coercers: dict) -> tuple:
+    return tuple(
+        coercers[c.target_column](row.get(c.target_column)) if c.target_column in coercers
+        else row.get(c.target_column)
+        for c in columns
+    )
+
+
 class ClickHouseSink:
     """ClickHouse sink supporting snapshot_append, full_refresh, incremental.
 
@@ -174,10 +233,8 @@ class ClickHouseSink:
         snap_col = feed.snapshot_date_column or "snapshot_date"
         col_names = [c.target_column for c in feed.columns] + [snap_col]
         snap_date = ctx.snapshot_date
-        tuples = [
-            tuple(r.get(c.target_column) for c in feed.columns) + (snap_date,)
-            for r in rows
-        ]
+        coercers = _coercers(feed.columns)
+        tuples = [_row_values(feed.columns, r, coercers) + (snap_date,) for r in rows]
         self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
         return len(tuples)
 
@@ -229,7 +286,8 @@ class ClickHouseSink:
         db = feed.target_schema
         stg = f"{feed.target_table}__stg"
         col_names = [c.target_column for c in feed.columns]
-        tuples = [tuple(r.get(c.target_column) for c in feed.columns) for r in rows]
+        coercers = _coercers(feed.columns)
+        tuples = [_row_values(feed.columns, r, coercers) for r in rows]
         self._client.insert(f"{_q(db)}.{_q(stg)}", tuples, column_names=col_names)
         return len(tuples)
 
@@ -297,10 +355,8 @@ class ClickHouseSink:
         table = feed.target_table
         col_names = [c.target_column for c in feed.columns] + ["_version"]
         version = datetime.now(tz=timezone.utc)
-        tuples = [
-            tuple(r.get(c.target_column) for c in feed.columns) + (version,)
-            for r in rows
-        ]
+        coercers = _coercers(feed.columns)
+        tuples = [_row_values(feed.columns, r, coercers) + (version,) for r in rows]
         self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
         return len(tuples)
 
@@ -333,14 +389,16 @@ class ClickHouseSink:
         base = feed.target_table
         cols = [c.target_column for c in feed.columns]
         seed_at = ctx.seed_at
+        coercers = _coercers(feed.columns)
+        values = [_row_values(feed.columns, r, coercers) for r in rows]
 
-        current = [tuple(r.get(c) for c in cols) + (0, 0, seed_at) for r in rows]
+        current = [v + (0, 0, seed_at) for v in values]
         self._client.insert(
             f"{_q(db)}.{_q(base + '_current')}", current,
             column_names=cols + ["_commitseq", "is_deleted", "_captured_at"],
         )
         if getattr(feed, "keep_history", True):
-            raw = [tuple(r.get(c) for c in cols) + ("R", 0, 0, seed_at) for r in rows]
+            raw = [v + ("R", 0, 0, seed_at) for v in values]
             self._client.insert(
                 f"{_q(db)}.{_q(base + '_raw')}", raw,
                 column_names=cols + ["_op", "_commitseq", "_intentseq", "_captured_at"],

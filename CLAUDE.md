@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Control Tower is an event-driven real-time KPI processing system for warehouse management. It captures changes from a DB2 database (CSNXCQA) via SQL Replication CDC, transforms them into business events based on configurable mapping rules, and feeds them into a metrics pipeline.
+Control Tower is an event-driven real-time KPI processing system for warehouse management. It captures changes from a DB2 database (CLICKS) via SQL Replication CDC, transforms them into business events based on configurable mapping rules, and feeds them into a metrics pipeline.
 
 ## Architecture
 
@@ -21,6 +21,7 @@ DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct
 - `cdc-service` -- polls DB2, publishes business events to Redis
 - `ct-event-store` -- persists events to Cloud SQL `ct_events` DB
 - `ct-accumulator` -- updates rolling accumulators in Cloud SQL `ct_data` DB
+- `ct-replica-raw` / `ct-replica-current` -- consume `ct.replica` (rows from `load_mode=cdc` batch feeds) and write per-table ClickHouse replicas (`<t>_raw` history, `<t>_current` latest state)
 
 See `docs/architecture.md` and `docs/docker-services.md` for full details.
 
@@ -33,6 +34,7 @@ See `docs/architecture.md` and `docs/docker-services.md` for full details.
 | `ct_config/` | Config UI -- SPA for managing all configuration | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query |
 | `ct_event_store/` | Persists every business event to Postgres for audit/replay | Python 3.12, redis, Cloud SQL Connector |
 | `ct_accumulator/` | Consumes business events and updates rolling counters/aggregates | Python 3.12, redis, Cloud SQL Connector |
+| `ct_replica_writer/` | Replica writers -- consume `ct.replica` (rows from batch feeds with `load_mode=cdc`) and land them in ClickHouse, batching per table. One image, two deployments: `SINK_MODE=raw` -> `<t>_raw` MergeTree history, `SINK_MODE=current` -> `<t>_current` ReplacingMergeTree | Python 3.12, redis, clickhouse-connect |
 | `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide |
 | `scripts/` | Monitoring scripts for Redis streams |
 
@@ -73,7 +75,7 @@ When running `ct_api` locally against Cloud SQL, the Python Cloud SQL Connector 
 ### DB2 (Source -- warehouse data)
 
 - **Host:** 34.60.17.146:50000
-- **Database:** CSNXCQA
+- **Database:** CLICKS
 - **User:** db2inst1
 - **Password:** WC55pwd1
 - **CDC:** SQL Replication (ASN). Control tables in `ASN` schema, CD tables in `CSNX_CDC` schema.
@@ -154,3 +156,5 @@ cd ct_api && .venv/bin/alembic upgrade head
 - The `trigger_field/trigger_from/trigger_to` columns were added to the `cdc_mappings` PostgreSQL table via direct ALTER TABLE, not Alembic. A migration file exists at `ct_api/alembic/versions/001_add_trigger_fields.py` but Alembic hasn't been formally initialized against the database.
 - All inter-service hostnames in compose are docker DNS names (`redis`, `ct-api`, etc.) -- nothing depends on `host.docker.internal` since every service runs in compose.
 - `ct-accumulator` and `ct-event-store` will crash-loop if the `redis` container is missing (e.g., after a partial `docker compose down`). Recovery: `docker compose up -d redis` then `docker compose restart ct-accumulator ct-event-store`.
+- **CDC replica feeds** (`load_mode=cdc` batch feeds): `cdc-service` polls the table's CD table and publishes one entry per changed row to `ct.replica`; `ct-replica-raw` / `ct-replica-current` write ClickHouse. Poll offsets persist in the Redis hash `ct.cdc.offsets` and only ever point at the end of a complete commit. A new feed's starting rows come from **Seed Now** on the feed's edit page -- enable the feed *first* so capture is already running; seed rows carry version 0 and can never overwrite a real change. Design: `docs/superpowers/specs/2026-09-12-cdc-replica-feeds-design.md`.
+- Business `event_id` is deterministic (uuid5 of mapping id + CD row identity) so a re-polled batch collapses downstream. Events without a CD identity (simulator) keep a random id.

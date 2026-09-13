@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Control Tower Containers</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --navy:#0F3A5F; --blue:#2E7EA8; --green:#5A9B34; --amber:#B8791F; --rose:#B4483C; --violet:#6B5B95;
+  --ink:#1B2B36; --muted:#5C6B75; --faint:#8494A0;
+  --ground:#E9EDF1; --sheet:#FFFFFF; --card:#F4F7FA; --rule:#DCE6EE; --hair:#EAF0F5;
+  --shadow:0 1px 2px rgba(15,58,95,.06), 0 8px 28px rgba(15,58,95,.10);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --navy:#8FC4E8; --blue:#63A9CF; --green:#7FC155; --amber:#D8A44A; --rose:#E08078; --violet:#A99BD1;
+    --ink:#DCE6EE; --muted:#9DAEBA; --faint:#748693;
+    --ground:#0C161D; --sheet:#132029; --card:#18262F; --rule:#2A3B47; --hair:#223038;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --navy:#8FC4E8; --blue:#63A9CF; --green:#7FC155; --amber:#D8A44A; --rose:#E08078; --violet:#A99BD1;
+  --ink:#DCE6EE; --muted:#9DAEBA; --faint:#748693;
+  --ground:#0C161D; --sheet:#132029; --card:#18262F; --rule:#2A3B47; --hair:#223038;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{background:var(--ground); color:var(--ink); font-family:"Source Sans 3",Calibri,"Segoe UI",system-ui,sans-serif;
+  font-size:15px; line-height:1.5; padding-block:28px 60px; padding-inline:18px}
+.stack{display:flex; flex-direction:column; gap:26px; align-items:center}
+.sheet{background:var(--sheet); width:100%; max-width:960px; border:1px solid var(--rule); border-radius:3px; box-shadow:var(--shadow); padding:38px 44px 34px}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif; text-wrap:balance; margin:0}
+h1{font-size:31px; line-height:1.12; color:var(--navy); font-weight:700; letter-spacing:-.01em}
+h2{font-size:18px; color:var(--navy); font-weight:700; margin:28px 0 10px; display:flex; align-items:baseline; gap:10px}
+h2 .n{font-family:"IBM Plex Mono",monospace; font-size:12px; color:var(--faint); font-weight:400}
+h3{font-size:14.5px; font-weight:700; margin:0}
+p{margin:0 0 10px; max-width:70ch}
+.eyebrow{font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--blue); margin:0 0 8px}
+.standfirst{color:var(--muted); font-size:15.5px; max-width:66ch; margin:9px 0 0}
+.meta{display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:16px; padding-top:13px; border-top:2px solid var(--navy); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums}
+.meta b{color:var(--ink); font-weight:600}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace; font-size:.88em}
+code{background:var(--card); padding:1px 4px; border-radius:2px; color:var(--navy)}
+figure{margin:14px 0 4px} figcaption{font-size:11.5px; color:var(--faint); margin-top:8px; max-width:80ch}
+.diagram{width:100%; height:auto; display:block} .diagram-wrap{overflow-x:auto}
+
+/* container cards */
+.group{border-top:2px solid var(--rule); padding-top:4px}
+.group.infra{border-top-color:var(--navy)} .group.control{border-top-color:var(--blue)} .group.capture{border-top-color:var(--green)}
+.group.events{border-top-color:var(--violet)} .group.replica{border-top-color:var(--green)} .group.batch{border-top-color:var(--amber)}
+.cards{display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin:10px 0 4px}
+.cards.three{grid-template-columns:repeat(3,1fr)}
+.c{background:var(--card); border:1px solid var(--rule); border-radius:3px; padding:12px 14px 12px; display:flex; flex-direction:column; gap:6px}
+.c .head{display:flex; justify-content:space-between; align-items:baseline; gap:10px}
+.c .head h3{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace; font-size:13.5px; font-weight:500; color:var(--navy)}
+.c .port{font-family:"IBM Plex Mono",monospace; font-size:11px; color:var(--muted); white-space:nowrap}
+.c p{font-size:13px; margin:0; max-width:none}
+.c dl{margin:2px 0 0; display:grid; grid-template-columns:auto 1fr; gap:2px 10px; font-size:12px}
+.c dt{color:var(--faint); text-transform:uppercase; letter-spacing:.06em; font-size:10.5px; padding-top:2px}
+.c dd{margin:0; color:var(--muted)}
+.c dd .mono{font-size:11.5px; color:var(--ink)}
+
+table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px}
+.t th,.t td{text-align:left; padding:7px 10px; vertical-align:top; border-bottom:1px solid var(--hair)}
+.t thead th{font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--rule); font-weight:700}
+.t tbody tr:last-child td{border-bottom:none}
+.table-wrap{overflow-x:auto}
+.chain{font-family:"IBM Plex Mono",monospace; font-size:12.5px; background:var(--card); border:1px solid var(--rule); border-radius:3px; padding:10px 14px; overflow-x:auto; white-space:pre; margin:8px 0}
+.callout{border-left:3px solid var(--amber); background:var(--card); padding:11px 14px; margin:14px 0 0; font-size:13.5px}
+.foot{margin-top:22px; padding-top:11px; border-top:1px solid var(--rule); font-size:11.5px; color:var(--faint); display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap}
+@media (max-width:760px){ .sheet{padding:26px 20px} .cards,.cards.three{grid-template-columns:1fr} }
+@media print{ body{background:#fff; padding:0} .sheet{box-shadow:none; border:none; max-width:none; padding:0} }
+</style>
+</head>
+<body>
+<div class="stack">
+<section class="sheet">
+  <p class="eyebrow">Control Tower for Clicks &middot; Reference</p>
+  <h1>Fifteen containers, one compose file</h1>
+  <p class="standfirst">What each container is for, what it reads and writes, and how they depend on each other. Everything runs locally with <span class="mono">docker compose up -d --build</span>; the only external system is the CSnx DB2 database.</p>
+  <div class="meta">
+    <span><b>As of</b> 13 September 2026</span>
+    <span><b>Compose</b> <span class="mono">docker-compose.yml</span></span>
+    <span><b>Source DB</b> DB2 <span class="mono">CLICKS</span> @ 34.60.17.146</span>
+    <span><b>No cloud services</b> Cloud SQL and Snowflake retired</span>
+  </div>
+
+  <h2>How they connect</h2>
+  <figure>
+    <div class="diagram-wrap">
+    <svg class="diagram" viewBox="0 0 900 560" role="img" aria-label="Container map: DB2 feeds cdc-service and ct-batch; cdc-service publishes to Redis streams; seven consumers write ClickHouse and Postgres; ct-api serves two UIs from Postgres">
+      <defs>
+        <marker id="ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="currentColor"/></marker>
+      </defs>
+      <g fill="none" stroke-width="1.4">
+        <!-- DB2 -> capture / batch -->
+        <path d="M150 232 L196 152" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
+        <path d="M150 248 L196 340" stroke="var(--amber)" stroke-dasharray="4 3" marker-end="url(#ah)" color="var(--amber)"/>
+        <!-- cdc-service -> Redis streams -->
+        <path d="M360 140 L401 92" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
+        <path d="M360 158 L401 240" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
+        <!-- Redis -> consumers -->
+        <path d="M525 78 L566 78" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
+        <path d="M525 126 L566 126" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
+        <path d="M525 174 L566 174" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
+        <path d="M525 222 L566 222" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
+        <path d="M525 270 L566 270" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
+        <path d="M525 330 L566 330" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
+        <path d="M525 378 L566 378" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
+        <!-- router re-publishes per-type streams -->
+        <path d="M570 92 C 548 92, 548 150, 529 150" stroke="var(--violet)" stroke-dasharray="3 3" marker-end="url(#ah)" color="var(--violet)"/>
+        <!-- consumers -> stores -->
+        <path d="M730 126 L766 126" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
+        <path d="M730 174 L766 174" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
+        <path d="M730 222 L766 222" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
+        <path d="M730 270 L766 270" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
+        <path d="M730 330 L766 330" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
+        <path d="M730 378 L766 378" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
+        <!-- batch -> ClickHouse / Postgres -->
+        <path d="M360 347 L380 347 L380 520 L890 520 L890 175 L884 175" stroke="var(--amber)" stroke-dasharray="4 3" marker-end="url(#ah)" color="var(--amber)"/>
+        <path d="M360 359 L390 359 L390 512 L790 512 L790 414" stroke="var(--amber)" stroke-dasharray="4 3" marker-end="url(#ah)" color="var(--amber)"/>
+        <!-- UIs -> api -> Postgres -->
+        <path d="M360 472 L396 472" stroke="var(--blue)" marker-end="url(#ah)" color="var(--blue)"/>
+        <path d="M360 520 L440 520 L440 498" stroke="var(--blue)" marker-end="url(#ah)" color="var(--blue)"/>
+        <path d="M560 465 L830 465 L830 414" stroke="var(--blue)" marker-end="url(#ah)" color="var(--blue)"/>
+      </g>
+      <g font-family="'Source Sans 3',sans-serif" font-size="11.5" fill="var(--ink)">
+        <!-- DB2 -->
+        <rect x="10" y="215" width="140" height="50" rx="3" fill="var(--card)" stroke="var(--rule)"/>
+        <text x="80" y="235" text-anchor="middle" font-weight="700">DB2 CLICKS</text>
+        <text x="80" y="250" text-anchor="middle" fill="var(--muted)" font-size="10.5">CSnx source &middot; ASN capture</text>
+        <!-- capture -->
+        <rect x="200" y="120" width="160" height="54" rx="3" fill="var(--card)" stroke="var(--green)"/>
+        <text x="280" y="140" text-anchor="middle" font-weight="700">cdc-service</text>
+        <text x="280" y="155" text-anchor="middle" fill="var(--muted)" font-size="10.5">polls CD tables every 1 s</text>
+        <text x="280" y="167" text-anchor="middle" fill="var(--muted)" font-size="10.5">events + replica rows</text>
+        <!-- batch -->
+        <rect x="200" y="320" width="160" height="54" rx="3" fill="var(--card)" stroke="var(--amber)"/>
+        <text x="280" y="340" text-anchor="middle" font-weight="700">ct-batch</text>
+        <text x="280" y="355" text-anchor="middle" fill="var(--muted)" font-size="10.5">cron feeds &middot; cdc seeds</text>
+        <text x="280" y="367" text-anchor="middle" fill="var(--muted)" font-size="10.5">control plane :8002</text>
+        <!-- Redis -->
+        <rect x="405" y="60" width="120" height="340" rx="3" fill="var(--card)" stroke="var(--violet)"/>
+        <text x="465" y="80" text-anchor="middle" font-weight="700">redis</text>
+        <text x="465" y="96" text-anchor="middle" font-size="10.5" fill="var(--violet)">ct.events</text>
+        <text x="465" y="154" text-anchor="middle" font-size="10.5" fill="var(--violet)">ct.events.&lt;type&gt;</text>
+        <text x="465" y="244" text-anchor="middle" font-size="10.5" fill="var(--green)">ct.replica</text>
+        <text x="465" y="370" text-anchor="middle" font-size="10" fill="var(--muted)">hashes: ct.cdc.offsets</text>
+        <text x="465" y="383" text-anchor="middle" font-size="10" fill="var(--muted)">ct.cdc.status, ct.replica.status.*</text>
+        <!-- consumers -->
+        <g font-size="11">
+          <rect x="570" y="60" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="82" text-anchor="middle">ct-router</text>
+          <rect x="570" y="108" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="130" text-anchor="middle">ct-writer</text>
+          <rect x="570" y="156" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="178" text-anchor="middle">ct-event-store-clickhouse</text>
+          <rect x="570" y="204" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--green)"/><text x="650" y="226" text-anchor="middle">ct-replica-raw</text>
+          <rect x="570" y="252" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--green)"/><text x="650" y="274" text-anchor="middle">ct-replica-current</text>
+          <rect x="570" y="312" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="334" text-anchor="middle">ct-accumulator</text>
+          <rect x="570" y="360" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="382" text-anchor="middle">ct-entity</text>
+        </g>
+        <!-- stores -->
+        <rect x="770" y="60" width="110" height="230" rx="3" fill="var(--card)" stroke="var(--navy)"/>
+        <text x="825" y="80" text-anchor="middle" font-weight="700">clickhouse</text>
+        <text x="825" y="120" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_events</text>
+        <text x="825" y="133" text-anchor="middle" font-size="10" fill="var(--faint)">events, &lt;type&gt;_raw/_current</text>
+        <text x="825" y="216" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_master</text>
+        <text x="825" y="229" text-anchor="middle" font-size="10" fill="var(--faint)">&lt;table&gt;_raw / _current</text>
+        <text x="825" y="274" text-anchor="middle" font-size="10" fill="var(--faint)">:8123 &middot; :9000</text>
+        <rect x="770" y="300" width="110" height="110" rx="3" fill="var(--card)" stroke="var(--navy)"/>
+        <text x="825" y="320" text-anchor="middle" font-weight="700">postgres</text>
+        <text x="825" y="345" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_data</text>
+        <text x="825" y="358" text-anchor="middle" font-size="10" fill="var(--faint)">accumulators, entities</text>
+        <text x="825" y="380" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_config</text>
+        <text x="825" y="393" text-anchor="middle" font-size="10" fill="var(--faint)">all configuration &middot; :5432</text>
+        <!-- control plane -->
+        <rect x="200" y="450" width="160" height="44" rx="3" fill="var(--card)" stroke="var(--blue)"/>
+        <text x="280" y="468" text-anchor="middle" font-weight="700">ct-config</text>
+        <text x="280" y="483" text-anchor="middle" fill="var(--muted)" font-size="10.5">Config UI :5173</text>
+        <rect x="200" y="500" width="160" height="40" rx="3" fill="var(--card)" stroke="var(--blue)"/>
+        <text x="280" y="517" text-anchor="middle" font-weight="700">ct-ui</text>
+        <text x="280" y="531" text-anchor="middle" fill="var(--muted)" font-size="10.5">Atlas dashboards :5174</text>
+        <rect x="400" y="450" width="160" height="44" rx="3" fill="var(--card)" stroke="var(--blue)"/>
+        <text x="480" y="468" text-anchor="middle" font-weight="700">ct-api</text>
+        <text x="480" y="483" text-anchor="middle" fill="var(--muted)" font-size="10.5">FastAPI :8001 &middot; config for every service</text>
+        <text x="570" y="548" font-size="10" fill="var(--faint)">Not drawn: every worker reads its configuration from ct-api over HTTP.</text>
+      </g>
+    </svg>
+    </div>
+    <figcaption>Solid green: change data capture. Violet: the business-event pipeline. Green into ClickHouse: the CDC replica path. Amber dashed: scheduled batch loads. Blue: the control plane. Cloud SQL and Snowflake no longer appear; Postgres is the <span class="mono">postgres</span> container.</figcaption>
+  </figure>
+
+  <h2>Infrastructure <span class="n">3 containers</span></h2>
+  <div class="group infra"><div class="cards three">
+    <div class="c"><div class="head"><h3>redis</h3><span class="port">:6379</span></div>
+      <p>Message broker. Redis Streams carry every business event and every replicated row; consumer groups give each downstream service its own cursor. Hashes hold the CDC poller's offsets and status.</p>
+      <dl><dt>image</dt><dd><span class="mono">redis:7-alpine</span>, AOF on, volume <span class="mono">redis-data</span></dd><dt>streams</dt><dd><span class="mono">ct.events</span>, <span class="mono">ct.events.&lt;type&gt;</span>, <span class="mono">ct.replica</span>, two DLQs</dd></dl></div>
+    <div class="c"><div class="head"><h3>postgres</h3><span class="port">127.0.0.1:5432</span></div>
+      <p>PostgreSQL 18 holding <span class="mono">ct_config</span> (all configuration) and <span class="mono">ct_data</span> (accumulator values, entity state, Postgres-targeted feed tables). Seeded on first boot from <span class="mono">postgres/seed/</span>; replaced Cloud SQL on 13 Sep 2026.</p>
+      <dl><dt>image</dt><dd><span class="mono">postgres:18-alpine</span>, volume <span class="mono">pgdata</span></dd><dt>role</dt><dd><span class="mono">csnx</span> / <span class="mono">DB_PASSWORD</span></dd></dl></div>
+    <div class="c"><div class="head"><h3>clickhouse</h3><span class="port">:8123 :9000</span></div>
+      <p>Analytical store. <span class="mono">ct_events</span> holds the event audit log and per-type raw/current tables; <span class="mono">ct_master</span> (and other feed-chosen databases) hold the CDC replica tables and batch-loaded copies of DB2 tables.</p>
+      <dl><dt>image</dt><dd><span class="mono">clickhouse-server:head-distroless</span>, volume <span class="mono">clickhouse-data</span></dd><dt>user</dt><dd><span class="mono">ct</span>, full DDL rights</dd></dl></div>
+  </div></div>
+
+  <h2>Control plane <span class="n">3 containers</span></h2>
+  <div class="group control"><div class="cards three">
+    <div class="c"><div class="head"><h3>ct-api</h3><span class="port">:8001</span></div>
+      <p>FastAPI configuration API. Owns every table in <span class="mono">ct_config</span> and is the only writer to it; every other service loads its configuration from here over HTTP and refreshes on an interval. Also serves metric values from ClickHouse and entity reads from <span class="mono">ct_data</span>. Applies schema changes at startup; Alembic stamped at <span class="mono">002</span>.</p>
+      <dl><dt>stack</dt><dd>Python 3.12, SQLAlchemy async + asyncpg, Pydantic v2</dd><dt>needs</dt><dd>postgres (healthy)</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-config</h3><span class="port">:5173</span></div>
+      <p>Configuration UI: event types, CDC mappings, batch feeds (including the <span class="mono">cdc</span> replica mode and Seed Now), accumulators, metrics, entity trackers, named connections. Production build served by nginx, proxying <span class="mono">/api</span> to ct-api and <span class="mono">/batch</span> to ct-batch.</p>
+      <dl><dt>stack</dt><dd>React 19, TypeScript, Vite, Tailwind, TanStack Query, zod</dd><dt>needs</dt><dd>ct-api (healthy)</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-ui</h3><span class="port">:5174</span></div>
+      <p>Atlas operational UI: boards and cards bound to metrics, alerts, groups, user preferences and the assistant. Reads everything through ct-api.</p>
+      <dl><dt>stack</dt><dd>React, nginx</dd><dt>needs</dt><dd>ct-api (healthy)</dd></dl></div>
+  </div></div>
+
+  <h2>Change capture <span class="n">1 container</span></h2>
+  <div class="group capture"><div class="cards">
+    <div class="c"><div class="head"><h3>cdc-service</h3><span class="port">no ports</span></div>
+      <p>The one process that reads DB2. Discovers change-data tables from <span class="mono">ASN.IBMSNAP_REGISTER</span> for every table a CDC mapping or a <span class="mono">cdc</span> feed wants, polls each every second in bounded, commit-aligned batches, and fans each row out twice: through the CDC mappings into business events on <span class="mono">ct.events</span>, and &mdash; for replica feeds &mdash; as a raw row image on <span class="mono">ct.replica</span>. Offsets persist in Redis and advance only after both publishes succeed, so a restart loses nothing.</p>
+      <dl><dt>source</dt><dd><span class="mono">ct_csnx/</span> &middot; ibm_db &middot; currently 9 CD tables</dd><dt>writes</dt><dd><span class="mono">ct.events</span>, <span class="mono">ct.replica</span>, <span class="mono">ct.cdc.offsets</span>, <span class="mono">ct.cdc.status</span></dd><dt>needs</dt><dd>redis, ct-api (healthy)</dd></dl></div>
+    <div class="c" style="justify-content:center"><p style="color:var(--muted)">Business events carry a deterministic <span class="mono">event_id</span> (uuid5 of mapping + change-data row), so a re-polled batch after a crash collapses in every ReplacingMergeTree downstream instead of duplicating.</p></div>
+  </div></div>
+
+  <h2>Event pipeline <span class="n">5 containers</span></h2>
+  <div class="group events"><div class="cards">
+    <div class="c"><div class="head"><h3>ct-router</h3><span class="port">no ports</span></div>
+      <p>Splits the firehose. Reads <span class="mono">ct.events</span> and re-publishes each event to <span class="mono">ct.events.&lt;event_type&gt;</span> so per-type writers scale independently; unparseable messages go to <span class="mono">ct.events._dlq</span> with a reason.</p>
+      <dl><dt>group</dt><dd><span class="mono">ct-router</span></dd><dt>needs</dt><dd>redis</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-writer</h3><span class="port">no ports</span></div>
+      <p>One worker thread per configured event type, consuming <span class="mono">ct.events.&lt;type&gt;</span> into a typed ClickHouse table <span class="mono">ct_events.&lt;type&gt;_raw</span> (columns from the event type's fields), plus an optional <span class="mono">&lt;type&gt;_current</span> latest-state table via materialized view. New event types get tables and workers on the next refresh.</p>
+      <dl><dt>group</dt><dd><span class="mono">ct-writer</span></dd><dt>needs</dt><dd>redis, ct-api, clickhouse</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-event-store-clickhouse</h3><span class="port">no ports</span></div>
+      <p>The audit log. Persists every business event, schema-agnostic (event envelope as JSON), into <span class="mono">ct_events.events</span> for replay and investigation. The Postgres and Snowflake sinks of the same service exist in source but are not deployed.</p>
+      <dl><dt>group</dt><dd><span class="mono">event-store-clickhouse</span></dd><dt>needs</dt><dd>redis, clickhouse</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-accumulator</h3><span class="port">no ports</span></div>
+      <p>Maintains running aggregates (count, sum, avg, min, max, last, distinct) per configured accumulator and group key as events arrive, upserting <span class="mono">ct_data.accumulator_values</span>. These feed the metric formulas the UIs display.</p>
+      <dl><dt>group</dt><dd><span class="mono">accumulator</span></dd><dt>needs</dt><dd>redis, ct-api, postgres</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-entity</h3><span class="port">no ports</span></div>
+      <p>Tracks business entities through their lifecycle: for each entity tracker, applies rules to events and keeps one row per entity in <span class="mono">ct_data.entities</span> (state, timestamps), which ct-api exposes read-only.</p>
+      <dl><dt>group</dt><dd><span class="mono">ct-entity</span></dd><dt>needs</dt><dd>redis, ct-api, postgres</dd></dl></div>
+  </div></div>
+
+  <h2>CDC replication <span class="n">2 containers, one image</span></h2>
+  <div class="group replica"><div class="cards">
+    <div class="c"><div class="head"><h3>ct-replica-raw</h3><span class="port">SINK_MODE=raw</span></div>
+      <p>Consumes <span class="mono">ct.replica</span> and appends every change row &mdash; insert, update, delete, and seed &mdash; to <span class="mono">&lt;db&gt;.&lt;table&gt;_raw</span> (MergeTree, monthly partitions, optional TTL) for feeds that keep history, plus a <span class="mono">vh_&lt;table&gt;</span> history view. Batches per table and flushes on size, age or a memory cap; inserts carry a deduplication token so a retry never duplicates.</p>
+      <dl><dt>group</dt><dd><span class="mono">replica-raw</span></dd><dt>needs</dt><dd>redis, ct-api, clickhouse</dd></dl></div>
+    <div class="c"><div class="head"><h3>ct-replica-current</h3><span class="port">SINK_MODE=current</span></div>
+      <p>Same image, second consumer group. Maintains <span class="mono">&lt;db&gt;.&lt;table&gt;_current</span> (ReplacingMergeTree versioned by the DB2 commit sequence) for every replica feed: latest row per key, deletes kept as <span class="mono">is_deleted = 1</span>, exposed through <span class="mono">v_&lt;table&gt;</span> with <span class="mono">FINAL</span> and the delete filter. Collapses multiple changes to one key within a batch before inserting.</p>
+      <dl><dt>group</dt><dd><span class="mono">replica-current</span></dd><dt>needs</dt><dd>redis, ct-api, clickhouse</dd></dl></div>
+  </div></div>
+
+  <h2>Batch <span class="n">1 container</span></h2>
+  <div class="group batch"><div class="cards">
+    <div class="c"><div class="head"><h3>ct-batch</h3><span class="port">:8002</span></div>
+      <p>Scheduled and on-demand loads from DB2. An APScheduler cron job per enabled feed streams the source table into ClickHouse or Postgres in full-refresh, incremental or daily-snapshot mode; for <span class="mono">cdc</span> feeds it runs only the one-time <b>Seed Now</b> load at version 0. Records every run in <span class="mono">ct_config.batch_feed_runs</span>. Its small HTTP control plane serves run-now, cancel and the UI's column introspection.</p>
+      <dl><dt>source</dt><dd><span class="mono">ct_batch/</span> &middot; ibm_db_dbi, pg8000, clickhouse-connect</dd><dt>needs</dt><dd>ct-api, postgres (healthy)</dd></dl></div>
+    <div class="c" style="justify-content:center"><p style="color:var(--muted)">Today 119 cron feeds target ClickHouse every 12 hours and three tables (<span class="mono">SCWT_TASK</span>, <span class="mono">SCWT_ITEM</span>, <span class="mono">SCWT_LOCATION</span>) are replicated by CDC instead. The plan is for most tables to move to CDC over time, leaving batch for daily snapshots.</p></div>
+  </div></div>
+
+  <h2>Redis streams and keys</h2>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Name</th><th>Kind</th><th>Producer</th><th>Consumers (group)</th></tr></thead>
+    <tbody>
+      <tr><td><span class="mono">ct.events</span></td><td>stream</td><td>cdc-service</td><td>ct-router, ct-event-store-clickhouse, ct-accumulator, ct-entity</td></tr>
+      <tr><td><span class="mono">ct.events.&lt;type&gt;</span></td><td>stream per event type</td><td>ct-router</td><td>ct-writer (<span class="mono">ct-writer</span>)</td></tr>
+      <tr><td><span class="mono">ct.events._dlq</span></td><td>stream</td><td>ct-router</td><td>&mdash; (inspection)</td></tr>
+      <tr><td><span class="mono">ct.replica</span></td><td>stream</td><td>cdc-service</td><td>ct-replica-raw (<span class="mono">replica-raw</span>), ct-replica-current (<span class="mono">replica-current</span>)</td></tr>
+      <tr><td><span class="mono">ct.replica._dlq</span></td><td>stream</td><td>replica writers</td><td>&mdash; (inspection)</td></tr>
+      <tr><td><span class="mono">ct.cdc.offsets</span>, <span class="mono">ct.cdc.status</span></td><td>hashes</td><td>cdc-service</td><td>operators (<span class="mono">scripts/replica_lag.py</span>)</td></tr>
+      <tr><td><span class="mono">ct.replica.status.raw</span>, <span class="mono">.current</span></td><td>hashes</td><td>replica writers</td><td>operators</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Where data lives</h2>
+  <div class="table-wrap"><table class="t">
+    <thead><tr><th>Store</th><th>Database</th><th>Holds</th><th>Written by</th></tr></thead>
+    <tbody>
+      <tr><td>postgres</td><td><span class="mono">ct_config</span></td><td>Event types, CDC mappings, batch feeds + columns + runs, accumulators, metrics, tags, entity trackers, Atlas boards/cards/alerts/prefs, named connections</td><td>ct-api (config), ct-batch (run history)</td></tr>
+      <tr><td>postgres</td><td><span class="mono">ct_data</span></td><td><span class="mono">accumulator_values</span>, <span class="mono">entities</span>, any Postgres-targeted feed tables</td><td>ct-accumulator, ct-entity, ct-batch</td></tr>
+      <tr><td>clickhouse</td><td><span class="mono">ct_events</span></td><td><span class="mono">events</span> audit log; <span class="mono">&lt;type&gt;_raw</span> / <span class="mono">_current</span> per event type</td><td>ct-event-store-clickhouse, ct-writer</td></tr>
+      <tr><td>clickhouse</td><td><span class="mono">ct_master</span>, <span class="mono">ct</span>, others per feed</td><td>CDC replicas <span class="mono">&lt;table&gt;_raw</span> / <span class="mono">_current</span> with <span class="mono">v_</span> / <span class="mono">vh_</span> views; batch-loaded tables</td><td>replica writers, ct-batch</td></tr>
+      <tr><td>DB2 (external)</td><td><span class="mono">CLICKS</span></td><td>CSnx warehouse data; <span class="mono">CSNX_CDC.CD_*</span> change-data tables via SQL Replication</td><td>CSnx (read-only to Control Tower)</td></tr>
+    </tbody>
+  </table></div>
+
+  <h2>Startup order</h2>
+  <div class="chain">redis ──┐
+postgres ─┼─► ct-api (healthy) ──► ct-config, ct-ui, cdc-service, ct-batch, ct-accumulator, ct-entity,
+clickhouse┘                       ct-writer, ct-replica-raw, ct-replica-current
+redis + clickhouse ──► ct-router, ct-event-store-clickhouse</div>
+  <p style="font-size:13.5px; color:var(--muted)">Health gates: redis <span class="mono">PING</span>, postgres <span class="mono">pg_isready -d ct_config</span> (unhealthy until the first-boot restore has finished), clickhouse <span class="mono">SELECT 1</span>, ct-api <span class="mono">GET /health</span>. Nothing depends on <span class="mono">host.docker.internal</span>.</p>
+
+  <div class="callout"><b>Secrets and prerequisites.</b> A repo-root <span class="mono">.env</span> with <span class="mono">DB_PASSWORD</span> and <span class="mono">PG_SUPERUSER_PASSWORD</span>; network access to the DB2 server. The DB2 credentials are in the compose file and the ClickHouse credentials are the fixed local ones. The Google service-account key is no longer mounted anywhere; it is needed only by <span class="mono">scripts/pg_dump_cloud.sh</span> to regenerate the Postgres seeds from the retired Cloud SQL instance.</div>
+
+  <div class="foot"><span>Detail: <span class="mono">docs/docker-services.md</span>, <span class="mono">docs/architecture.md</span>, <span class="mono">postgres/README.md</span></span><span>Control Tower Containers &middot; 13 Sep 2026</span></div>
+</section>
+</div>
+</body>
+</html>

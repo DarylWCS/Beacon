@@ -32,6 +32,33 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  # Control Tower's Postgres (ct_config + ct_data), replacing Cloud SQL. First boot on an
+  # empty volume runs postgres/init/*.sh: role csnx, both databases, restore postgres/seed/*.sql.
+  # See postgres/README.md and docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md.
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${PG_SUPERUSER_PASSWORD}
+      POSTGRES_DB: postgres
+      DB_PASSWORD: ${DB_PASSWORD}   # read by init/01_roles_databases.sh for role csnx
+    volumes:
+      # postgres:18+ images keep data in a major-version subdirectory; mount the parent, not .../data
+      - pgdata:/var/lib/postgresql
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./postgres/seed:/seed:ro
+    ports:
+      - "127.0.0.1:5432:5432"   # psql / GUIs / Alembic from the host (replaces the Cloud SQL proxy on 5555)
+    healthcheck:
+      # -d ct_config keeps the service unhealthy until init has created the databases,
+      # so dependants wait for the restore to finish.
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ct_config"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
   ct-api:
     build:
       context: ./ct_api
@@ -333,3 +360,4 @@ services:
 volumes:
   redis-data:
   clickhouse-data:
+  pgdata:

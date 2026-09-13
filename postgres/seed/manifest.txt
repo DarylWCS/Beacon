@@ -40,6 +40,6 @@ ct_data|public.section|161
 ct_data|public.trader|21926
 ct_data|public.validvaldsc|4019
 ct_data|public.vendor|6743
-# dumped 2026-09-13T18:47:10Z from csnx-test:us-central1:prodbox
+# dumped 2026-09-13T18:51:16Z from csnx-test:us-central1:prodbox
 # ct_data excluded tables: public.location public.item_master public.item_pack public.item_vendor public.trader public.pick_slot public.customer public.employee public.vendor public.validvaldsc public.section
 # ct_data excluded schemas: dashboards

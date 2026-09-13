@@ -88,7 +88,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │                                                                         │
 │   Runtime: uvicorn on port 8001                                        │
 │   Source: ct_api/                                                       │
-│   Database: Cloud SQL PostgreSQL (via proxy)                            │
+│   Database: Postgres 18 container (asyncpg)                             │
 │                                                                         │
 └──────────┬──────────────────────────────────────────────────────────────┘
            │
@@ -96,9 +96,9 @@ The Control Tower is an event-driven system that ingests data changes from the C
            │
 ┌──────────▼──────────────────────────────────────────────────────────────┐
 │                                                                         │
-│              Cloud SQL PostgreSQL (csnx-test:us-central1:prodbox)       │
+│              PostgreSQL 18 -- compose service `postgres` (:5432)        │
 │                                                                         │
-│   Database: ct_config                                                   │
+│   Databases: ct_config (below), ct_data (accumulators, entities)        │
 │                                                                         │
 │   Tables:                                                               │
 │     event_types          Event type definitions with fields            │
@@ -111,7 +111,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │     entity_trackers      Entity lifecycle tracking configuration       │
 │     entity_states        Per-entity event timestamps (runtime state)   │
 │                                                                         │
-│   Accessed via Cloud SQL Auth Proxy on port 5555                       │
+│   Host access: localhost:5432 (psql, GUIs, Alembic)                    │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -155,7 +155,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 | Service | Port | How to Start |
 |---|---|---|
-| **Cloud SQL Proxy** | 5555 | `cloud-sql-proxy csnx-test:us-central1:prodbox --port=5555` |
+| **Postgres** | 5432 | `docker compose up -d postgres` (compose service; host tools connect to `localhost:5432`) |
 | **Config API** | 8001 | `cd ct_api && .venv/bin/uvicorn app.main:app --port 8001` |
 | **Config UI** | 5173 | `cd ct_config && npm run dev` |
 
@@ -217,7 +217,7 @@ CDC Mapping: "Shipment Header to Delivery"
 |---|---|
 | UI | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query, Zustand, react-hook-form, Zod |
 | API | FastAPI, SQLAlchemy (async), Pydantic, asyncpg, Alembic |
-| Database | PostgreSQL (Cloud SQL) |
+| Database | PostgreSQL 18 (compose container `postgres`; moved off Cloud SQL 2026-09-13) |
 | Messaging | Redis Streams |
 | CDC | Custom CDC Poller (DB2 SQL Replication CD tables) |
 | CDC Service | Python, redis, ibm_db |

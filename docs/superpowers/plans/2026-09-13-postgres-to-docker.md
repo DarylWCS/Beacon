@@ -264,32 +264,40 @@
 
 **Files:** `docker-compose.yml`
 
-- [ ] **Step 1:** For `ct-api`, `ct-batch`, `ct-accumulator`, `ct-entity`: add `PG_HOST: postgres` (and `PG_PORT`, `PG_SSLMODE` defaults are fine); add `postgres: condition: service_healthy` to `depends_on`; remove `CLOUD_SQL_INSTANCE`, `GOOGLE_APPLICATION_CREDENTIALS` and the `csnx-test-*.json` volume line. Keep `DB_*` variables. Do **not** `up` yet.
-- [ ] **Step 2:** `docker compose config -q`.
+- [x] **Step 1:** For `ct-api`, `ct-batch`, `ct-accumulator`, `ct-entity`: add `PG_HOST: postgres` (and `PG_PORT`, `PG_SSLMODE` defaults are fine); add `postgres: condition: service_healthy` to `depends_on`; remove `CLOUD_SQL_INSTANCE`, `GOOGLE_APPLICATION_CREDENTIALS` and the `csnx-test-*.json` volume line. Keep `DB_*` variables. Do **not** `up` yet.
+- [x] **Step 2:** `docker compose config -q`.
 
 ### Task 8: runbook
 
-- [ ] **Step 1 — freeze (T+0):** `docker compose stop ct-api ct-config ct-ui ct-batch ct-accumulator ct-entity`. Confirm `pg_stat_activity` on Cloud SQL shows no `csnx` sessions (the inventory script in the spec, minus the counts).
-- [ ] **Step 2 — dump (T+1):** `scripts/pg_dump_cloud.sh`.
-- [ ] **Step 3 — start (T+4):** `docker compose up -d postgres`; wait healthy.
-- [ ] **Step 4 — verify (T+6):** `scripts/pg_verify.sh` → clean, or stop and roll back.
-- [ ] **Step 5 — switch (T+7):** `docker compose up -d`. Checks, in order: `curl localhost:8001/health`; `GET /api/v1/batch-feeds` → 123; `docker compose logs ct-batch | grep Scheduled | wc -l` → 121; `cdc-service` next refresh logs `Loaded 5 active CDC mappings` and `2 enabled cdc replica feeds`; both writers `Loaded 2 enabled cdc feeds`; Config UI on :5173 lists feeds; `ct-ui` on :5174 shows 3 boards; `SELECT count(*) FROM accumulator_values` locally grows on the next business event.
-- [ ] **Step 6 — commit (T+10):** seeds (`ct_config.sql`, `ct_data.sql`, `manifest.txt`), compose, docs.
-- [ ] **Rollback at any step:** `git checkout -- docker-compose.yml && docker compose up -d`.
+- [x] **Step 1 — freeze (T+0):** `docker compose stop ct-api ct-config ct-ui ct-batch ct-accumulator ct-entity`. Confirm `pg_stat_activity` on Cloud SQL shows no `csnx` sessions (the inventory script in the spec, minus the counts).
+- [x] **Step 2 — dump (T+1):** `scripts/pg_dump_cloud.sh`.
+- [x] **Step 3 — start (T+4):** `docker compose up -d postgres`; wait healthy.
+- [x] **Step 4 — verify (T+6):** `scripts/pg_verify.sh` → clean, or stop and roll back.
+- [x] **Step 5 — switch (T+7):** `docker compose up -d`. Checks, in order: `curl localhost:8001/health`; `GET /api/v1/batch-feeds` → 123; `docker compose logs ct-batch | grep Scheduled | wc -l` → 121; `cdc-service` next refresh logs `Loaded 5 active CDC mappings` and `2 enabled cdc replica feeds`; both writers `Loaded 2 enabled cdc feeds`; Config UI on :5173 lists feeds; `ct-ui` on :5174 shows 3 boards; `SELECT count(*) FROM accumulator_values` locally grows on the next business event.
+- [x] **Step 6 — commit (T+10):** seeds (`ct_config.sql`, `ct_data.sql`, `manifest.txt`), compose, docs.
+- [x] **Rollback at any step:** `git checkout -- docker-compose.yml && docker compose up -d`.
 
 ### Task 9: docs
 
 **Files:** `CLAUDE.md`, `docs/docker-services.md`, `docs/architecture.md`, `README.md`
 
-- [ ] `CLAUDE.md`: Postgres section → compose service `postgres`, `localhost:5432` for psql/GUIs/Alembic, `postgres/seed/` regenerate/reset, Cloud SQL "retained read-only pending Azure"; remove the proxy instructions; prerequisites lose the service-account JSON (still needed only for `scripts/pg_dump_cloud.sh`).
-- [ ] `docs/docker-services.md`: `postgres` service section; env table for the four clients.
-- [ ] `docs/architecture.md`, `README.md`: diagram boxes.
+- [x] `CLAUDE.md`: Postgres section → compose service `postgres`, `localhost:5432` for psql/GUIs/Alembic, `postgres/seed/` regenerate/reset, Cloud SQL "retained read-only pending Azure"; remove the proxy instructions; prerequisites lose the service-account JSON (still needed only for `scripts/pg_dump_cloud.sh`).
+- [x] `docs/docker-services.md`: `postgres` service section; env table for the four clients.
+- [x] `docs/architecture.md`, `README.md`: diagram boxes.
 
 ---
 
 ## Phase 5 — After cutover
 
-- [ ] **Alembic baseline:** `cd ct_api && PG_HOST=localhost DB_PASSWORD=... .venv/Scripts/alembic stamp 002`; from now on schema changes are migrations, and the lifespan `ALTER`s in `main.py` can be retired in a follow-up.
-- [ ] **Backups:** first `scripts/pg_backup.sh`; schedule daily (Task Scheduler) while this is the only copy.
+- [x] **Alembic baseline:** `cd ct_api && PG_HOST=localhost DB_PASSWORD=... .venv/Scripts/alembic stamp 002`; from now on schema changes are migrations, and the lifespan `ALTER`s in `main.py` can be retired in a follow-up.
+- [x] **Backups:** first `scripts/pg_backup.sh`; schedule daily (Task Scheduler) while this is the only copy.
 - [ ] **Cloud SQL:** leave as is; note the date; decide with D1/D3 owners when it can go.
 - [ ] **Azure prep (separate plan):** confirm Flexible Server supports Postgres 18 at that date (both seeds are already plain SQL); `PG_HOST=<azure-host> PG_SSLMODE=require`; remove connector deps, `GOOGLE_APPLICATION_CREDENTIALS` and JSON mounts from all five services and the compose file.
+
+---
+
+## Cutover record (2026-09-13)
+
+Freeze 18:50:54Z -> ct-api healthy on the container 18:51:37Z: **~45 s** of API/UI downtime (budget was 10 min). Fresh dump, `VERIFY PASS` (25 tables count-matched, 17 skipped as excluded, sequences past max ids), then all checks green: 123 feeds, 3 cdc feeds, 5 mappings, 3 boards, both UIs 200, `ct-batch` scheduling, 0 Cloud SQL connector references in `ct-api` logs, live `csnx` sessions on local `ct_config` and `ct_data`. Alembic stamped at `002`; first `scripts/pg_backup.sh` taken.
+
+Rehearsal findings folded in before the cutover: `postgres:18` images mount the data volume at `/var/lib/postgresql` (not `.../data`); `.env` must not be `source`d (password contains `>`/`,`); the `connections` table's Fernet-encrypted credentials are kept out of git in a separate seed file.

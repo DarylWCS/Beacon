@@ -11,16 +11,17 @@ DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct
                                     ↑
                               Config API (FastAPI)  ←  Config UI (React)
                                     ↑
-                          Cloud SQL PostgreSQL (ct_config)
+                     PostgreSQL 18 container (ct_config, ct_data)
 ```
 
 **All services run in Docker** via `docker compose up -d --build`:
 - `redis` (port 6379) -- message broker
+- `postgres` (127.0.0.1:5432) -- PostgreSQL 18: `ct_config` (all configuration) and `ct_data` (accumulators, entities, Postgres-targeted feeds). Seeded on first boot from `postgres/seed/`; see `postgres/README.md`
 - `ct-api` (port 8001) -- FastAPI config API
 - `ct-config` (port 5173) -- React UI (nginx-served production build)
 - `cdc-service` -- polls DB2, publishes business events to Redis
-- `ct-event-store` -- persists events to Cloud SQL `ct_events` DB
-- `ct-accumulator` -- updates rolling accumulators in Cloud SQL `ct_data` DB
+- `ct-event-store-clickhouse` -- persists events to ClickHouse `ct_events` (the Postgres/Snowflake sinks exist but are not deployed)
+- `ct-accumulator` -- updates rolling accumulators in the `ct_data` Postgres DB
 - `ct-replica-raw` / `ct-replica-current` -- consume `ct.replica` (rows from `load_mode=cdc` batch feeds) and write per-table ClickHouse replicas (`<t>_raw` history, `<t>_current` latest state)
 
 See `docs/architecture.md` and `docs/docker-services.md` for full details.
@@ -43,9 +44,9 @@ See `docs/architecture.md` and `docs/docker-services.md` for full details.
 ### Prerequisites
 
 - Docker + Docker Compose
-- A `.env` file at the repo root with `DB_PASSWORD=...` (consumed by `docker-compose.yml`)
-- The Google service-account JSON `csnx-test-42670ac109b3.json` at the repo root (mounted into the API/event-store/accumulator containers for Cloud SQL access)
+- A `.env` file at the repo root with `DB_PASSWORD=...` (the `csnx` Postgres role) and `PG_SUPERUSER_PASSWORD=...` (the container's `postgres` superuser), both consumed by `docker-compose.yml`
 - Access to DB2 server at 34.60.17.146:50000
+- Only for regenerating the Postgres seeds from the old Cloud SQL instance (`scripts/pg_dump_cloud.sh`): the Google service-account JSON `csnx-test-42670ac109b3.json` at the repo root. No running service needs it any more.
 
 ### Start everything
 
@@ -68,7 +69,7 @@ cd ct_api && python -m venv .venv && .venv/Scripts/activate && pip install -r re
 uvicorn app.main:app --port 8001 --reload
 ```
 
-When running `ct_api` locally against Cloud SQL, the Python Cloud SQL Connector handles auth via Application Default Credentials -- no proxy needed. The `cloud-sql-proxy ... --port=5555` command is only for ad-hoc tools (psql, GUIs, Alembic).
+When running `ct_api` (or any Postgres client) on the host, point it at the container: `PG_HOST=localhost` plus `DB_PASSWORD` from `.env`. The same variables work for psql, GUI clients and Alembic (`cd ct_api && PG_HOST=localhost alembic current`). There is no proxy any more.
 
 ## Database Connections
 
@@ -81,14 +82,15 @@ When running `ct_api` locally against Cloud SQL, the Python Cloud SQL Connector 
 - **CDC:** SQL Replication (ASN). Control tables in `ASN` schema, CD tables in `CSNX_CDC` schema.
 - **Monitored tables:** SCWT_TASK, SCWT_ITEM_MOVEMENT, SCWT_ADJUSTMENT, SCWT_ASSIGN_DETAIL, SCWT_ASSIGN_HEADER
 
-### PostgreSQL (Config -- Cloud SQL)
+### PostgreSQL (Config + data -- compose service `postgres`)
 
-- **Instance:** csnx-test:us-central1:prodbox
-- **Database:** ct_config
-- **User:** csnx
-- **Password:** in `ct_api/.env`
-- **Access from app code:** Cloud SQL Python Connector (no proxy required) -- see `ct_api/app/db.py`, `ct_event_store/db.py`, `ct_accumulator/db.py`
-- **Access for ad-hoc tools (psql, Alembic, GUI clients):** Cloud SQL Auth Proxy on `localhost:5555`
+- **Where:** the `postgres` compose service (`postgres:18-alpine`, named volume `pgdata`), published on `127.0.0.1:5432`
+- **Databases:** `ct_config` (all configuration), `ct_data` (accumulator values, entity state, Postgres-targeted feed tables)
+- **User:** csnx / **Password:** `DB_PASSWORD` in the repo-root `.env`
+- **Access from app code:** plain connection selected by `PG_HOST` (asyncpg in `ct_api/app/db.py`, pg8000 in `ct_batch/db.py`, `ct_accumulator/db.py`, `ct_entity/db.py`). With `PG_HOST` unset the services fall back to the Cloud SQL Python Connector -- kept only for rollback until the Azure move.
+- **Access for ad-hoc tools (psql, Alembic, GUI clients):** `localhost:5432`
+- **Seeds / reset / backups:** `postgres/README.md`. First boot on an empty volume restores `postgres/seed/*.sql`; `scripts/pg_verify.py` checks a restore; `scripts/pg_backup.sh` dumps both databases.
+- **History:** moved off Cloud SQL `csnx-test:us-central1:prodbox` on 2026-09-13 (`docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`). Cloud SQL is left untouched, read-only by convention, until the Azure cutover; it still holds the stale Postgres copies of batch tables and a `dashboards` schema that were deliberately not migrated.
 
 ## CDC Mapping System
 
@@ -155,6 +157,7 @@ cd ct_api && .venv/bin/alembic upgrade head
 - DB2 CDC uses SQL Replication (ASN), NOT Debezium/ASNCDC. CD tables have before/after column pairs (COL + XCOL prefix).
 - The `trigger_field/trigger_from/trigger_to` columns were added to the `cdc_mappings` PostgreSQL table via direct ALTER TABLE, not Alembic. A migration file exists at `ct_api/alembic/versions/001_add_trigger_fields.py` but Alembic hasn't been formally initialized against the database.
 - All inter-service hostnames in compose are docker DNS names (`redis`, `ct-api`, etc.) -- nothing depends on `host.docker.internal` since every service runs in compose.
+- The `postgres` container runs `postgres/init/*.sh` **only on an empty volume**; `docker compose up` never re-seeds. To rebuild from the seeds: stop the Postgres clients, `docker compose rm -sf postgres`, `docker volume rm control-tower-poc_pgdata`, `docker compose up -d`. The volume mounts at `/var/lib/postgresql` (18+ image layout), not `.../data`.
 - `ct-accumulator` and `ct-event-store` will crash-loop if the `redis` container is missing (e.g., after a partial `docker compose down`). Recovery: `docker compose up -d redis` then `docker compose restart ct-accumulator ct-event-store`.
 - **CDC replica feeds** (`load_mode=cdc` batch feeds): `cdc-service` polls the table's CD table and publishes one entry per changed row to `ct.replica`; `ct-replica-raw` / `ct-replica-current` write ClickHouse. Poll offsets persist in the Redis hash `ct.cdc.offsets` and only ever point at the end of a complete commit. A new feed's starting rows come from **Seed Now** on the feed's edit page -- enable the feed *first* so capture is already running; seed rows carry version 0 and can never overwrite a real change. Design: `docs/superpowers/specs/2026-09-12-cdc-replica-feeds-design.md`.
 - Business `event_id` is deterministic (uuid5 of mapping id + CD row identity) so a re-polled batch collapses downstream. Events without a CD identity (simulator) keep a random id.

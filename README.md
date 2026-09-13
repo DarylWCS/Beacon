@@ -5,7 +5,7 @@ An event-driven real-time KPI processing system for warehouse management. Contro
 ## Architecture
 
 ```
-DB2 (CLICKS)                                           Cloud SQL (PostgreSQL)
+DB2 (CLICKS)                                           PostgreSQL (container)
      |                                                  +-----------------+
      v                                                  | ct_config       |
 +-------------+     +--------+     +--------------+     | (mappings, etc) |
@@ -40,7 +40,7 @@ DB2 (CLICKS)                                           Cloud SQL (PostgreSQL)
 ### Prerequisites
 
 - Docker and Docker Compose
-- Google Cloud service account key (for Cloud SQL access)
+- A `.env` with `DB_PASSWORD` and `PG_SUPERUSER_PASSWORD` (Postgres runs as the `postgres` compose service; see `postgres/README.md`). The Google service-account key is only needed to regenerate the seeds from the old Cloud SQL instance.
 - Access to the DB2 source database
 
 ### 1. Configure credentials
@@ -85,8 +85,8 @@ ct/
 +-- ct_api/                     # Config API (FastAPI + SQLAlchemy)
 |   +-- app/
 |   |   +-- main.py             # FastAPI app with /health endpoint
-|   |   +-- config.py           # Settings (Cloud SQL instance, DB creds)
-|   |   +-- db.py               # Cloud SQL Connector (asyncpg)
+|   |   +-- config.py           # Settings (PG_HOST selects plain Postgres vs Cloud SQL Connector)
+|   |   +-- db.py               # asyncpg engine (plain when PG_HOST set)
 |   |   +-- models/             # SQLAlchemy models
 |   |   +-- schemas/            # Pydantic request/response schemas
 |   |   +-- api/routes/         # REST endpoints
@@ -114,7 +114,7 @@ ct/
 +-- ct_event_store/             # Event Store Service
 |   +-- service.py              # Redis consumer -> PostgreSQL insert
 |   +-- store.py                # Table creation + insert logic
-|   +-- db.py                   # Cloud SQL Connector (pg8000)
+|   +-- db.py                   # pg8000 (plain when PG_HOST set; Connector fallback)
 |   +-- config.py               # Environment config
 |   +-- Dockerfile
 |
@@ -122,7 +122,7 @@ ct/
 |   +-- service.py              # Redis consumer -> accumulator upserts
 |   +-- accumulator.py          # Upsert logic per type (COUNT, SUM, etc)
 |   +-- mapping_loader.py       # Loads accumulator configs from API
-|   +-- db.py                   # Cloud SQL Connector (pg8000)
+|   +-- db.py                   # pg8000 (plain when PG_HOST set; Connector fallback)
 |   +-- config.py               # Environment config
 |   +-- Dockerfile
 |
@@ -141,9 +141,10 @@ ct/
 
 | Database | Instance | Purpose |
 |----------|----------|---------|
-| `ct_config` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Configuration store (event types, CDC mappings, accumulators, metrics) |
-| `ct_events` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Event audit log (all business events) |
-| `ct_data` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Accumulator running values |
+| `ct_config` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Configuration store (event types, CDC mappings, batch feeds, accumulators, metrics, Atlas boards) |
+| `ct_data` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Accumulator running values, entity state, Postgres-targeted feed tables |
+| `ct_events` | ClickHouse, compose service `clickhouse` (`localhost:8123`) | Event audit log and per-type raw/current tables |
+| `ct_master` | ClickHouse, compose service `clickhouse` | CDC replica tables (`<t>_raw`, `<t>_current`) |
 | `CLICKS` | DB2 (`34.60.17.146:50000`) | Source warehouse data (read-only via CDC) |
 
 ## Key Concepts
@@ -185,6 +186,6 @@ Accumulators maintain running calculations over events. Each accumulator has:
 | Event Store | Python 3.12, cloud-sql-python-connector, pg8000, redis |
 | Accumulator | Python 3.12, cloud-sql-python-connector, pg8000, redis |
 | Message Broker | Redis 7 (Streams) |
-| Config Database | PostgreSQL (Google Cloud SQL) |
+| Config Database | PostgreSQL 18 (compose container; moved off Google Cloud SQL 2026-09-13) |
 | Source Database | IBM DB2 (SQL Replication CDC) |
 | Deployment | Docker Compose (local), Google Cloud Run (target) |

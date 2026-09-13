@@ -463,6 +463,8 @@ Fixed during the pilot (all with tests):
 2. **`ct_replica_writer/schema.py` — views are `CREATE OR REPLACE`.** ClickHouse expands a view's `SELECT *` at creation; `IF NOT EXISTS` left `v_`/`vh_` frozen without columns added by drift `ALTER`s.
 3. **`ct_replica_writer/sinks.py` — `_ensure` order is table, drift `ALTER`s, then views**, so a rebuilt view sees the new columns in the same reconcile.
 
+4. **`ct_batch/sources/db2.py` + `BatchFeedForm.mapDb2TypeToPostgres` -- introspect carries DECIMAL precision.** `SYSCAT.COLUMNS` was read without `LENGTH`/`SCALE`, so the UI mapped every `DECIMAL` to `numeric(18,4)`; `SCWT_ITEM.INVENTORY_VALUE DECIMAL(15,5)` and `AVG_UNIT_WEIGHT DECIMAL(11,6)` were silently rounded (169 of 44,000 sampled cells). Discover now returns `DECIMAL(p,s)` and the UI maps it exactly. Existing feeds built by introspect carry the old default; re-introspect any with scale > 4. Second pilot, `SCWT_ITEM` (196,536 rows): seed 52 s, 500-row/88-column sample 0 mismatches after correcting the two types and recreating the tables (type changes are not automated).
+
 Found, not changed:
 
 - The existing `csnx-scwt_task` mapping (copied for the pilot) has drifted from `CLICKS`: it names `SCHEDULE_TASK` and `TASK_SUB_TYPE`, which do not exist there, and omits `AVL_QTY_IMPACT` and `TASK_CREATE_SEQ`. The runner writes a missing source column as NULL silently; the pilot feed was corrected via the API, the batch feed was left alone. Worth a warning in `runner._map_row` when a mapped source column is absent from the fetched row, and a re-introspect of the 121 feeds against `CLICKS`.

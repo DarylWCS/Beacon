@@ -500,13 +500,17 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
 
 // --------- Map common DB2 types to a reasonable Postgres default ---------
 function mapDb2TypeToPostgres(db2: string): string {
-  const t = db2.toUpperCase();
+  const t = db2.toUpperCase().trim();
   if (t.includes('CHAR') || t.includes('CLOB') || t.includes('VARCHAR')) return 'text';
   if (t === 'DATE') return 'date';
   if (t.includes('TIMESTAMP')) return 'timestamptz';
   if (t === 'TIME') return 'time';
   if (t === 'SMALLINT' || t === 'INTEGER' || t === 'INT') return 'integer';
   if (t === 'BIGINT') return 'bigint';
+  // Introspect returns DECIMAL(p,s) / NUMERIC(p,s) with DB2's exact precision and scale;
+  // keep it, so a DECIMAL(15,5) column is not silently rounded to 4 places.
+  const dec = /^(?:DECIMAL|NUMERIC)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(t);
+  if (dec) return `numeric(${dec[1]},${dec[2]})`;
   if (t === 'DECIMAL' || t === 'NUMERIC') return 'numeric(18,4)';
   if (t === 'DOUBLE' || t === 'REAL' || t === 'FLOAT') return 'double precision';
   return 'text';

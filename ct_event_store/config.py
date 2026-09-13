@@ -23,6 +23,10 @@ class Config:
     db_name: str = field(default_factory=lambda: os.getenv("DB_NAME", "ct_events"))
     db_user: str = field(default_factory=lambda: os.getenv("DB_USER", "csnx"))
     db_password: str = field(default_factory=lambda: os.getenv("DB_PASSWORD", ""))
+    # Plain Postgres when PG_HOST is set (bypasses the Cloud SQL Connector)
+    pg_host: str = field(default_factory=lambda: os.getenv("PG_HOST", ""))
+    pg_port: int = field(default_factory=lambda: int(os.getenv("PG_PORT", "5432")))
+    pg_sslmode: str = field(default_factory=lambda: os.getenv("PG_SSLMODE", "disable"))
 
     # --- Snowflake (used when event_sink == "snowflake") ---
     snowflake_account: str = field(default_factory=lambda: os.getenv("SNOWFLAKE_ACCOUNT", ""))

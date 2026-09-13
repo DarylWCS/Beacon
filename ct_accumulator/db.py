@@ -1,27 +1,50 @@
-"""Cloud SQL connection using the Python Connector + pg8000."""
+"""Postgres connection for ct_data.
+
+Two paths, chosen by PG_HOST:
+  * PG_HOST set   -> plain pg8000 connection (the Docker container now, Azure later)
+  * PG_HOST unset -> Cloud SQL Python Connector (kept for rollback during the move)
+Both return a pg8000 DB-API connection, so callers do not change.
+"""
 
 import logging
-from google.cloud.sql.connector import Connector
 
 logger = logging.getLogger(__name__)
 
-_connector: Connector | None = None
+_connector = None
+
+
+def plain_connect_kwargs(config, database: str) -> dict:
+    """pg8000.dbapi.connect(**kwargs) for a direct connection. Pure; unit-tested."""
+    kwargs = {
+        "host": config.pg_host,
+        "port": config.pg_port,
+        "user": config.db_user,
+        "password": config.db_password,
+        "database": database,
+    }
+    if config.pg_sslmode and config.pg_sslmode != "disable":
+        import ssl
+        kwargs["ssl_context"] = ssl.create_default_context()
+    return kwargs
 
 
 def get_connection(config):
-    """Get a pg8000 connection to Cloud SQL."""
+    """Get a pg8000 connection to ct_data."""
+    if config.pg_host:
+        import pg8000.dbapi
+        return pg8000.dbapi.connect(**plain_connect_kwargs(config, config.db_name))
+
     global _connector
+    from google.cloud.sql.connector import Connector
     if _connector is None:
         _connector = Connector()
-
-    conn = _connector.connect(
+    return _connector.connect(
         config.cloud_sql_instance,
         "pg8000",
         user=config.db_user,
         password=config.db_password,
         db=config.db_name,
     )
-    return conn
 
 
 def close_connector():

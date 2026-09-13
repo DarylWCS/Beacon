@@ -43,14 +43,24 @@ class PostgresSink:
         self._conn = self._connect()
 
     def _connect(self):
+        cfg = self._config
+        if getattr(cfg, "pg_host", ""):
+            # Plain Postgres (Docker / Azure): no Cloud SQL Connector involved.
+            import pg8000.dbapi
+            kwargs = {"host": cfg.pg_host, "port": cfg.pg_port, "user": cfg.db_user,
+                      "password": cfg.db_password, "database": cfg.db_name}
+            if cfg.pg_sslmode and cfg.pg_sslmode != "disable":
+                import ssl
+                kwargs["ssl_context"] = ssl.create_default_context()
+            return pg8000.dbapi.connect(**kwargs)
         if PostgresSink._connector is None:
             PostgresSink._connector = Connector()
         return PostgresSink._connector.connect(
-            self._config.cloud_sql_instance,
+            cfg.cloud_sql_instance,
             "pg8000",
-            user=self._config.db_user,
-            password=self._config.db_password,
-            db=self._config.db_name,
+            user=cfg.db_user,
+            password=cfg.db_password,
+            db=cfg.db_name,
         )
 
     def ensure_ready(self) -> None:

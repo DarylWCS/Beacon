@@ -19,11 +19,20 @@ async def _get_conn():
     )
 
 
-engine = create_async_engine(
-    "postgresql+asyncpg://",
-    async_creator=_get_conn,
-    echo=settings.echo_sql,
-)
+if settings.uses_plain_postgres:
+    # Docker / Azure: direct asyncpg connection, no Cloud SQL Connector involved.
+    engine = create_async_engine(
+        settings.database_url,
+        connect_args=settings.asyncpg_connect_args,
+        echo=settings.echo_sql,
+        pool_pre_ping=True,
+    )
+else:
+    engine = create_async_engine(
+        "postgresql+asyncpg://",
+        async_creator=_get_conn,
+        echo=settings.echo_sql,
+    )
 
 async_session = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 

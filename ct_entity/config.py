@@ -20,4 +20,10 @@ class Config:
     db_user: str = field(default_factory=lambda: os.getenv("DB_USER", "csnx"))
     db_password: str = field(default_factory=lambda: os.getenv("DB_PASSWORD", ""))
 
+    # Plain Postgres (Docker now, Azure later). When PG_HOST is set the Cloud SQL
+    # Connector is bypassed and pg8000 connects directly.
+    pg_host: str = field(default_factory=lambda: os.getenv("PG_HOST", ""))
+    pg_port: int = field(default_factory=lambda: int(os.getenv("PG_PORT", "5432")))
+    pg_sslmode: str = field(default_factory=lambda: os.getenv("PG_SSLMODE", "disable"))
+
     poison_redelivery_threshold: int = field(default_factory=lambda: int(os.getenv("POISON_REDELIVERY_THRESHOLD", "5")))

@@ -24,6 +24,16 @@ async def _get_engine() -> AsyncEngine:
     if _ct_data_engine is not None:
         return _ct_data_engine
 
+    if settings.uses_plain_postgres:
+        # Docker / Azure: direct asyncpg connection to ct_data.
+        _ct_data_engine = create_async_engine(
+            settings.ct_data_url,
+            connect_args=settings.asyncpg_connect_args,
+            echo=settings.echo_sql,
+            pool_pre_ping=True,
+        )
+        return _ct_data_engine
+
     if _ct_data_connector is None:
         _ct_data_connector = Connector(loop=asyncio.get_running_loop())
 
@@ -33,7 +43,7 @@ async def _get_engine() -> AsyncEngine:
             "asyncpg",
             user=settings.db_user,
             password=settings.db_password,
-            db="ct_data",
+            db=settings.db_data_name,
         )
 
     _ct_data_engine = create_async_engine(

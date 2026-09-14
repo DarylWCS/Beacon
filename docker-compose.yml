@@ -80,8 +80,18 @@ services:
       CLICKHOUSE_PASSWORD: ct_local_pw
       CLICKHOUSE_DATABASE: ct_events
       CLICKHOUSE_SECURE: "false"
+      # Beacon assistant: a separate read-only ClickHouse user (clickhouse/users.d/ct-ai-user.xml)
+      # with hard caps and a three-database allowlist. Model-authored SQL only ever runs as this
+      # user, never as `ct` above.
+      CLICKHOUSE_AI_USER: ct_ai
+      CLICKHOUSE_AI_PASSWORD: ct_ai_local_pw
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5}
+      AI_EFFORT: ${AI_EFFORT:-medium}
     depends_on:
       postgres:
+        condition: service_healthy
+      clickhouse:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8001/health"]

@@ -715,8 +715,8 @@ Not started until Phases 1-5 are done and the Anthropic baseline is recorded.
 | 3 Catalogue / chat / provider tables | **done** | 11 tests; verified against real Postgres |
 | 4 Search ranking | **done** | 22 tests |
 | 5 Retype mistyped event fields | **done** | See finding 3 |
-| 5b Repoint `public` feeds, drop `public` | next | `ct_warehouse` decision made: repoint (2026-09-13) |
-| 6 Catalogue bootstrap | not started | |
+| 5b Repoint `public` feeds, drop `public` | **done** | See finding 5 |
+| 6 Catalogue bootstrap | next | |
 | 7 Eval set | not started | |
 
 Full `ct_api` suite: **236 passing**.
@@ -757,6 +757,17 @@ the two `ct_warehouse` feeds are **repointed** rather than a third database bein
    re-applied with `scripts/ch_apply_views.sh` afterwards.
    **Note for when events start flowing:** this was free only because every `ct_events` table
    held 0 rows. The same change later needs a backfill.
+
+5. **The nine `public` feeds were repointed before the drop, and `ct_warehouse` never existed.**
+   All nine now target `ct_master`, including the two (`SCCT_VALIDVALDSC`, `scwt_section`) whose
+   `target_config.database` named `ct_warehouse` -- a database that had never been created, so
+   those feeds had never landed anywhere. `SCCT_VALIDVALDSC` is the valid-values source Phase 5
+   needs, so this was blocking that too.
+   Before dropping: every `public` table had a `ct_master` counterpart with an identical row
+   count (196,538 both ways for `item_master_raw`/`_current`), no code referenced `public.`, and
+   no feed targeted it. `DROP DATABASE public` done; `ct_master` and `/values` verified after.
+   **Note:** `target_schema` and `target_config.database` are two fields that can disagree, and
+   only the first one is read by the sink. Worth a validator so they cannot drift again.
 
 4. **Search ranking needed two things the plan did not anticipate**, both now tested:
    tokenising must split `snake_case`/`camelCase` so `pick_qty` matches a question about "pick

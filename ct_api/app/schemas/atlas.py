@@ -10,6 +10,25 @@ class MetricBinding(BaseModel):
     group_by: str | None = None
 
 
+class TableCol(BaseModel):
+    k: str
+    label: str
+    align: Literal["left", "right"] | None = None
+    mono: bool | None = None
+
+
+class QueryBinding(BaseModel):
+    """A stored, validated read-only ClickHouse query behind a table card.
+
+    The SQL is re-validated on every read, not trusted because it was validated once:
+    the catalogue can change under it, and a table that has since been hidden must stop
+    being readable through a card that predates the change.
+    """
+    sql: str
+    columns: list[TableCol]
+    refresh_s: int = 300
+
+
 class CardResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -22,6 +41,7 @@ class CardResponse(BaseModel):
     position: int
     data: dict[str, Any]
     metric_binding: MetricBinding | None = None
+    query_binding: QueryBinding | None = None
 
 
 class BoardResponse(BaseModel):
@@ -68,12 +88,13 @@ class CardCreate(BaseModel):
 
 
 class CardUpdate(BaseModel):
-    type: Literal["kpi", "line", "bar", "donut"] | None = None
+    type: Literal["kpi", "line", "bar", "donut", "table"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=2)
     refresh: bool = False
     metric_binding: MetricBinding | None = None
+    query_binding: QueryBinding | None = None
 
 
 class ReorderItem(BaseModel):

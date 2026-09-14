@@ -112,6 +112,9 @@ BLANK_DATA: dict[str, dict] = {
     "line":  {"labels": [], "series": []},
     "bar":   {"labels": [], "values": []},
     "donut": {"segments": []},
+    # A table card is bindable to a stored query (query_binding), so switching a card
+    # to this type must land on a valid empty shape rather than raising a KeyError.
+    "table": {"cols": [], "rows": []},
 }
 
 FORM_TEMPLATES = {

@@ -177,9 +177,56 @@ async def update_card(card_id: str, data: CardUpdate,
         card.span = data.span
     if "metric_binding" in data.model_fields_set:
         card.metric_binding = data.metric_binding.model_dump() if data.metric_binding else None
+    if "query_binding" in data.model_fields_set:
+        card.query_binding = data.query_binding.model_dump() if data.query_binding else None
     await db.commit()
     await db.refresh(card)
     return card
+
+
+@router.get("/cards/{card_id}/query")
+async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
+                         owner: str = Depends(current_user)):
+    """Execute a table card's stored query and return it as TableData.
+
+    The SQL is re-validated here rather than trusted because it passed once: the
+    catalogue changes, and a table that has since been hidden must stop being readable
+    through a card created before that.
+    """
+    import asyncio
+
+    from app.ai.ch_ai import ch_ai_query
+    from app.ai.sql_guard import SqlNotAllowed, validate_sql
+    from app.models.ai_catalog import AiCatalogTable
+
+    card = await _load_card(db, card_id, owner)
+    binding = card.query_binding or {}
+    sql = binding.get("sql")
+    if not sql:
+        raise HTTPException(404, "This card has no stored query.")
+
+    rows = (await db.execute(
+        select(AiCatalogTable.database, AiCatalogTable.table_name)
+        .where(AiCatalogTable.hidden.is_(False)))).all()
+    known = {f"{d}.{t}".lower() for d, t in rows}
+
+    try:
+        safe = validate_sql(sql, known)
+    except SqlNotAllowed as e:
+        raise HTTPException(422, f"The stored query is no longer allowed: {e}")
+
+    try:
+        result = await asyncio.to_thread(ch_ai_query, safe.sql, {})
+    except Exception as e:
+        raise HTTPException(503, f"ClickHouse query failed: {e}")
+
+    cols = binding.get("columns") or [{"k": c, "label": c} for c in result.columns]
+    data_rows = [
+        {name: ("" if value is None else str(value))
+         for name, value in zip(result.columns, row)}
+        for row in result.rows
+    ]
+    return {"cols": cols, "rows": data_rows}
 
 
 @router.post("/cards/{card_id}/duplicate", response_model=CardResponse, status_code=201)

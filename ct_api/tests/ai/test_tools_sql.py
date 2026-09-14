@@ -230,3 +230,84 @@ async def test_a_stored_query_is_revalidated_on_every_read(client, seeded):
     resp = await client.get("/api/v1/cards/c3/query")
     assert resp.status_code == 422
     assert "no longer allowed" in resp.json()["detail"]
+
+
+# ------------------------------------------------------------------ create_query_card
+
+@pytest.mark.asyncio
+async def test_create_query_card_makes_a_kpi_seeded_from_the_result(seeded):
+    from app.ai.tools.sql import create_query_card
+    ch = fake_ch(columns=("day", "n"), rows=[("2026-09-12", 10), ("2026-09-13", 12), ("2026-09-14", 15)])
+    out = await create_query_card(ctx_for(seeded, ch), board_id="b1", title="Tasks", type="kpi",
+                                  sql=SQL_OK, unit="tasks")
+    assert out["created"] == "card" and out["type"] == "kpi"
+    card = (await seeded.execute(select(Card))).scalar_one()
+    assert card.type == "kpi" and card.span == 1 and card.icon == "kpi"
+    assert card.query_binding["shape"] == {"unit": "tasks"}
+    assert card.query_binding["columns"] == []
+    assert card.data["value"] == "15" and card.data["spark"] == [10.0, 12.0, 15.0]
+    assert card.data["delta"] == 25.0
+
+
+@pytest.mark.asyncio
+async def test_create_query_card_line_uses_the_convention_without_a_shape(seeded):
+    from app.ai.tools.sql import create_query_card
+    ch = fake_ch(columns=("day", "tasks"), rows=[("2026-09-13", 12), ("2026-09-14", 15)])
+    out = await create_query_card(ctx_for(seeded, ch), board_id="b1", title="Trend", type="line",
+                                  sql=SQL_OK, value_columns=["tasks"])
+    assert out["type"] == "line"
+    card = (await seeded.execute(select(Card))).scalar_one()
+    assert card.data["labels"] == ["2026-09-13", "2026-09-14"]
+    assert card.data["series"][0]["name"] == "tasks"
+    assert card.query_binding["shape"] == {"values": ["tasks"]}
+
+
+@pytest.mark.asyncio
+async def test_create_query_card_refuses_a_result_that_does_not_fit_the_type(seeded):
+    from app.ai.tools.sql import create_query_card
+    ch = fake_ch(columns=("a", "b"), rows=[("x", "y")])
+    out = await create_query_card(ctx_for(seeded, ch), board_id="b1", title="T", type="bar", sql=SQL_OK)
+    assert "does not fit a bar card" in out["error"]
+    assert (await seeded.execute(select(Card))).scalars().all() == []
+    out = await create_query_card(ctx_for(seeded), board_id="b1", title="T", type="form", sql=SQL_OK)
+    assert "type must be one of" in out["error"]
+
+
+@pytest.mark.asyncio
+async def test_card_query_endpoint_shapes_a_kpi_card(client, seeded, monkeypatch):
+    import app.ai.ch_ai as ch_ai
+    monkeypatch.setattr(ch_ai, "ch_ai_query",
+                        lambda sql, params=None: ChResult(("n", "n_prev"), [(1200, 1000)], 5))
+    seeded.add(Card(id="k1", board_id="b1", key="ai_query", type="kpi", title="T",
+                    span=1, position=0, data={},
+                    query_binding={"sql": SQL_OK + " LIMIT 200", "columns": [], "refresh_s": 60,
+                                   "shape": {"values": ["n"], "previous": "n_prev", "unit": "tasks"}}))
+    await seeded.commit()
+    resp = await client.get("/api/v1/cards/k1/query")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["value"] == "1,200" and body["unit"] == "tasks" and body["delta"] == 20.0
+
+
+@pytest.mark.asyncio
+async def test_card_query_endpoint_422s_when_the_result_stops_fitting(client, seeded, monkeypatch):
+    import app.ai.ch_ai as ch_ai
+    monkeypatch.setattr(ch_ai, "ch_ai_query",
+                        lambda sql, params=None: ChResult(("a", "b"), [("x", "y")], 5))
+    seeded.add(Card(id="k2", board_id="b1", key="ai_query", type="bar", title="T",
+                    span=2, position=0, data={},
+                    query_binding={"sql": SQL_OK + " LIMIT 200", "columns": [], "refresh_s": 60}))
+    await seeded.commit()
+    resp = await client.get("/api/v1/cards/k2/query")
+    assert resp.status_code == 422
+    assert "no longer fits a bar card" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_create_query_card_table_defaults_to_every_returned_column(seeded):
+    from app.ai.tools.sql import create_query_card
+    out = await create_query_card(ctx_for(seeded), board_id="b1", title="T", type="table", sql=SQL_OK)
+    assert out["type"] == "table"
+    card = (await seeded.execute(select(Card))).scalar_one()
+    assert [c["k"] for c in card.query_binding["columns"]] == ["task_status", "n"]
+    assert card.data["rows"][0] == {"task_status": "C", "n": "220353"}

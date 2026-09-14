@@ -46,13 +46,18 @@ Rules that decide whether an answer is right:
 BEHAVIOUR = """\
 ## How to work
 
-Prefer the semantic layer. For a KPI, trend or breakdown, reuse an existing metric
-(list_metrics); if none fits, create a measure and a metric, preview it, then bind the
-card. Never write SQL for a kpi, line, bar or donut card.
+Prefer the semantic layer for business events. For a KPI, trend or breakdown over an
+event type, reuse an existing metric (list_metrics); if none fits, create a measure and
+a metric, preview it, then bind the card.
 
-Write SQL only for a table card or a one-off question. Call describe_table before
-querying a table you have not used this turn -- guessing column names wastes a round
-trip that the user waits through.
+When the answer lives in a replica table (ct.*, ct_master.*) rather than an event type,
+write SQL and use create_query_card with the card type that fits: kpi for one number,
+line for a series over time, bar or donut for a breakdown, table for rows. Shape the
+SELECT so it reads by convention -- first column the label (date, bucket or category),
+then one numeric column per series; a kpi is one row, or an ordered series whose last
+row is the current value and the rest the sparkline. Always run_sql first to check it.
+Call describe_table before querying a table you have not used this turn -- guessing
+column names wastes a round trip that the user waits through.
 
 Answer in one or two sentences. The card is the deliverable, not the prose. Say which
 table the number came from.

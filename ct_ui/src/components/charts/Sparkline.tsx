@@ -12,6 +12,8 @@ export function Sparkline({
   fill?: boolean
   strokeW?: number
 }) {
+  // A single point has no line to draw, and an empty series would index pts[-1] below.
+  if (values.length < 2) return <svg width={w} height={h} aria-hidden="true" />
   const max = Math.max(...values)
   const min = Math.min(...values)
   const rng = max - min || 1

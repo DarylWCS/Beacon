@@ -187,9 +187,10 @@ async def update_card(card_id: str, data: CardUpdate,
 @router.get("/cards/{card_id}/query")
 async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
                          owner: str = Depends(current_user)):
-    """Execute a table card's stored query and return it as TableData.
+    """Execute a card's stored query and return it shaped for the card's type.
 
-    The SQL is re-validated here rather than trusted because it passed once: the
+    A table card gets TableData; kpi/line/bar/donut get the same data dicts their static
+    counterparts render (app/atlas/query_shapes.py). The SQL is re-validated here rather than trusted because it passed once: the
     catalogue changes, and a table that has since been hidden must stop being readable
     through a card created before that.
     """
@@ -220,13 +221,13 @@ async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
     except Exception as e:
         raise HTTPException(503, f"ClickHouse query failed: {e}")
 
-    cols = binding.get("columns") or [{"k": c, "label": c} for c in result.columns]
-    data_rows = [
-        {name: ("" if value is None else str(value))
-         for name, value in zip(result.columns, row)}
-        for row in result.rows
-    ]
-    return {"cols": cols, "rows": data_rows}
+    from app.atlas.query_shapes import ShapeError, shape_result
+    rows = [dict(zip(result.columns, row)) for row in result.rows]
+    try:
+        return shape_result(card.type, list(result.columns), rows,
+                            binding.get("shape"), binding.get("columns"))
+    except ShapeError as e:
+        raise HTTPException(422, f"The stored query no longer fits a {card.type} card: {e}")
 
 
 @router.post("/cards/{card_id}/duplicate", response_model=CardResponse, status_code=201)

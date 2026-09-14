@@ -272,7 +272,7 @@ async def test_kpi_card_rejects_group_by(seeded):
 async def test_table_type_is_redirected_to_the_right_tool(seeded):
     out = await bind_card(ctx_for(seeded), board_id="b1", type="table", title="T",
                           metric_id="picks", window="24h", bucket="1h")
-    assert "create_table_card" in out["error"]
+    assert "create_query_card" in out["error"]
 
 
 @pytest.mark.asyncio

@@ -315,7 +315,7 @@ async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
                     good: str = "up") -> dict:
     if type not in CHART_TYPES:
         return {"error": f"type must be one of {', '.join(CHART_TYPES)}. "
-                         f"For a table card use create_table_card."}
+                         f"For a card over a replica table use create_query_card."}
     if type in GROUPED_TYPES and not group_by:
         return {"error": f"A {type} card needs group_by — the dimension to break the "
                          f"metric down by."}

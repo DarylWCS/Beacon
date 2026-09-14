@@ -1,7 +1,9 @@
 """SQL tools: the path for questions the semantic layer cannot express.
 
-Chart cards go through measures and metrics (tools/metrics.py). This module is for
-everything else -- a one-off question, and table cards, which have no metric shape.
+Cards over business events go through measures and metrics (tools/metrics.py). This
+module is for everything else -- a one-off question, and query cards: a stored SELECT
+behind a card of any type, which is how the replica tables (ct.*, ct_master.*) reach a
+chart. app/atlas/query_shapes.py turns the result into the card's data.
 
 Three things make generated SQL safe enough to run:
 
@@ -101,49 +103,34 @@ async def run_sql(ctx: ToolContext, sql: str, purpose: str = "") -> dict:
     }
 
 
-@register(
-    "create_table_card",
-    "Add a table card to a board, backed by a stored query that re-runs when the card "
-    "refreshes. Run the query with run_sql first to check it. Give one column entry per "
-    "column the query returns, in order.",
-    {
+_COLUMNS_SCHEMA = {
+    "type": "array",
+    "description": "One per selected column, in the same order. Required for a table card; "
+                   "for a chart it only supplies headings and series names.",
+    "items": {
         "type": "object",
         "properties": {
-            "board_id": {"type": "string"},
-            "title": {"type": "string"},
-            "sql": {"type": "string"},
-            "columns": {
-                "type": "array",
-                "description": "One per selected column, in the same order.",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "k": {"type": "string",
-                              "description": "The column name exactly as the query returns it."},
-                        "label": {"type": "string", "description": "Heading shown to the user."},
-                        "align": {"type": "string", "enum": ["left", "right"]},
-                        "mono": {"type": "boolean",
-                                 "description": "Monospace: use for ids and numbers."},
-                    },
-                    "required": ["k", "label"],
-                    "additionalProperties": False,
-                },
-            },
-            "subtitle": {"type": "string"},
-            "refresh_s": {"type": "integer",
-                          "description": "Seconds between refreshes. Default 300."},
+            "k": {"type": "string",
+                  "description": "The column name exactly as the query returns it."},
+            "label": {"type": "string", "description": "Heading shown to the user."},
+            "align": {"type": "string", "enum": ["left", "right"]},
+            "mono": {"type": "boolean",
+                     "description": "Monospace: use for ids and numbers."},
         },
-        "required": ["board_id", "title", "sql", "columns"],
+        "required": ["k", "label"],
         "additionalProperties": False,
     },
-    strict=True,
-    needs_write=True,
-)
-async def create_table_card(ctx: ToolContext, board_id: str, title: str, sql: str,
-                            columns: list, subtitle: str | None = None,
-                            refresh_s: int = DEFAULT_REFRESH_S) -> dict:
-    if not columns:
-        return {"error": "columns cannot be empty: give one entry per selected column."}
+}
+
+
+async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: str, type: str,
+                             columns: list | None, shape: dict | None, subtitle: str | None,
+                             refresh_s: int) -> dict:
+    from app.atlas.query_shapes import CARD_TYPES, ShapeError, shape_result
+
+    if type not in CARD_TYPES:
+        return {"error": f"type must be one of {', '.join(CARD_TYPES)}."}
+    columns = columns or []
 
     board = (await ctx.db.execute(
         select(Board).options(selectinload(Board.cards))
@@ -169,21 +156,116 @@ async def create_table_card(ctx: ToolContext, board_id: str, title: str, sql: st
         return {"error": f"These column names are not in the result: {', '.join(missing)}. "
                          f"The query returns: {', '.join(result.columns)}."}
 
+    if type == "table" and not columns:
+        # create_query_card carries no column list; a table shows every returned column.
+        columns = [{"k": c, "label": c} for c in result.columns]
+
+    rows = [dict(zip(result.columns, row)) for row in result.rows]
+    try:
+        data = shape_result(type, list(result.columns), rows, shape, columns or None)
+    except ShapeError as e:
+        return {"error": f"The result does not fit a {type} card, so no card was created: {e}"}
+
     binding = {"sql": safe.sql, "columns": columns, "refresh_s": int(refresh_s)}
+    if shape:
+        binding["shape"] = shape
     card = Card(
-        board_id=board.id, key="ai_query", type="table", title=title, subtitle=subtitle,
-        icon="table", span=2,
+        board_id=board.id, key="ai_query", type=type, title=title, subtitle=subtitle,
+        icon={"kpi": "kpi", "line": "line", "bar": "bar", "donut": "donut", "table": "table"}[type],
+        span=1 if type in ("kpi", "donut") else 2,
         position=max((c.position for c in board.cards), default=-1) + 1,
-        data={"cols": columns, "rows": _rows_out(result)},
+        # Seeded so the card renders immediately rather than waiting for its first refresh.
+        data=data,
         query_binding=binding,
     )
     ctx.db.add(card)
     await ctx.db.commit()
     await ctx.db.refresh(card)
 
-    out = {"created": "card", "card_id": card.id, "type": "table", "title": title,
+    out = {"created": "card", "card_id": card.id, "type": type, "title": title,
            "row_count": result.row_count, "sql": safe.sql}
     if result.row_count == 0:
         out["note"] = ("The query returned no rows, so the card is empty. Tell the user "
                        "rather than leaving them to notice.")
     return out
+
+
+@register(
+    "create_query_card",
+    "Add a card of any type (kpi, line, bar, donut, table) to a board, backed by a stored "
+    "ClickHouse query that re-runs when the card refreshes. Use it when the data lives in "
+    "a replica table rather than an event type. Run the query with run_sql first. Shape "
+    "the SELECT by convention: first column the label (date/bucket/category), then one "
+    "numeric column per series; a kpi is one row, or an ordered series whose last row is "
+    "the current value and the rest the sparkline. Name label/value columns only when the "
+    "convention would read the result wrongly. A table card shows every returned column; "
+    "use create_table_card to control its headings.",
+    {
+        "type": "object",
+        "properties": {
+            "board_id": {"type": "string"},
+            "title": {"type": "string"},
+            "type": {"type": "string", "enum": ["kpi", "line", "bar", "donut", "table"]},
+            "sql": {"type": "string"},
+            "label_column": {"type": "string",
+                             "description": "Label / x-axis / segment-name column, if not the first."},
+            "value_columns": {"type": "array", "items": {"type": "string"},
+                              "description": "Series columns in order, if not every numeric column; a kpi uses the first."},
+            "previous_column": {"type": "string",
+                                "description": "kpi: column holding the comparison value for the delta."},
+            "unit": {"type": "string", "description": "kpi unit suffix, e.g. 'units', '%'."},
+            "good": {"type": "string", "enum": ["up", "down"],
+                     "description": "kpi: which direction is good. Default up."},
+            "subtitle": {"type": "string"},
+            "refresh_s": {"type": "integer",
+                          "description": "Seconds between refreshes. Default 300."},
+        },
+        "required": ["board_id", "title", "type", "sql"],
+        "additionalProperties": False,
+    },
+    # Not strict: with the other two strict tools this schema tripped the API's combined
+    # grammar budget ("Schema is too complex"). The function checks its own arguments.
+    strict=False,
+    needs_write=True,
+)
+async def create_query_card(ctx: ToolContext, board_id: str, title: str, type: str, sql: str,
+                            label_column: str | None = None, value_columns: list | None = None,
+                            previous_column: str | None = None, unit: str | None = None,
+                            good: str | None = None, subtitle: str | None = None,
+                            refresh_s: int = DEFAULT_REFRESH_S) -> dict:
+    shape = {k: v for k, v in {"label": label_column, "values": value_columns,
+                               "previous": previous_column, "unit": unit, "good": good}.items() if v}
+    return await _create_query_card(ctx, board_id, title, sql, type, None, shape or None,
+                                    subtitle, refresh_s)
+
+
+@register(
+    "create_table_card",
+    "Add a table card to a board, backed by a stored query that re-runs when the card "
+    "refreshes. Run the query with run_sql first to check it. Give one column entry per "
+    "column the query returns, in order. (create_query_card with type 'table' does the "
+    "same and also makes kpi/line/bar/donut cards.)",
+    {
+        "type": "object",
+        "properties": {
+            "board_id": {"type": "string"},
+            "title": {"type": "string"},
+            "sql": {"type": "string"},
+            "columns": _COLUMNS_SCHEMA,
+            "subtitle": {"type": "string"},
+            "refresh_s": {"type": "integer",
+                          "description": "Seconds between refreshes. Default 300."},
+        },
+        "required": ["board_id", "title", "sql", "columns"],
+        "additionalProperties": False,
+    },
+    strict=True,
+    needs_write=True,
+)
+async def create_table_card(ctx: ToolContext, board_id: str, title: str, sql: str,
+                            columns: list, subtitle: str | None = None,
+                            refresh_s: int = DEFAULT_REFRESH_S) -> dict:
+    if not columns:
+        return {"error": "columns cannot be empty: give one entry per selected column."}
+    return await _create_query_card(ctx, board_id, title, sql, "table", columns, None,
+                                    subtitle, refresh_s)

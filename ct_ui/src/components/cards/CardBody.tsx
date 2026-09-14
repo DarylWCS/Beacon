@@ -7,16 +7,16 @@ import { BarCardLive } from './BarCardLive'
 import { DonutCard } from './DonutCard'
 import { DonutCardLive } from './DonutCardLive'
 import { TableCard } from './TableCard'
-import { TableCardLive } from './TableCardLive'
+import { QueryCardLive } from './QueryCardLive'
 import { FormCard } from './FormCard'
 import { CardComingSoon } from './CardComingSoon'
 import type { Card, KpiData, LineData, BarData, DonutData, TableData, FormData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
-  // A table card bound to a stored query re-runs it on the server; this replaces the
-  // "coming soon" state that bound table cards used to fall through to.
-  if (card.type === 'table' && card.query_binding) {
-    return <TableCardLive cardId={card.id} binding={card.query_binding} />
+  // A card bound to a stored query re-runs it on the server, whatever its type. The
+  // query wins over a metric binding: it is the more explicit of the two.
+  if (card.query_binding && card.type !== 'form') {
+    return <QueryCardLive cardId={card.id} type={card.type} binding={card.query_binding} />
   }
   const b = card.metric_binding
   if (b) {

@@ -716,10 +716,10 @@ Not started until Phases 1-5 are done and the Anthropic baseline is recorded.
 | 4 Search ranking | **done** | 22 tests |
 | 5 Retype mistyped event fields | **done** | See finding 3 |
 | 5b Repoint `public` feeds, drop `public` | **done** | See finding 5 |
-| 6 Catalogue bootstrap | next | |
-| 7 Eval set | not started | |
+| 6 Catalogue bootstrap | **done** | 33 tables, 1,613 columns; see finding 6 |
+| 7 Eval set | **done** | 30 cases, 18 ground-truth queries verified |
 
-Full `ct_api` suite: **236 passing**.
+Full `ct_api` suite: **263 passing**. **Phase 1 complete.**
 
 Decisions taken since the spec was written: catalogue review pages live in the **Config UI**;
 the two `ct_warehouse` feeds are **repointed** rather than a third database being created;
@@ -768,6 +768,27 @@ the two `ct_warehouse` feeds are **repointed** rather than a third database bein
    no feed targeted it. `DROP DATABASE public` done; `ct_master` and `/values` verified after.
    **Note:** `target_schema` and `target_config.database` are two fields that can disagree, and
    only the first one is read by the sink. Worth a validator so they cannot drift again.
+
+6. **The column classifier had a bug that would have misled the model on every task query.**
+   In CSnx a String `*_time` is a clock time -- `scwt_task.complete_time` is `'08:46:59'`
+   beside `complete_date` -- while genuine durations (`total_act_time`) are `Decimal(18,4)`.
+   Treating `_time` as a measure emitted `toFloat64OrNull(complete_time)`, which returns
+   NULL on every row: worse than no hint, because the model would trust it and answer zero.
+   Those columns are now classified `time` with a combining cast
+   (`parseDateTimeBestEffortOrNull(concat(toString(x_date), ' ', x_time))`), verified
+   against live data. The rules moved to `app/ai/catalog_rules.py` with 27 tests, because
+   a wrong rule here is repeated confidently across ~10,000 columns rather than failing.
+
+7. **Two catalogue refinements the plan did not call for**, both needed at 33 tables and
+   more so at 120: views must inherit their base table's domain (`v_scwt_task` -> labour)
+   or the *preferred* read path falls through to `other`; and `domains.yaml` needs a
+   `hidden` list, because a legacy table like `ct_events.events` is worse than absent --
+   the model cannot tell a superseded table from a live one.
+
+8. **One eval case is a weak discriminator today.** `history_not_latest_state` expects
+   `scwt_task_raw` to differ from the current view, but both hold 221,851 rows: the seed
+   loaded one row per task and nothing has been updated since. Only the `tables` check
+   discriminates until live CDC updates flow. Recorded in the case itself.
 
 4. **Search ranking needed two things the plan did not anticipate**, both now tested:
    tokenising must split `snake_case`/`camelCase` so `pick_qty` matches a question about "pick

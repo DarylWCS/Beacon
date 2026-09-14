@@ -17,12 +17,18 @@ from app.metrics.window import (
     first_scalar, WindowError,
 )
 from app.metrics.formula import referenced_accumulator_ids, evaluate, FormulaError
+from app.metrics.predicate import compile_filter, PredicateError
 from app.metrics.sql import build_total_sql, build_series_sql, build_grouped_sql, MetricSqlError
 
 router = APIRouter(prefix="/values", tags=["values"])
 
 CH_DATABASE = "ct_events"
 TOP_N = 12
+
+
+def _filter_sql(acc: Accumulator) -> str:
+    """The measure's row filter as SQL (validated at save time; re-parsed here)."""
+    return compile_filter(acc.filter or "")
 
 
 @router.get("")
@@ -75,12 +81,13 @@ async def _grouped(m: Metric, by_id: dict[str, Accumulator], ch, cur_start, cur_
     per_acc: dict[str, dict[str, float | None]] = {}
     try:
         for aid, acc in by_id.items():
-            sql_g, p_g = build_grouped_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end, group_by)
+            sql_g, p_g = build_grouped_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end, group_by,
+                                           _filter_sql(acc))
             rows = await asyncio.to_thread(ch, sql_g, p_g)
             per_acc[aid] = {str(r[0]): r[1] for r in rows if r[0] is not None}
     except HTTPException:
         raise
-    except MetricSqlError as e:
+    except (MetricSqlError, PredicateError) as e:
         raise HTTPException(500, f"Invalid accumulator definition: {e}")
     except Exception as e:  # ClickHouse unreachable / bad group_by column
         raise HTTPException(503, f"ClickHouse query failed: {e}")
@@ -114,9 +121,10 @@ async def _series(m: Metric, by_id: dict[str, Accumulator], ch, prev_start, cur_
     series_rows = None
     try:
         for aid, acc in by_id.items():
-            sql_c, p_c = build_total_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end)
-            sql_p, p_p = build_total_sql(acc.type, acc.event_sources, CH_DATABASE, prev_start, cur_start)
-            sql_s, p_s = build_series_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end, bucket_seconds)
+            f = _filter_sql(acc)
+            sql_c, p_c = build_total_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end, f)
+            sql_p, p_p = build_total_sql(acc.type, acc.event_sources, CH_DATABASE, prev_start, cur_start, f)
+            sql_s, p_s = build_series_sql(acc.type, acc.event_sources, CH_DATABASE, cur_start, cur_end, bucket_seconds, f)
             cur_vals[aid] = first_scalar(await asyncio.to_thread(ch, sql_c, p_c))
             prev_vals[aid] = first_scalar(await asyncio.to_thread(ch, sql_p, p_p))
             rows_s = await asyncio.to_thread(ch, sql_s, p_s)
@@ -125,7 +133,7 @@ async def _series(m: Metric, by_id: dict[str, Accumulator], ch, prev_start, cur_
                 series_rows = rows_s
     except HTTPException:
         raise
-    except MetricSqlError as e:
+    except (MetricSqlError, PredicateError) as e:
         raise HTTPException(500, f"Invalid accumulator definition: {e}")
     except Exception as e:  # ClickHouse unreachable / query error
         raise HTTPException(503, f"ClickHouse query failed: {e}")

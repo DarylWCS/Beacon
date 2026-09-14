@@ -706,4 +706,60 @@ Not started until Phases 1-5 are done and the Anthropic baseline is recorded.
 
 ## Notes and findings
 
-*(Record the Phase 2 eval baseline here, plus anything discovered during implementation, following the CDC plan's "Pilot findings" convention.)*
+### Progress
+
+| Task | State | Notes |
+|---|---|---|
+| 1 Read-only ClickHouse user | **done** | Not a `users.d` XML file in the end -- see finding 1 |
+| 2 SQL guard | **done** | 44 tests |
+| 3 Catalogue / chat / provider tables | **done** | 11 tests; verified against real Postgres |
+| 4 Search ranking | **done** | 22 tests |
+| 5 Retype mistyped event fields | **done** | See finding 3 |
+| 5b Repoint `public` feeds, drop `public` | next | `ct_warehouse` decision made: repoint (2026-09-13) |
+| 6 Catalogue bootstrap | not started | |
+| 7 Eval set | not started | |
+
+Full `ct_api` suite: **236 passing**.
+
+Decisions taken since the spec was written: catalogue review pages live in the **Config UI**;
+the two `ct_warehouse` feeds are **repointed** rather than a third database being created;
+**Claude only** for now, with the provider protocol still built (plan header).
+
+### Findings
+
+1. **A `<databases>` allowlist inside a `users.d` user stops ClickHouse booting.** The first
+   attempt at the `ct_ai` user followed the plan literally and put `<databases><ct/>...</databases>`
+   in `clickhouse/users.d/ct-ai-user.xml`. That element is *row-policy* syntax, not an access
+   list, and the server crash-looped -- `docker compose ps` alternated running/restarting with
+   nothing conclusive in the log. Isolated by moving the file aside and restarting.
+   **Resolution:** create the user in SQL instead (`clickhouse/access/ct_ai_user.sql`, applied by
+   `scripts/ch_apply_access.sh`, mirroring `ch_apply_views.sh`). `GRANT SELECT ON <db>.*` gives
+   the real per-database allowlist the XML could not express. Verified: reads work on the three
+   granted databases; `public`, `system.query_log`, DDL, INSERT and SET are all denied.
+   **Consequence for the runbook:** SQL-created access entities live in the `clickhouse-data`
+   volume, not in the repo, so `scripts/ch_apply_access.sh` must be re-run after a volume rebuild.
+
+2. **`BigInteger` primary keys do not autoincrement on SQLite.** `atlas_chat_messages.id` failed
+   with `NOT NULL constraint failed` under the test fixture while being correct on Postgres.
+   Fixed with `BigInteger().with_variant(Integer, "sqlite")`; confirmed as `BIGSERIAL` with a
+   working sequence on Postgres via a live insert. Worth remembering for any future table here --
+   the SQLite test path will not catch a missing sequence, it will *invent* one.
+
+3. **Four event fields were mistyped, not one.** The spec flagged `Pick Qty`; the audit found
+   `Picked Weight` as well (both `string` -> `number`) and two timestamps stored as text,
+   `PR Arrived.arrive_date_time` and `PR Booked.schd_date_time` (`string` -> `date`).
+   `Shipment Line`'s quantities were already correct. Before: `sum(pick_qty)` returned
+   `Illegal type String of argument for aggregate function sum` -- which is why the `pick_qty`
+   and `pick_qty_section` measures had never produced a number. After retyping and dropping
+   the four tables, `ct-writer` rebuilt them within one reconcile with `Nullable(Float64)` /
+   `Nullable(DateTime64(3))`, `perform_a_pick_current` and its MV returned automatically, and
+   `sum(pick_qty)` returns NULL over the empty table rather than raising. Lifecycle views were
+   re-applied with `scripts/ch_apply_views.sh` afterwards.
+   **Note for when events start flowing:** this was free only because every `ct_events` table
+   held 0 rows. The same change later needs a backfill.
+
+4. **Search ranking needed two things the plan did not anticipate**, both now tested:
+   tokenising must split `snake_case`/`camelCase` so `pick_qty` matches a question about "pick
+   quantity", and naive singularisation is required because schemas are named in the singular
+   while people ask in the plural -- "how many PRs arrived" scored zero against the `PR`
+   glossary term until that was added.

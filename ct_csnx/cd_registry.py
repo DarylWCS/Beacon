@@ -143,6 +143,11 @@ class CDTableRegistry:
         if row:
             cdt.last_commitseq = row["IBMSNAP_COMMITSEQ"]
             cdt.last_intentseq = row["IBMSNAP_INTENTSEQ"]
+            # Persist the starting point too. The poll loop only stores an offset after
+            # it publishes rows, so a table that stays quiet after discovery would
+            # otherwise re-initialise at *restart-time* max and skip any change that
+            # landed while the service was down.
+            offset_store.set(cdt.cd_schema, cdt.cd_table, cdt.last_commitseq, cdt.last_intentseq)
             logger.info(
                 "Initialized offset for %s.%s at current max commitseq=%s",
                 cdt.cd_schema, cdt.cd_table, cdt.last_commitseq.hex(),

@@ -149,6 +149,9 @@ class PrefsUpdate(BaseModel):
 class AssistantRequest(BaseModel):
     text: str
     board_id: str
+    # Optional so the existing single-turn UI keeps working; the streaming panel in
+    # phase 3 sends it to continue a conversation.
+    session_id: str | None = None
 
 
 class AssistantResponse(BaseModel):

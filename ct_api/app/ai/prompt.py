@@ -1,0 +1,217 @@
+"""The system prompt: rules, conventions and a table index.
+
+Byte-stability is the whole design constraint. The prompt cache is a prefix match, so
+any byte that moves between turns costs a full re-read of everything after it. Three
+rules follow, and each has a test:
+
+* every collection is sorted before rendering -- never iterate a query result or a dict
+  in natural order;
+* no timestamps, and row counts are rounded to two significant figures, so a live table
+  taking inserts does not invalidate the cache on every message;
+* the function is pure given its rows, so `render(x) == render(x)` is assertable.
+
+What is *not* here matters as much. Columns never enter the prompt: at ~10,000 of them
+they could not, and `describe_table` exists so they do not have to. The prompt carries
+a table index so the model knows what exists, and nothing below that level.
+"""
+from __future__ import annotations
+
+import time
+
+# Fixed conventions. Written once here rather than repeated in every tool description,
+# because they are about the warehouse rather than about any one tool.
+CONVENTIONS = """\
+## Reading this warehouse
+
+ClickHouse databases:
+  ct_master   CDC replicas of the source system. `<t>_current` is latest state per key,
+              `<t>_raw` is append-only history. Read `v_<t>` and `vh_<t>` instead where
+              they exist: the views already apply FINAL and drop deleted rows.
+  ct_events   Business events. `<slug>_raw` is the event log, `<slug>_current` is latest
+              state per entity.
+  ct          Batch tables refreshed on a schedule.
+
+Rules that decide whether an answer is right:
+  - A ReplacingMergeTree needs FINAL, or the same row appears more than once before
+    merges run. Prefer the view the catalogue names in `preferred_view`.
+  - "Current", "now", "open", "outstanding" mean a `_current` table or a `v_` view.
+    "History", "changes over time", "was" mean `_raw` or `vh_`.
+  - Some quantities are stored as text. Use the column's `cast` from describe_table --
+    without it an aggregate either fails or silently returns nothing.
+  - A `*_time` column beside a `*_date` column is a clock time like '08:46:59', not a
+    number. Its cast combines the two into a timestamp.
+  - Bound every query on the table's time column when the question implies a period.
+"""
+
+BEHAVIOUR = """\
+## How to work
+
+Prefer the semantic layer. For a KPI, trend or breakdown, reuse an existing metric
+(list_metrics); if none fits, create a measure and a metric, preview it, then bind the
+card. Never write SQL for a kpi, line, bar or donut card.
+
+Write SQL only for a table card or a one-off question. Call describe_table before
+querying a table you have not used this turn -- guessing column names wastes a round
+trip that the user waits through.
+
+Answer in one or two sentences. The card is the deliverable, not the prose. Say which
+table the number came from.
+
+Never say a card was added unless the tool returned a card id. Never present a number
+you did not get from a tool.
+
+If a table is empty, say so. Zero rows is not a business result of zero.
+
+Ask at most one clarifying question, and only when two readings would produce
+materially different cards. Otherwise pick the most likely reading and say what you
+assumed.
+
+If the data to answer something is not loaded, say that plainly instead of mapping the
+question onto a column that happens to share a word.
+"""
+
+
+def _round_count(n: int | None) -> str:
+    """Two significant figures, so inserts do not move the prompt bytes."""
+    if not n:
+        return "empty"
+    if n < 1000:
+        return f"~{round(n, -1)}" if n >= 100 else "<100"
+    if n < 1_000_000:
+        return f"~{n / 1000:.0f}k" if n >= 10_000 else f"~{n / 1000:.1f}k"
+    return f"~{n / 1_000_000:.1f}M"
+
+
+def render_table_index(tables) -> str:
+    """One terse line per table, grouped by domain.
+
+    At 120+ tables a flat list is unreadable for the model and for a person. Hidden
+    tables are excluded entirely -- the model cannot pick what it cannot see.
+    """
+    by_domain: dict[str, list] = {}
+    for t in tables:
+        if getattr(t, "hidden", False):
+            continue
+        by_domain.setdefault(t.domain or "other", []).append(t)
+
+    out = ["## Tables"]
+    for domain in sorted(by_domain):
+        out.append(f"\n### {domain}")
+        for t in sorted(by_domain[domain], key=lambda x: (x.database, x.table_name)):
+            grain = t.grain or ""
+            read = f" → read {t.preferred_view}" if t.preferred_view else ""
+            out.append(f"- {t.database}.{t.table_name} — {grain} — {_round_count(t.row_count)}{read}")
+    return "\n".join(out)
+
+
+def render_glossary(terms) -> str:
+    if not terms:
+        return ""
+    out = ["## Vocabulary"]
+    for g in sorted(terms, key=lambda t: t.term.lower()):
+        expansion = f" ({g.expansion})" if g.expansion else ""
+        definition = " ".join((g.definition or "").split())
+        caveat = "" if g.verified else " [unverified]"
+        out.append(f"- **{g.term}**{expansion}{caveat}: {definition}")
+    return "\n".join(out)
+
+
+def render_metrics(metrics, measures) -> str:
+    out = ["## Metrics and measures"]
+    if metrics:
+        out.append("\nMetrics (reuse before creating):")
+        for m in sorted(metrics, key=lambda x: x.id):
+            unit = f" [{m.unit}]" if m.unit else ""
+            out.append(f"- {m.id}{unit} = {m.formula}")
+    else:
+        out.append("\nNo metrics defined yet.")
+    if measures:
+        out.append("\nMeasures (the building blocks):")
+        for a in sorted(measures, key=lambda x: x.id):
+            sources = ", ".join(
+                f"{s.get('event_type')}.{s.get('field')}".rstrip(".")
+                for s in sorted(a.event_sources or [], key=lambda s: str(s.get("event_type")))
+            )
+            filt = f" where {a.filter}" if a.filter else ""
+            out.append(f"- {a.id} = {a.type}({sources}){filt}")
+    return "\n".join(out)
+
+
+def render_examples(examples) -> str:
+    if not examples:
+        return ""
+    out = ["## Worked examples"]
+    for e in sorted(examples, key=lambda x: x.question.lower()):
+        sql = " ".join((e.sql or "").split())
+        out.append(f"\nQ: {e.question}\n{sql}")
+    return "\n".join(out)
+
+
+def render_hot_catalog(*, tables, metrics, measures, glossary, examples) -> str:
+    """The cached prefix. Pure given its rows, and byte-stable across identical input."""
+    parts = [
+        "You are Beacon, the operations assistant for a warehouse control tower.",
+        CONVENTIONS,
+        render_glossary(glossary),
+        render_metrics(metrics, measures),
+        render_table_index(tables),
+        render_examples(examples),
+        BEHAVIOUR,
+    ]
+    return "\n\n".join(p for p in parts if p).strip() + "\n"
+
+
+def render_board_context(board, cards) -> str:
+    """Goes AFTER the cache breakpoint, in the user turn.
+
+    Board contents change whenever a card is added, so putting this in the cached
+    prefix would invalidate the whole prompt on every successful build.
+    """
+    if board is None:
+        return ""
+    lines = [f"Current board: {board.name} (id {board.id})"]
+    if not cards:
+        lines.append("It has no cards yet.")
+    else:
+        lines.append("Cards on it:")
+        for c in sorted(cards, key=lambda x: x.position):
+            if c.metric_binding:
+                bound = f"metric {c.metric_binding.get('metric_id')}"
+                if c.metric_binding.get("group_by"):
+                    bound += f" by {c.metric_binding['group_by']}"
+            elif c.query_binding:
+                bound = "stored query"
+            else:
+                bound = "sample data"
+            lines.append(f"- {c.id} · {c.type} · {c.title} · {bound}")
+    return "\n".join(lines)
+
+
+class CatalogCache:
+    """Holds the rendered prefix for a TTL.
+
+    Returns the same string object when the bytes have not changed, so a re-render on
+    the timer cannot break the cache by producing an equal-but-new value.
+    """
+
+    def __init__(self, ttl_s: int = 300):
+        self.ttl_s = ttl_s
+        self._text: str | None = None
+        self._at: float = 0.0
+
+    def get(self) -> str | None:
+        if self._text is not None and (time.monotonic() - self._at) < self.ttl_s:
+            return self._text
+        return None
+
+    def put(self, text: str) -> str:
+        if self._text is not None and self._text == text:
+            self._at = time.monotonic()
+            return self._text
+        self._text = text
+        self._at = time.monotonic()
+        return text
+
+    def clear(self) -> None:
+        self._text = None
+        self._at = 0.0

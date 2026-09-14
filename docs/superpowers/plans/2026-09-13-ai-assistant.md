@@ -718,8 +718,19 @@ Not started until Phases 1-5 are done and the Anthropic baseline is recorded.
 | 5b Repoint `public` feeds, drop `public` | **done** | See finding 5 |
 | 6 Catalogue bootstrap | **done** | 33 tables, 1,613 columns; see finding 6 |
 | 7 Eval set | **done** | 30 cases, 18 ground-truth queries verified |
+| 8 Settings + ch_ai client | **done** | |
+| 8b Provider layer | **done** | Anthropic only; seam tested via capability overrides |
+| 9 Catalogue tools | **done** | |
+| 10 Measure/metric tools | **done** | `compute_values` extracted from the route |
+| 11 SQL tools + table card | **backend done** | UI wrapper deferred to phase 3 |
+| 12 Prompt renderer | **done** | ~3.3k tokens at 120 tables, well inside budget |
+| 13 Agent loop | **done** | Behind the unchanged endpoint; keyword matcher deleted |
 
-Full `ct_api` suite: **263 passing**. **Phase 1 complete.**
+Full `ct_api` suite: **411 passing**. **Phase 1 complete; phase 2 backend complete.**
+
+**Not yet done in phase 2:** the `TableCardLive` UI wrapper (task 11 steps 5-6), which
+pairs naturally with the phase 3 UI work, and the eval baseline run, which needs an
+`ANTHROPIC_API_KEY` — none is configured on this machine.
 
 Decisions taken since the spec was written: catalogue review pages live in the **Config UI**;
 the two `ct_warehouse` feeds are **repointed** rather than a third database being created;
@@ -789,6 +800,22 @@ the two `ct_warehouse` feeds are **repointed** rather than a third database bein
    `scwt_task_raw` to differ from the current view, but both hold 221,851 rows: the seed
    loaded one row per task and nothing has been updated since. Only the `tables` check
    discriminates until live CDC updates flow. Recorded in the case itself.
+
+9. **The prompt is far smaller than budgeted.** Measured at a synthetic 120 tables: the
+   table index is ~1,942 tokens and the whole prefix ~3,341, against a planned 8-14k.
+   The headroom means column descriptions (phase 5) can be richer than assumed, and the
+   plan's fallback of dropping grain lines for low-traffic domains is not needed.
+
+10. **Two small model/schema gaps surfaced while wiring the tools.** Measure filters are
+    validated against *slugged* names because that is what the compiled SQL emits, so a
+    filter written with the display name ("Pick Qty" rather than `pick_qty`) was being
+    rejected as unparseable. And making `table` a settable card type meant `BLANK_DATA`
+    needed a table shape, or switching a card to it raised a KeyError.
+
+11. **A stored query has to be re-validated on read, not just on write.** A table card
+    outlives the catalogue state it was created against: hide a table and every card
+    built on it must stop working. The endpoint re-runs the guard on every request, and
+    there is a test for exactly that.
 
 4. **Search ranking needed two things the plan did not anticipate**, both now tested:
    tokenising must split `snake_case`/`camelCase` so `pick_qty` matches a question about "pick

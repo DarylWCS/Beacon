@@ -78,7 +78,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
 <div class="stack">
 <section class="sheet">
   <p class="eyebrow">Control Tower for Clicks &middot; Reference</p>
-  <h1>Fifteen containers, one compose file</h1>
+  <h1>Thirteen containers, one compose file</h1>
   <p class="standfirst">What each container is for, what it reads and writes, and how they depend on each other. Everything runs locally with <span class="mono">docker compose up -d --build</span>; the only external system is the CSnx DB2 database.</p>
   <div class="meta">
     <span><b>As of</b> 13 September 2026</span>
@@ -107,8 +107,6 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
         <path d="M525 174 L566 174" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
         <path d="M525 222 L566 222" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
         <path d="M525 270 L566 270" stroke="var(--green)" marker-end="url(#ah)" color="var(--green)"/>
-        <path d="M525 330 L566 330" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
-        <path d="M525 378 L566 378" stroke="var(--violet)" marker-end="url(#ah)" color="var(--violet)"/>
         <!-- router re-publishes per-type streams -->
         <path d="M570 92 C 548 92, 548 150, 529 150" stroke="var(--violet)" stroke-dasharray="3 3" marker-end="url(#ah)" color="var(--violet)"/>
         <!-- consumers -> stores -->
@@ -116,8 +114,6 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
         <path d="M730 174 L766 174" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
         <path d="M730 222 L766 222" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
         <path d="M730 270 L766 270" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
-        <path d="M730 330 L766 330" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
-        <path d="M730 378 L766 378" stroke="var(--navy)" marker-end="url(#ah)" color="var(--navy)"/>
         <!-- batch -> ClickHouse / Postgres -->
         <path d="M360 347 L380 347 L380 520 L890 520 L890 175 L884 175" stroke="var(--amber)" stroke-dasharray="4 3" marker-end="url(#ah)" color="var(--amber)"/>
         <path d="M360 359 L390 359 L390 512 L790 512 L790 414" stroke="var(--amber)" stroke-dasharray="4 3" marker-end="url(#ah)" color="var(--amber)"/>
@@ -156,8 +152,8 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
           <rect x="570" y="156" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="178" text-anchor="middle">ct-event-store-clickhouse</text>
           <rect x="570" y="204" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--green)"/><text x="650" y="226" text-anchor="middle">ct-replica-raw</text>
           <rect x="570" y="252" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--green)"/><text x="650" y="274" text-anchor="middle">ct-replica-current</text>
-          <rect x="570" y="312" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="334" text-anchor="middle">ct-accumulator</text>
-          <rect x="570" y="360" width="160" height="36" rx="3" fill="var(--card)" stroke="var(--violet)"/><text x="650" y="382" text-anchor="middle">ct-entity</text>
+          <text x="650" y="335" text-anchor="middle" font-size="10" fill="var(--faint)">retired 13 Sep 2026: ct-accumulator, ct-entity</text>
+          <text x="650" y="348" text-anchor="middle" font-size="10" fill="var(--faint)">measures are query-time; lifecycles are views</text>
         </g>
         <!-- stores -->
         <rect x="770" y="60" width="110" height="230" rx="3" fill="var(--card)" stroke="var(--navy)"/>
@@ -170,7 +166,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
         <rect x="770" y="300" width="110" height="110" rx="3" fill="var(--card)" stroke="var(--navy)"/>
         <text x="825" y="320" text-anchor="middle" font-weight="700">postgres</text>
         <text x="825" y="345" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_data</text>
-        <text x="825" y="358" text-anchor="middle" font-size="10" fill="var(--faint)">accumulators, entities</text>
+        <text x="825" y="358" text-anchor="middle" font-size="10" fill="var(--faint)">Postgres-targeted feed tables</text>
         <text x="825" y="380" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_config</text>
         <text x="825" y="393" text-anchor="middle" font-size="10" fill="var(--faint)">all configuration &middot; :5432</text>
         <!-- control plane -->
@@ -187,7 +183,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
       </g>
     </svg>
     </div>
-    <figcaption>Solid green: change data capture. Violet: the business-event pipeline. Green into ClickHouse: the CDC replica path. Amber dashed: scheduled batch loads. Blue: the control plane. Cloud SQL and Snowflake no longer appear; Postgres is the <span class="mono">postgres</span> container.</figcaption>
+    <figcaption>Solid green: change data capture. Violet: the business-event pipeline. Green into ClickHouse: the CDC replica path. Amber dashed: scheduled batch loads. Blue: the control plane. Cloud SQL and Snowflake no longer appear; Postgres is the <span class="mono">postgres</span> container. <span class="mono">ct-accumulator</span> and <span class="mono">ct-entity</span> were retired on 13 Sep 2026 &mdash; measures are aggregated at query time from the event tables, entity lifecycles are ClickHouse views.</figcaption>
   </figure>
 
   <h2>Infrastructure <span class="n">3 containers</span></h2>
@@ -196,7 +192,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
       <p>Message broker. Redis Streams carry every business event and every replicated row; consumer groups give each downstream service its own cursor. Hashes hold the CDC poller's offsets and status.</p>
       <dl><dt>image</dt><dd><span class="mono">redis:7-alpine</span>, AOF on, volume <span class="mono">redis-data</span></dd><dt>streams</dt><dd><span class="mono">ct.events</span>, <span class="mono">ct.events.&lt;type&gt;</span>, <span class="mono">ct.replica</span>, two DLQs</dd></dl></div>
     <div class="c"><div class="head"><h3>postgres</h3><span class="port">127.0.0.1:5432</span></div>
-      <p>PostgreSQL 18 holding <span class="mono">ct_config</span> (all configuration) and <span class="mono">ct_data</span> (accumulator values, entity state, Postgres-targeted feed tables). Seeded on first boot from <span class="mono">postgres/seed/</span>; replaced Cloud SQL on 13 Sep 2026.</p>
+      <p>PostgreSQL 18 holding <span class="mono">ct_config</span> (all configuration) and <span class="mono">ct_data</span> (Postgres-targeted batch feed tables). Seeded on first boot from <span class="mono">postgres/seed/</span>; replaced Cloud SQL on 13 Sep 2026.</p>
       <dl><dt>image</dt><dd><span class="mono">postgres:18-alpine</span>, volume <span class="mono">pgdata</span></dd><dt>role</dt><dd><span class="mono">csnx</span> / <span class="mono">DB_PASSWORD</span></dd></dl></div>
     <div class="c"><div class="head"><h3>clickhouse</h3><span class="port">:8123 :9000</span></div>
       <p>Analytical store. <span class="mono">ct_events</span> holds the event audit log and per-type raw/current tables; <span class="mono">ct_master</span> (and other feed-chosen databases) hold the CDC replica tables and batch-loaded copies of DB2 tables.</p>
@@ -206,10 +202,10 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
   <h2>Control plane <span class="n">3 containers</span></h2>
   <div class="group control"><div class="cards three">
     <div class="c"><div class="head"><h3>ct-api</h3><span class="port">:8001</span></div>
-      <p>FastAPI configuration API. Owns every table in <span class="mono">ct_config</span> and is the only writer to it; every other service loads its configuration from here over HTTP and refreshes on an interval. Also serves metric values from ClickHouse and entity reads from <span class="mono">ct_data</span>. Applies schema changes at startup; Alembic stamped at <span class="mono">002</span>.</p>
+      <p>FastAPI configuration API. Owns every table in <span class="mono">ct_config</span> and is the only writer to it; every other service loads its configuration from here over HTTP and refreshes on an interval. Also serves metric values: <span class="mono">GET /values</span> compiles a measure (aggregate + event sources + validated row filter) into ClickHouse SQL over the <span class="mono">&lt;type&gt;_raw</span> tables and evaluates the metric formula at query time. Applies schema changes at startup; Alembic stamped at <span class="mono">002</span>.</p>
       <dl><dt>stack</dt><dd>Python 3.12, SQLAlchemy async + asyncpg, Pydantic v2</dd><dt>needs</dt><dd>postgres (healthy)</dd></dl></div>
     <div class="c"><div class="head"><h3>ct-config</h3><span class="port">:5173</span></div>
-      <p>Configuration UI: event types, CDC mappings, batch feeds (including the <span class="mono">cdc</span> replica mode and Seed Now), accumulators, metrics, entity trackers, named connections. Production build served by nginx, proxying <span class="mono">/api</span> to ct-api and <span class="mono">/batch</span> to ct-batch.</p>
+      <p>Configuration UI: event types, CDC mappings, batch feeds (including the <span class="mono">cdc</span> replica mode and Seed Now), measures, metrics, tags. Production build served by nginx, proxying <span class="mono">/api</span> to ct-api and <span class="mono">/batch</span> to ct-batch.</p>
       <dl><dt>stack</dt><dd>React 19, TypeScript, Vite, Tailwind, TanStack Query, zod</dd><dt>needs</dt><dd>ct-api (healthy)</dd></dl></div>
     <div class="c"><div class="head"><h3>ct-ui</h3><span class="port">:5174</span></div>
       <p>Atlas operational UI: boards and cards bound to metrics, alerts, groups, user preferences and the assistant. Reads everything through ct-api.</p>
@@ -224,7 +220,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
     <div class="c" style="justify-content:center"><p style="color:var(--muted)">Business events carry a deterministic <span class="mono">event_id</span> (uuid5 of mapping + change-data row), so a re-polled batch after a crash collapses in every ReplacingMergeTree downstream instead of duplicating.</p></div>
   </div></div>
 
-  <h2>Event pipeline <span class="n">5 containers</span></h2>
+  <h2>Event pipeline <span class="n">3 containers</span></h2>
   <div class="group events"><div class="cards">
     <div class="c"><div class="head"><h3>ct-router</h3><span class="port">no ports</span></div>
       <p>Splits the firehose. Reads <span class="mono">ct.events</span> and re-publishes each event to <span class="mono">ct.events.&lt;event_type&gt;</span> so per-type writers scale independently; unparseable messages go to <span class="mono">ct.events._dlq</span> with a reason.</p>
@@ -235,12 +231,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
     <div class="c"><div class="head"><h3>ct-event-store-clickhouse</h3><span class="port">no ports</span></div>
       <p>The audit log. Persists every business event, schema-agnostic (event envelope as JSON), into <span class="mono">ct_events.events</span> for replay and investigation. The Postgres and Snowflake sinks of the same service exist in source but are not deployed.</p>
       <dl><dt>group</dt><dd><span class="mono">event-store-clickhouse</span></dd><dt>needs</dt><dd>redis, clickhouse</dd></dl></div>
-    <div class="c"><div class="head"><h3>ct-accumulator</h3><span class="port">no ports</span></div>
-      <p>Maintains running aggregates (count, sum, avg, min, max, last, distinct) per configured accumulator and group key as events arrive, upserting <span class="mono">ct_data.accumulator_values</span>. These feed the metric formulas the UIs display.</p>
-      <dl><dt>group</dt><dd><span class="mono">accumulator</span></dd><dt>needs</dt><dd>redis, ct-api, postgres</dd></dl></div>
-    <div class="c"><div class="head"><h3>ct-entity</h3><span class="port">no ports</span></div>
-      <p>Tracks business entities through their lifecycle: for each entity tracker, applies rules to events and keeps one row per entity in <span class="mono">ct_data.entities</span> (state, timestamps), which ct-api exposes read-only.</p>
-      <dl><dt>group</dt><dd><span class="mono">ct-entity</span></dd><dt>needs</dt><dd>redis, ct-api, postgres</dd></dl></div>
+    <div class="c" style="justify-content:center"><p style="color:var(--muted)"><b>Retired 13 Sep 2026:</b> <span class="mono">ct-accumulator</span> and <span class="mono">ct-entity</span>. Their Postgres tables were never read. Measures (the <span class="mono">accumulators</span> definitions) are aggregated at query time by ct-api from the event tables; entity lifecycles &mdash; task cycle times, planned-receipt milestones &mdash; are views in <span class="mono">clickhouse/views/</span>, applied by <span class="mono">scripts/ch_apply_views.sh</span>.</p></div>
   </div></div>
 
   <h2>CDC replication <span class="n">2 containers, one image</span></h2>
@@ -265,7 +256,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
   <div class="table-wrap"><table class="t">
     <thead><tr><th>Name</th><th>Kind</th><th>Producer</th><th>Consumers (group)</th></tr></thead>
     <tbody>
-      <tr><td><span class="mono">ct.events</span></td><td>stream</td><td>cdc-service</td><td>ct-router, ct-event-store-clickhouse, ct-accumulator, ct-entity</td></tr>
+      <tr><td><span class="mono">ct.events</span></td><td>stream</td><td>cdc-service</td><td>ct-router, ct-event-store-clickhouse</td></tr>
       <tr><td><span class="mono">ct.events.&lt;type&gt;</span></td><td>stream per event type</td><td>ct-router</td><td>ct-writer (<span class="mono">ct-writer</span>)</td></tr>
       <tr><td><span class="mono">ct.events._dlq</span></td><td>stream</td><td>ct-router</td><td>&mdash; (inspection)</td></tr>
       <tr><td><span class="mono">ct.replica</span></td><td>stream</td><td>cdc-service</td><td>ct-replica-raw (<span class="mono">replica-raw</span>), ct-replica-current (<span class="mono">replica-current</span>)</td></tr>
@@ -280,16 +271,16 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
     <thead><tr><th>Store</th><th>Database</th><th>Holds</th><th>Written by</th></tr></thead>
     <tbody>
       <tr><td>postgres</td><td><span class="mono">ct_config</span></td><td>Event types, CDC mappings, batch feeds + columns + runs, accumulators, metrics, tags, entity trackers, Atlas boards/cards/alerts/prefs, named connections</td><td>ct-api (config), ct-batch (run history)</td></tr>
-      <tr><td>postgres</td><td><span class="mono">ct_data</span></td><td><span class="mono">accumulator_values</span>, <span class="mono">entities</span>, any Postgres-targeted feed tables</td><td>ct-accumulator, ct-entity, ct-batch</td></tr>
-      <tr><td>clickhouse</td><td><span class="mono">ct_events</span></td><td><span class="mono">events</span> audit log; <span class="mono">&lt;type&gt;_raw</span> / <span class="mono">_current</span> per event type</td><td>ct-event-store-clickhouse, ct-writer</td></tr>
-      <tr><td>clickhouse</td><td><span class="mono">ct_master</span>, <span class="mono">ct</span>, others per feed</td><td>CDC replicas <span class="mono">&lt;table&gt;_raw</span> / <span class="mono">_current</span> with <span class="mono">v_</span> / <span class="mono">vh_</span> views; batch-loaded tables</td><td>replica writers, ct-batch</td></tr>
+      <tr><td>postgres</td><td><span class="mono">ct_data</span></td><td>Postgres-targeted batch feed tables (none at present)</td><td>ct-batch</td></tr>
+      <tr><td>clickhouse</td><td><span class="mono">ct_events</span></td><td><span class="mono">events</span> audit log; <span class="mono">&lt;type&gt;_raw</span> / <span class="mono">_current</span> per event type; lifecycle view <span class="mono">v_pr_lifecycle</span></td><td>ct-event-store-clickhouse, ct-writer; views via <span class="mono">scripts/ch_apply_views.sh</span></td></tr>
+      <tr><td>clickhouse</td><td><span class="mono">ct_master</span>, <span class="mono">ct</span>, others per feed</td><td>CDC replicas <span class="mono">&lt;table&gt;_raw</span> / <span class="mono">_current</span> with <span class="mono">v_</span> / <span class="mono">vh_</span> views; lifecycle view <span class="mono">v_task_cycle_times</span>; batch-loaded tables</td><td>replica writers, ct-batch; views via <span class="mono">scripts/ch_apply_views.sh</span></td></tr>
       <tr><td>DB2 (external)</td><td><span class="mono">CLICKS</span></td><td>CSnx warehouse data; <span class="mono">CSNX_CDC.CD_*</span> change-data tables via SQL Replication</td><td>CSnx (read-only to Control Tower)</td></tr>
     </tbody>
   </table></div>
 
   <h2>Startup order</h2>
   <div class="chain">redis ──┐
-postgres ─┼─► ct-api (healthy) ──► ct-config, ct-ui, cdc-service, ct-batch, ct-accumulator, ct-entity,
+postgres ─┼─► ct-api (healthy) ──► ct-config, ct-ui, cdc-service, ct-batch,
 clickhouse┘                       ct-writer, ct-replica-raw, ct-replica-current
 redis + clickhouse ──► ct-router, ct-event-store-clickhouse</div>
   <p style="font-size:13.5px; color:var(--muted)">Health gates: redis <span class="mono">PING</span>, postgres <span class="mono">pg_isready -d ct_config</span> (unhealthy until the first-boot restore has finished), clickhouse <span class="mono">SELECT 1</span>, ct-api <span class="mono">GET /health</span>. Nothing depends on <span class="mono">host.docker.internal</span>.</p>

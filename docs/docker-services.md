@@ -197,7 +197,7 @@ Multiple mappings per table with different triggers allow different business eve
 
 ### 4. postgres
 
-**Role:** PostgreSQL 18 for `ct_config` (all configuration) and `ct_data` (accumulator values, entity state, Postgres-targeted feed tables). Replaced Cloud SQL on 2026-09-13; design in `docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`.
+**Role:** PostgreSQL 18 for `ct_config` (all configuration) and `ct_data` (Postgres-targeted batch feed tables). Replaced Cloud SQL on 2026-09-13; design in `docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`.
 
 | Setting | Value |
 |---------|-------|
@@ -208,7 +208,9 @@ Multiple mappings per table with different triggers allow different business eve
 | First boot | `postgres/init/*.sh`: create role + databases, restore `postgres/seed/*.sql` (`ON_ERROR_STOP`) |
 | Health | `pg_isready -d ct_config` -- unhealthy until the restore has finished, so dependants wait |
 
-Clients (`ct-api`, `ct-batch`, `ct-accumulator`, `ct-entity`) set `PG_HOST: postgres`; with `PG_HOST` unset they fall back to the Cloud SQL Connector (rollback path, removed at the Azure move). Regenerate seeds with `scripts/pg_dump_cloud.sh`, check a restore with `scripts/pg_verify.py`, back up with `scripts/pg_backup.sh`. Details: `postgres/README.md`.
+Clients (`ct-api`, `ct-batch`) set `PG_HOST: postgres`; with `PG_HOST` unset they fall back to the Cloud SQL Connector (rollback path, removed at the Azure move). Refresh the committed seeds from the running container with `scripts/pg_dump_local.sh` (`scripts/pg_dump_cloud.sh` is the historical Cloud SQL export), check a restore with `scripts/pg_verify.py`, back up with `scripts/pg_backup.sh`. Details: `postgres/README.md`.
+
+`ct-accumulator` and `ct-entity` were retired on 2026-09-13 (their tables were never read); measures are evaluated at query time by `ct-api` from ClickHouse, and entity lifecycles are views in `clickhouse/views/` (`scripts/ch_apply_views.sh`).
 
 ---
 
@@ -246,7 +248,7 @@ cd ct_config && npm run dev
 cd ct_consume && python main.py
 ```
 
-Dependency chain: `redis, postgres (healthy) → ct-api (healthy) → cdc-service, ct-batch, ct-accumulator, ct-entity, ct-writer, replica writers, UIs`
+Dependency chain: `redis, postgres (healthy) → ct-api (healthy) → cdc-service, ct-batch, ct-writer, replica writers, UIs`
 
 ---
 

@@ -50,16 +50,14 @@ The Control Tower is an event-driven system that ingests data changes from the C
                     │   Python service that:                │
                     │                                      │
                     │   1. Consumes from ct.events         │
-                    │   2. Updates accumulators             │
-                    │      (COUNT, SUM, AVG, etc.)         │
+                    │   2. Writes ClickHouse event tables   │
+                    │      (typed _raw / _current)         │
                     │   3. Evaluates metric formulae       │
                     │      via the expression engine       │
                     │   4. Pushes KPI updates to UI        │
                     │   5. Writes to ClickHouse            │
                     │                                      │
                     │   Also handles:                      │
-                    │   - Entity lifecycle tracking         │
-                    │   - Timing metric computation         │
                     │   - Config hot-reload                │
                     │   - ClickHouse backfill              │
                     │                                      │
@@ -69,7 +67,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
   CDC Service fetches mappings from the Config API:
     GET /api/v1/cdc-mappings?active=true
-    GET /api/v1/entity-trackers?active=true
+    GET /api/v1/batch-feeds?load_mode=cdc
            │
 ┌──────────▼──────────────────────────────────────────────────────────────┐
 │                                                                         │
@@ -79,11 +77,11 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │                                                                         │
 │   Endpoints:                                                            │
 │     /api/v1/event-types        CRUD for event type definitions         │
-│     /api/v1/accumulators       CRUD for accumulators (COUNT, SUM, etc) │
+│     /api/v1/accumulators       CRUD for measures (COUNT, SUM, etc)     │
 │     /api/v1/metrics            CRUD for KPI formulae                   │
 │     /api/v1/tags               CRUD for metric categories              │
 │     /api/v1/cdc-mappings       CRUD for DB2 table -> event mappings    │
-│     /api/v1/entity-trackers    CRUD for entity lifecycle trackers      │
+│     /api/v1/values             Evaluate measures/metrics from ClickHouse│
 │     /health                    Health check                             │
 │                                                                         │
 │   Runtime: uvicorn on port 8001                                        │
@@ -98,18 +96,17 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │                                                                         │
 │              PostgreSQL 18 -- compose service `postgres` (:5432)        │
 │                                                                         │
-│   Databases: ct_config (below), ct_data (accumulators, entities)        │
+│   Databases: ct_config (below), ct_data (feed tables only)              │
 │                                                                         │
 │   Tables:                                                               │
 │     event_types          Event type definitions with fields            │
 │     event_fields         Fields belonging to event types (FK)          │
-│     accumulators         Accumulator configurations                     │
+│     accumulators         Measure definitions                            │
 │     metrics              KPI formula definitions                        │
 │     tags                 Metric categorization tags                     │
 │     cdc_mappings         DB2 table -> CT event mapping rules           │
 │     field_mappings       Column -> field mappings per CDC mapping (FK) │
-│     entity_trackers      Entity lifecycle tracking configuration       │
-│     entity_states        Per-entity event timestamps (runtime state)   │
+│     batch_feeds          Batch / cdc replica feed definitions          │
 │                                                                         │
 │   Host access: localhost:5432 (psql, GUIs, Alembic)                    │
 │                                                                         │
@@ -125,7 +122,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │   Sections:                                                             │
 │     Dashboard           Overview with stat cards and quick actions      │
 │     Events              Define event types and their fields            │
-│     Accumulators        Configure COUNT, SUM, AVG, etc. with filters   │
+│     Measures            Aggregates over event fields, with filters     │
 │     Metrics             KPI formulae with thresholds and benchmarks    │
 │     Tags                Color-coded categories for metrics             │
 │     CDC Mappings        Map DB2 tables to events with:                 │
@@ -133,8 +130,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │                           - Computed fields (multi-column expressions) │
 │                           - Event lookups (join to related tables)     │
 │                           - Row filters + change column filters        │
-│     Entity Trackers     Track entities through lifecycle events        │
-│                           and compute timing metrics between them      │
+│     Batch Feeds         Scheduled loads and cdc replica feeds           │
 │     Pipeline            Visual DAG of the computation pipeline         │
 │                                                                         │
 │   Stack: React 19, TypeScript, Vite, Tailwind, TanStack Query         │
@@ -172,18 +168,19 @@ The Control Tower is an event-driven system that ingests data changes from the C
    - Evaluates **trigger conditions** (e.g., TASK_STATUS changed to 'C' → emit `task_completed`)
    - Executes **lookups** against related tables to enrich the event (e.g., join to header for customer info)
 3. **Business event** is published to `ct.events` Redis Stream
-4. **Pipeline Worker** consumes the business event and:
-   - Updates accumulators (running totals, counts, averages)
-   - Evaluates metric formulae via the expression engine DAG
-   - Pushes changed KPI values to the UI
+4. **Consumers** on `ct.events`:
+   - `ct-router` re-publishes to `ct.events.<type>`; `ct-writer` lands each type in a typed ClickHouse table `ct_events.<type>_raw` (and an optional `<type>_current`)
+   - `ct-event-store-clickhouse` persists the schema-agnostic audit log `ct_events.events`
+5. **Measures and metrics** are evaluated at query time: `GET /values` compiles a measure (aggregate + event sources + row filter) into ClickHouse SQL over `<type>_raw FINAL` for the requested window/buckets, then evaluates the metric formula. Atlas cards poll it. No service maintains running totals.
 
-### Entity Lifecycle Tracking
+### Entity Lifecycles (ClickHouse views)
 
-1. Events arrive for tracked entities (e.g., `pallet_received`, `pallet_shipped`)
-2. **Entity Tracker** records the timestamp of each lifecycle event per entity
-3. When a "to" event fires (e.g., shipped), computes the **timing metric** (e.g., dwell_time = shipped - received)
-4. Emits a **synthetic timing event** back into the pipeline (e.g., `pallet_timing` with `value_hours: 4.5`)
-5. Timing values feed into regular accumulators/metrics (e.g., `AVG(dwell_time)`)
+Milestone timings per business entity are views over data the platform already holds, versioned in `clickhouse/views/` and applied with `scripts/ch_apply_views.sh`:
+
+- `ct_master.v_task_cycle_times` — ready → started → completed per task, straight from the CDC replica (`SCWT_TASK` carries its own milestone columns)
+- `ct_events.v_pr_lifecycle` — booked → arrived → pallets received per planned receipt, stitched across three event types
+
+If a view becomes hot, the same `SELECT` becomes a refreshable materialized view into an `AggregatingMergeTree` keyed by the entity.
 
 ## CDC Mapping Configuration
 

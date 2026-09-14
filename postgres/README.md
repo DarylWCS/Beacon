@@ -43,7 +43,7 @@ schema (decisions D2/D3 in the spec).
 ## Reset and re-seed the container
 
 ```bash
-docker compose stop ct-api ct-batch ct-accumulator ct-entity
+docker compose stop ct-api ct-batch
 docker compose rm -sf postgres
 docker volume rm control-tower-poc_pgdata
 docker compose up -d postgres            # runs init/ again against the current seed/

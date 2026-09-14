@@ -96,7 +96,7 @@ def definitions(include_write: bool = True) -> list[ToolDef]:
 
 def _load() -> None:
     """Import the modules so their decorators run. Called at the bottom of this file."""
-    from app.ai.tools import catalog  # noqa: F401
+    from app.ai.tools import catalog, metrics  # noqa: F401
 
 
 _load()

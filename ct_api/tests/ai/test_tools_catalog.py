@@ -90,9 +90,10 @@ def test_registry_is_sorted_and_carries_schemas():
         assert d.description
 
 
-def test_read_only_filter_excludes_nothing_yet():
-    """No write tools are registered until Task 10; the filter must still work."""
-    assert [t.name for t in all_tools(include_write=False)] == [t.name for t in all_tools()]
+def test_read_only_filter_keeps_the_catalogue_tools():
+    """The write tools themselves are covered in test_tools_metrics."""
+    read_only = {t.name for t in all_tools(include_write=False)}
+    assert {"search_catalog", "describe_table", "sample_values", "find_examples"} <= read_only
 
 
 def test_get_returns_none_for_an_unknown_tool():

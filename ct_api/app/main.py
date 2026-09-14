@@ -5,11 +5,10 @@ from app.db import engine, close_connector
 from app.models import Base
 from app.api.routes import (
     event_types, accumulators, metrics, tags,
-    cdc_mappings, entity_trackers, entities, batch_feeds,
+    cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
     values,
 )
-from app.api.routes.entities import close_ct_data_connector
 
 
 @asynccontextmanager
@@ -45,6 +44,14 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE batch_feeds DROP CONSTRAINT IF EXISTS batch_feeds_cdc_target_check",
             "ALTER TABLE batch_feeds ADD CONSTRAINT batch_feeds_cdc_target_check "
             "CHECK (load_mode <> 'cdc' OR (target_type = 'clickhouse' AND cardinality(primary_key_columns) > 0))",
+            # measures (alembic/versions/003_retire_entity_tracking.py): pre-aggregation flag,
+            # clear filters that referenced a column the _raw tables never had, and drop the
+            # retired entity-tracking tables. ct_data.entities is dropped by hand (see 003).
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS preaggregate BOOLEAN NOT NULL DEFAULT FALSE",
+            "UPDATE accumulators SET filter = '' WHERE filter LIKE '%event_type%'",
+            "DROP TABLE IF EXISTS entity_states",
+            "DROP TABLE IF EXISTS entities",
+            "DROP TABLE IF EXISTS entity_trackers",
         ):
             try:
                 await conn.exec_driver_sql(sql)
@@ -53,7 +60,6 @@ async def lifespan(app: FastAPI):
     yield
     await engine.dispose()
     await close_connector()
-    await close_ct_data_connector()
 
 
 app = FastAPI(
@@ -76,8 +82,6 @@ app.include_router(metrics.router, prefix="/api/v1")
 app.include_router(values.router, prefix="/api/v1")
 app.include_router(tags.router, prefix="/api/v1")
 app.include_router(cdc_mappings.router, prefix="/api/v1")
-app.include_router(entity_trackers.router, prefix="/api/v1")
-app.include_router(entities.router, prefix="/api/v1")
 app.include_router(batch_feeds.router, prefix="/api/v1")
 app.include_router(atlas_boards.router, prefix="/api/v1")
 app.include_router(atlas_groups.router, prefix="/api/v1")

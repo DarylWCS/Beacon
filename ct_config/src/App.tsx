@@ -16,9 +16,6 @@ import { TagEditPage } from './pages/tags/TagEditPage';
 import { CDCMappingListPage } from './pages/cdcMappings/CDCMappingListPage';
 import { CDCMappingCreatePage } from './pages/cdcMappings/CDCMappingCreatePage';
 import { CDCMappingEditPage } from './pages/cdcMappings/CDCMappingEditPage';
-import { EntityTrackerListPage } from './pages/entityTrackers/EntityTrackerListPage';
-import { EntityTrackerCreatePage } from './pages/entityTrackers/EntityTrackerCreatePage';
-import { EntityTrackerEditPage } from './pages/entityTrackers/EntityTrackerEditPage';
 import { BatchFeedListPage } from './pages/batchFeeds/BatchFeedListPage';
 import { BatchFeedCreatePage } from './pages/batchFeeds/BatchFeedCreatePage';
 import { BatchFeedEditPage } from './pages/batchFeeds/BatchFeedEditPage';
@@ -45,9 +42,6 @@ export default function App() {
           <Route path="cdc-mappings" element={<CDCMappingListPage />} />
           <Route path="cdc-mappings/new" element={<CDCMappingCreatePage />} />
           <Route path="cdc-mappings/:id" element={<CDCMappingEditPage />} />
-          <Route path="entity-trackers" element={<EntityTrackerListPage />} />
-          <Route path="entity-trackers/new" element={<EntityTrackerCreatePage />} />
-          <Route path="entity-trackers/:id" element={<EntityTrackerEditPage />} />
           <Route path="batch-feeds" element={<BatchFeedListPage />} />
           <Route path="batch-feeds/new" element={<BatchFeedCreatePage />} />
           <Route path="batch-feeds/:id" element={<BatchFeedEditPage />} />

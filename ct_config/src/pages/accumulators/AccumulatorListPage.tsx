@@ -76,12 +76,12 @@ export function AccumulatorListPage() {
   return (
     <div>
       <PageHeader
-        title="Accumulators"
+        title="Measures"
         description="Building blocks that fold events into running state."
         actions={
           <Button onClick={() => navigate('/accumulators/new')}>
             <Plus style={{ width: 15, height: 15 }} />
-            Create Accumulator
+            Create Measure
           </Button>
         }
       />
@@ -96,7 +96,7 @@ export function AccumulatorListPage() {
         emptyAction={
           <Button onClick={() => navigate('/accumulators/new')}>
             <Plus style={{ width: 15, height: 15 }} />
-            Create Accumulator
+            Create Measure
           </Button>
         }
       />

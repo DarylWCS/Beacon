@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { Zap, Calculator, BarChart3, Tag, Cable, Timer, Plus, GitBranch, ArrowRight } from 'lucide-react';
+import { Zap, Calculator, BarChart3, Tag, Cable, Plus, GitBranch, ArrowRight } from 'lucide-react';
 import { PageHeader } from '../components/common/PageHeader';
 import { Button } from '../components/common/Button';
 import { useEvents } from '../hooks/useEvents';
@@ -7,7 +7,6 @@ import { useAccumulators } from '../hooks/useAccumulators';
 import { useMetrics } from '../hooks/useMetrics';
 import { useTags } from '../hooks/useTags';
 import { useCDCMappings } from '../hooks/useCDCMappings';
-import { useEntityTrackers } from '../hooks/useEntityTrackers';
 
 interface StatCardProps {
   label: string;
@@ -97,14 +96,12 @@ export function Dashboard() {
   const { data: metricsData } = useMetrics();
   const { data: tagsData } = useTags();
   const { data: cdcData } = useCDCMappings();
-  const { data: trackerData } = useEntityTrackers();
 
   const eventCount = eventsData?.data?.length ?? 0;
   const accCount = accData?.data?.length ?? 0;
   const metricCount = metricsData?.data?.length ?? 0;
   const tagCount = tagsData?.data?.length ?? 0;
   const cdcCount = cdcData?.data?.length ?? 0;
-  const trackerCount = trackerData?.data?.length ?? 0;
 
   return (
     <div>
@@ -116,11 +113,10 @@ export function Dashboard() {
       {/* Stats Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginBottom: 24 }}>
         <StatCard label="Event Types" value={eventCount} icon={<Zap style={{ width: 20, height: 20, color: '#fff' }} />} color="#6366f1" />
-        <StatCard label="Accumulators" value={accCount} icon={<Calculator style={{ width: 20, height: 20, color: '#fff' }} />} color="#8b5cf6" />
+        <StatCard label="Measures" value={accCount} icon={<Calculator style={{ width: 20, height: 20, color: '#fff' }} />} color="#8b5cf6" />
         <StatCard label="Metrics" value={metricCount} icon={<BarChart3 style={{ width: 20, height: 20, color: '#fff' }} />} color="#0d9488" />
         <StatCard label="Tags" value={tagCount} icon={<Tag style={{ width: 20, height: 20, color: '#fff' }} />} color="#eab308" />
         <StatCard label="CDC Mappings" value={cdcCount} icon={<Cable style={{ width: 20, height: 20, color: '#fff' }} />} color="#ec4899" />
-        <StatCard label="Entities" value={trackerCount} icon={<Timer style={{ width: 20, height: 20, color: '#fff' }} />} color="#f97316" />
       </div>
 
       {/* Quick Actions */}

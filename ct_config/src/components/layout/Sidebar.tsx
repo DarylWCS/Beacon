@@ -7,7 +7,6 @@ import {
   BarChart3,
   Tag,
   Cable,
-  Timer,
   Database,
   GitBranch,
   ChevronLeft,
@@ -17,11 +16,10 @@ import { clsx } from 'clsx';
 const navigation = [
   { name: 'Dashboard', to: '/', icon: LayoutDashboard },
   { name: 'Events', to: '/events', icon: Zap },
-  { name: 'Accumulators', to: '/accumulators', icon: Calculator },
+  { name: 'Measures', to: '/accumulators', icon: Calculator },
   { name: 'Metrics', to: '/metrics', icon: BarChart3 },
   { name: 'Tags', to: '/tags', icon: Tag },
   { name: 'CDC Mappings', to: '/cdc-mappings', icon: Cable },
-  { name: 'Entities', to: '/entity-trackers', icon: Timer },
   { name: 'Batch Feeds', to: '/batch-feeds', icon: Database },
   { name: 'Pipeline', to: '/pipeline', icon: GitBranch },
 ];

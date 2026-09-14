@@ -23,7 +23,7 @@ export function AccumulatorCreatePage() {
         filter: data.filter || undefined,
         group_by: data.group_by?.filter(Boolean),
       });
-      addNotification({ type: 'success', message: `Accumulator "${data.id}" created.` });
+      addNotification({ type: 'success', message: `Measure "${data.id}" created.` });
       navigate('/accumulators');
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to create accumulator.' });
@@ -33,11 +33,11 @@ export function AccumulatorCreatePage() {
   return (
     <div>
       <PageHeader
-        title="Create Accumulator"
+        title="Create Measure"
         actions={
           <Button variant="ghost" onClick={() => navigate('/accumulators')}>
             <ArrowLeft style={{ width: 15, height: 15 }} />
-            Back to Accumulators
+            Back to Measures
           </Button>
         }
       />

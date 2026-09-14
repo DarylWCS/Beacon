@@ -278,50 +278,10 @@ services:
       CLICKHOUSE_SECURE: "false"
     restart: unless-stopped
 
-  ct-accumulator:
-    build:
-      context: ./ct_accumulator
-      dockerfile: Dockerfile
-    depends_on:
-      redis:
-        condition: service_healthy
-      ct-api:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-    environment:
-      REDIS_URL: redis://redis:6379
-      INPUT_STREAM: ct.events
-      CT_API_URL: http://ct-api:8001/api/v1
-      MAPPING_REFRESH_INTERVAL_S: "30"
-      PG_HOST: postgres
-      DB_NAME: ct_data
-      DB_USER: csnx
-      DB_PASSWORD: ${DB_PASSWORD}
-    restart: unless-stopped
-
-  ct-entity:
-    build:
-      context: ./ct_entity
-      dockerfile: Dockerfile
-    depends_on:
-      redis:
-        condition: service_healthy
-      ct-api:
-        condition: service_healthy
-      postgres:
-        condition: service_healthy
-    environment:
-      REDIS_URL: redis://redis:6379
-      INPUT_STREAM: ct.events
-      CONSUMER_GROUP: ct-entity
-      CT_API_URL: http://ct-api:8001/api/v1
-      TRACKER_REFRESH_INTERVAL_S: "30"
-      PG_HOST: postgres
-      DB_NAME: ct_data
-      DB_USER: csnx
-      DB_PASSWORD: ${DB_PASSWORD}
-    restart: unless-stopped
+  # ct-accumulator and ct-entity were retired 2026-09-13: their Postgres tables were never
+  # read. Measures are aggregated at query time from ClickHouse (GET /values); entity
+  # lifecycles are ClickHouse views (clickhouse/views/). See
+  # docs/superpowers/specs/2026-09-13-measures-and-lifecycles-in-clickhouse-design.md.
 
   ct-batch:
     build:

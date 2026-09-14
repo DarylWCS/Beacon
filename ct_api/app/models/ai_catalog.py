@@ -133,6 +133,10 @@ class AiGlossaryTerm(Base, TimestampMixin):
     expansion: Mapped[str | None] = mapped_column(String(200))
     definition: Mapped[str] = mapped_column(Text, nullable=False, default="")
     see_also: Mapped[list] = mapped_column(JSON, default=list)
+    # Seeded definitions are inferred from column names and need a human pass before
+    # the assistant repeats them as fact. Unverified terms are still searchable but are
+    # rendered with a caveat in the prompt.
+    verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     search_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 

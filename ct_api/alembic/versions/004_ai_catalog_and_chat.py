@@ -82,6 +82,7 @@ def upgrade() -> None:
         sa.Column("expansion", sa.String(200)),
         sa.Column("definition", sa.Text(), nullable=False, server_default=""),
         sa.Column("see_also", sa.JSON()),
+        sa.Column("verified", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         sa.Column("search_text", sa.Text(), nullable=False, server_default=""),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
         sa.Column("updated_at", sa.DateTime(timezone=True)),

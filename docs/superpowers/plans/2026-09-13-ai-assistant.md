@@ -722,15 +722,15 @@ Not started until Phases 1-5 are done and the Anthropic baseline is recorded.
 | 8b Provider layer | **done** | Anthropic only; seam tested via capability overrides |
 | 9 Catalogue tools | **done** | |
 | 10 Measure/metric tools | **done** | `compute_values` extracted from the route |
-| 11 SQL tools + table card | **backend done** | UI wrapper deferred to phase 3 |
+| 11 SQL tools + table card | **done** | `TableCardLive` landed with phase 3 |
 | 12 Prompt renderer | **done** | ~3.3k tokens at 120 tables, well inside budget |
 | 13 Agent loop | **done** | Behind the unchanged endpoint; keyword matcher deleted |
+| 14 SSE endpoint + sessions | **done** | |
+| 15 Chat panel | **done** | Timer choreography removed |
 
-Full `ct_api` suite: **411 passing**. **Phase 1 complete; phase 2 backend complete.**
+Suites: `ct_api` **424 passing**, `ct_ui` **228 passing**. **Phases 1-3 complete.**
 
-**Not yet done in phase 2:** the `TableCardLive` UI wrapper (task 11 steps 5-6), which
-pairs naturally with the phase 3 UI work, and the eval baseline run, which needs an
-`ANTHROPIC_API_KEY` — none is configured on this machine.
+**Outstanding:** the eval baseline run, which needs an `ANTHROPIC_API_KEY` — none is configured on this machine, so no turn has ever reached a real model. Everything is tested against a fake provider at the protocol boundary.
 
 Decisions taken since the spec was written: catalogue review pages live in the **Config UI**;
 the two `ct_warehouse` feeds are **repointed** rather than a third database being created;
@@ -816,6 +816,22 @@ the two `ct_warehouse` feeds are **repointed** rather than a third database bein
     outlives the catalogue state it was created against: hide a table and every card
     built on it must stop working. The endpoint re-runs the guard on every request, and
     there is a test for exactly that.
+
+12. **Two SSE details decide whether the panel looks alive or hung.** `X-Accel-Buffering: no`,
+    because nginx serves `ct_ui` and proxies the API, and without it the whole response is
+    buffered until the turn ends. And a comment heartbeat, so an idle proxy does not drop
+    the connection during a long tool round. The stream also has to terminate with `done`
+    on every path including an unconfigured provider, or the panel waits forever.
+
+13. **The chunk boundary is the SSE parser's only real problem.** A network chunk can
+    split an event anywhere, including inside the `
+
+` separator. The parser is exported
+    separately from the transport so both cases have direct tests.
+
+14. **No Node toolchain on this machine.** `npm`/`node` are not installed; the UI is
+    typechecked, tested and built inside `node:20-alpine` against a bind mount, which is
+    what the Dockerfile does anyway. Worth knowing before anyone tries `npm run test`.
 
 4. **Search ranking needed two things the plan did not anticipate**, both now tested:
    tokenising must split `snake_case`/`camelCase` so `pick_qty` matches a question about "pick

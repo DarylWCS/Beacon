@@ -7,11 +7,17 @@ import { BarCardLive } from './BarCardLive'
 import { DonutCard } from './DonutCard'
 import { DonutCardLive } from './DonutCardLive'
 import { TableCard } from './TableCard'
+import { TableCardLive } from './TableCardLive'
 import { FormCard } from './FormCard'
 import { CardComingSoon } from './CardComingSoon'
 import type { Card, KpiData, LineData, BarData, DonutData, TableData, FormData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
+  // A table card bound to a stored query re-runs it on the server; this replaces the
+  // "coming soon" state that bound table cards used to fall through to.
+  if (card.type === 'table' && card.query_binding) {
+    return <TableCardLive cardId={card.id} binding={card.query_binding} />
+  }
   const b = card.metric_binding
   if (b) {
     switch (card.type) {

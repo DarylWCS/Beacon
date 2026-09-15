@@ -15,8 +15,10 @@ import re
 # by them or offer them as a dimension.
 META_COLUMNS = frozenset({
     "event_id", "data", "ingested_at", "source", "version",
-    "_commitseq", "_intentseq", "is_deleted", "_captured_at", "_op",
+    "_commitseq", "_intentseq", "is_deleted", "_captured_at", "_commit_ts", "_op",
     "update_serial", "maint_date", "maint_time", "maint_user", "maint_tran",
+    # every replica row is tenant 1 today, so grouping or filtering by it says nothing
+    "tenant_id",
 })
 
 # Name endings that mean "a number you would aggregate".
@@ -34,7 +36,10 @@ MEASURE_RE = re.compile(
 _NUMERIC_TYPE_RE = re.compile(r"^(Nullable\()?(U?Int|Float|Decimal)")
 _TIME_OF_DAY_RE = re.compile(r"^(?P<stem>.+)_time$", re.I)
 
-TIME_NAMES = ("timestamp", "_captured_at", "create_date", "maint_date")
+# Ordered: the first one a table has becomes its `time_column`. `_commit_ts` (when DB2
+# committed) beats `_captured_at` (when the poller read the row) on a replica table --
+# it is what `_raw` partitions by, so it is also the cheapest column to filter on.
+TIME_NAMES = ("timestamp", "_commit_ts", "_captured_at", "create_date", "maint_date")
 
 
 def base_name(name: str) -> str:

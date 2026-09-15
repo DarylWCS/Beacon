@@ -25,7 +25,14 @@ from cd_registry import CDTable, CDTableRegistry
 from config import Config
 from mapping_loader import MappingLoader
 from offsets import RedisOffsetStore
-from poll import OP_MAP, after_image, before_image, build_replica_message, trim_partial_commit
+from poll import (
+    COMMIT_TS_COLUMN,
+    OP_MAP,
+    after_image,
+    before_image,
+    build_replica_message,
+    trim_partial_commit,
+)
 from replica_feed_loader import ReplicaFeedLoader
 from transformer import DEBEZIUM_OPS, LookupExecutor, transform_debezium_message
 
@@ -98,14 +105,30 @@ class CDCBusinessEventService:
 
     # -- Polling ---
 
+    def _select_cd(self, cdt: CDTable) -> str:
+        """SELECT list and FROM for a CD-table poll, with the commit time joined in.
+
+        IBMSNAP_COMMITSEQ identifies the transaction, and IBMSNAP_UOW records when that
+        transaction committed. Without the join the only timestamp available is when the
+        poller happened to read the row, which is what `_raw` would then partition and
+        expire by. LEFT OUTER because Capture prunes IBMSNAP_UOW: a missing row must cost
+        the timestamp, not the change.
+        """
+        return (
+            f"SELECT c.*, u.IBMSNAP_LOGMARKER AS {COMMIT_TS_COLUMN} "
+            f"FROM {cdt.cd_schema}.{cdt.cd_table} c "
+            f"LEFT OUTER JOIN {self._config.control_schema}.IBMSNAP_UOW u "
+            f"ON u.IBMSNAP_COMMITSEQ = c.IBMSNAP_COMMITSEQ"
+        )
+
     def _fetch_rows(self, cdt: CDTable) -> list[dict]:
         """Bounded fetch of new CD rows, never ending mid-commit."""
         limit = self._config.replica_batch_rows
-        order = "ORDER BY IBMSNAP_COMMITSEQ, IBMSNAP_INTENTSEQ"
+        order = "ORDER BY c.IBMSNAP_COMMITSEQ, c.IBMSNAP_INTENTSEQ"
         if cdt.last_commitseq is not None:
             sql = (
-                f"SELECT * FROM {cdt.cd_schema}.{cdt.cd_table} "
-                f"WHERE (IBMSNAP_COMMITSEQ > ?) OR (IBMSNAP_COMMITSEQ = ? AND IBMSNAP_INTENTSEQ > ?) "
+                f"{self._select_cd(cdt)} "
+                f"WHERE (c.IBMSNAP_COMMITSEQ > ?) OR (c.IBMSNAP_COMMITSEQ = ? AND c.IBMSNAP_INTENTSEQ > ?) "
                 f"{order} FETCH FIRST {limit} ROWS ONLY"
             )
             stmt = ibm_db.prepare(self._db2_conn, sql)
@@ -116,7 +139,7 @@ class CDCBusinessEventService:
         else:
             stmt = ibm_db.exec_immediate(
                 self._db2_conn,
-                f"SELECT * FROM {cdt.cd_schema}.{cdt.cd_table} {order} FETCH FIRST {limit} ROWS ONLY",
+                f"{self._select_cd(cdt)} {order} FETCH FIRST {limit} ROWS ONLY",
             )
 
         rows = []
@@ -134,7 +157,7 @@ class CDCBusinessEventService:
             )
             stmt = ibm_db.prepare(
                 self._db2_conn,
-                f"SELECT * FROM {cdt.cd_schema}.{cdt.cd_table} WHERE IBMSNAP_COMMITSEQ = ? ORDER BY IBMSNAP_INTENTSEQ",
+                f"{self._select_cd(cdt)} WHERE c.IBMSNAP_COMMITSEQ = ? ORDER BY c.IBMSNAP_INTENTSEQ",
             )
             ibm_db.bind_param(stmt, 1, cut, ibm_db.SQL_PARAM_INPUT)
             ibm_db.execute(stmt)

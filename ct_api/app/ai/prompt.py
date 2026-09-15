@@ -29,7 +29,8 @@ ClickHouse databases:
               they exist: the views already apply FINAL and drop deleted rows.
   ct_events   Business events. `<slug>_raw` is the event log, `<slug>_current` is latest
               state per entity.
-  ct          Batch tables refreshed on a schedule.
+  ct          The same CDC replica shape as ct_master, for the operational tables, plus
+              the two daily pallet snapshots.
 
 Rules that decide whether an answer is right:
   - A ReplacingMergeTree needs FINAL, or the same row appears more than once before
@@ -41,6 +42,8 @@ Rules that decide whether an answer is right:
   - A `*_time` column beside a `*_date` column is a clock time like '08:46:59', not a
     number. Its cast combines the two into a timestamp.
   - Bound every query on the table's time column when the question implies a period.
+    On a replica table that column is `_commit_ts`, when the source change happened;
+    `_raw` is partitioned by it, so filtering on it reads far less.
 """
 
 BEHAVIOUR = """\

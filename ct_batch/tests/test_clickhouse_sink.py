@@ -113,6 +113,7 @@ class _CfgStub:
     clickhouse_password: str = "p"
     clickhouse_database: str = "default"
     clickhouse_secure: bool = True
+    tenant_id: int = 1
 
 
 @dataclass
@@ -267,6 +268,10 @@ def test_snapshot_append_begin_creates_db_table_and_drops_today():
     assert "ORDER BY (`id`, `snapshot_date`)" in joined
     # snapshot_date column
     assert "`snapshot_date` Date" in joined
+    # tenant_id is a plain column here: reordering a snapshot table's key would mean
+    # dropping dated history that cannot be re-read from DB2
+    assert "`tenant_id` UInt16 DEFAULT 1" in joined
+    assert "ALTER TABLE `public`.`pallet_state` ADD COLUMN IF NOT EXISTS `tenant_id` UInt16 DEFAULT 1" in joined
     # column types: id non-null Int32, name nullable String
     assert "`id` Int32" in joined
     assert "`name` Nullable(String)" in joined
@@ -322,9 +327,9 @@ def test_snapshot_append_write_batch_inserts_with_snapshot_date():
     assert len(client.inserts) == 1
     call = client.inserts[0]
     assert call["table"] == "`public`.`pallet_state`"
-    assert call["columns"] == ["id", "name", "snapshot_date"]
-    assert call["rows"][0] == (1, "A", date(2026, 5, 13))
-    assert call["rows"][1] == (2, None, date(2026, 5, 13))
+    assert call["columns"] == ["tenant_id", "id", "name", "snapshot_date"]
+    assert call["rows"][0] == (1, 1, "A", date(2026, 5, 13))
+    assert call["rows"][1] == (1, 2, None, date(2026, 5, 13))
 
 
 def test_snapshot_append_write_empty_batch_is_noop():

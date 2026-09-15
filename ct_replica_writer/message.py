@@ -18,7 +18,8 @@ class ReplicaRow:
     op: str
     commitseq: int          # IBMSNAP_COMMITSEQ as an integer (fits UInt128)
     intentseq: int
-    captured_at: datetime   # UTC
+    commit_ts: datetime     # UTC, when DB2 committed (IBMSNAP_UOW.IBMSNAP_LOGMARKER)
+    captured_at: datetime   # UTC, when the poller read the CD row
     row: dict               # source column name -> JSON value
 
     @property
@@ -44,12 +45,17 @@ def decode(payload: dict) -> ReplicaRow | None:
         row = m["row"]
         if not isinstance(row, dict):
             return None
+        captured_at = _parse_ts(m.get("captured_at"))
+        # Entries published before the UOW join, and rows whose UOW record was already
+        # pruned, carry no commit_ts. Poll time is the only thing left to partition by.
+        commit_ts = _parse_ts(m["commit_ts"]) if m.get("commit_ts") else captured_at
         return ReplicaRow(
             feed_id=str(m["feed_id"]),
             op=op,
             commitseq=int(m["commitseq"], 16),
             intentseq=int(m["intentseq"], 16),
-            captured_at=_parse_ts(m.get("captured_at")),
+            commit_ts=commit_ts,
+            captured_at=captured_at,
             row=row,
         )
     except (KeyError, TypeError, ValueError):

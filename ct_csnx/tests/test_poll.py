@@ -5,7 +5,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from poll import build_replica_message, serialize, trim_partial_commit  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
+
+from poll import (  # noqa: E402
+    COMMIT_TS_COLUMN,
+    build_replica_message,
+    commit_ts_iso,
+    serialize,
+    trim_partial_commit,
+)
 
 
 def _row(commit: int, intent: int, **cols):
@@ -99,3 +107,38 @@ def test_update_uses_after_image_even_with_before_columns_present():
     row = _row(1, 1, op="U", TASK_ID=1, STATUS="C", XTASK_ID=1, XSTATUS="A")
     msg = build_replica_message("f", "CSNX", "SCWT_TASK", DATA, BEFORE, row, "U", "t")
     assert msg["row"]["STATUS"] == "C"
+
+
+# --- commit_ts_iso -------------------------------------------------------
+
+
+def test_commit_time_comes_from_the_uow_join():
+    row = _row(1, 1, **{COMMIT_TS_COLUMN: datetime(2026, 9, 13, 17, 50, 7, 123456)})
+    assert commit_ts_iso(row, "fallback") == "2026-09-13T17:50:07.123Z"
+
+
+def test_commit_time_accepts_an_aware_timestamp():
+    row = _row(1, 1, **{COMMIT_TS_COLUMN: datetime(2026, 9, 13, 17, 50, 7, tzinfo=timezone.utc)})
+    assert commit_ts_iso(row, "fallback") == "2026-09-13T17:50:07.000Z"
+
+
+def test_commit_time_accepts_a_driver_string():
+    row = _row(1, 1, **{COMMIT_TS_COLUMN: "2026-09-13 17:50:07.123456"})
+    assert commit_ts_iso(row, "fallback") == "2026-09-13T17:50:07.123Z"
+    row = _row(1, 1, **{COMMIT_TS_COLUMN: "2026-09-13 17:50:07"})
+    assert commit_ts_iso(row, "fallback") == "2026-09-13T17:50:07Z"
+
+
+def test_pruned_uow_row_falls_back_to_poll_time():
+    """Capture prunes IBMSNAP_UOW on the CD tables' retention; a miss must cost the
+    timestamp, not the change."""
+    assert commit_ts_iso(_row(1, 1), "2026-09-12T00:00:00.000Z") == "2026-09-12T00:00:00.000Z"
+
+
+def test_replica_message_carries_both_timestamps():
+    row = _row(1, 1, op="I", TASK_ID=1, STATUS="A",
+               **{COMMIT_TS_COLUMN: datetime(2026, 9, 13, 17, 50, 7)})
+    msg = build_replica_message("f", "CSNX", "SCWT_TASK", DATA, BEFORE, row, "I",
+                                "2026-09-13T17:50:31.000Z")
+    assert msg["commit_ts"] == "2026-09-13T17:50:07.000Z"
+    assert msg["captured_at"] == "2026-09-13T17:50:31.000Z"

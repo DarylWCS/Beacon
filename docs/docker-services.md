@@ -159,10 +159,12 @@ Multiple mappings per table with different triggers allow different business eve
 
 | Service | `SINK_MODE` | Group | Writes | Engine |
 |---|---|---|---|---|
-| `ct-replica-raw` | `raw` | `replica-raw` | `<db>.<table>_raw` + view `vh_<table>` (only feeds with `keep_history`) | `MergeTree`, partitioned by month, optional TTL from `retention_months` |
-| `ct-replica-current` | `current` | `replica-current` | `<db>.<table>_current` + view `v_<table>` (every cdc feed) | `ReplacingMergeTree(_commitseq)`, one row per key, deletes as `is_deleted = 1` |
+| `ct-replica-raw` | `raw` | `replica-raw` | `<db>.<table>_raw` + view `vh_<table>` (only feeds with `keep_history`) | `MergeTree`, partitioned by month of `_commit_ts`, optional TTL from `retention_months` |
+| `ct-replica-current` | `current` | `replica-current` | `<db>.<table>_current` + view `v_<table>` (every cdc feed) | `ReplacingMergeTree(_commitseq, is_deleted)`, one row per key, deletes dropped by `FINAL` |
 
 `<db>` is the feed's `target_schema`, `<table>` its `target_table`. Column types come from the feed's column mappings (same DB2/Postgres -> ClickHouse type map as the batch sink); key columns are never `Nullable`.
+
+Both tables carry the same plumbing columns: `tenant_id` (always 1 today, and the first column of the sorting key), `_commitseq`, `_commit_ts` (when DB2 committed, from the `IBMSNAP_UOW` join), `_captured_at` (when the poller read the CD row), plus `_op`/`_intentseq`/`_ingested_at` on `_raw` and `is_deleted` on `_current`. `_raw` partitions and expires by `_commit_ts`, so a catch-up after an outage lands in the months the changes actually happened; `_captured_at - _commit_ts` is the capture lag.
 
 **How It Works:**
 
@@ -187,11 +189,14 @@ Multiple mappings per table with different triggers allow different business eve
 | `READ_COUNT` / `BLOCK_MS` | `XREADGROUP` count / block | `2000` / `500` |
 | `AUTOCLAIM_IDLE_MS` | Reclaim entries idle this long on other consumers | `300000` |
 | `CT_API_URL` / `REFRESH_INTERVAL_S` | Config API and feed refresh cadence | -- / `30` |
+| `TENANT_ID` | Stamped on every row's `tenant_id`. Must match `ct-batch`, which stamps the seed rows | `1` |
 | `CLICKHOUSE_HOST/PORT/USER/PASSWORD/SECURE` | ClickHouse connection (no database: created per feed) | -- |
 
 **Seeding a new replica feed:** create the feed with `load_mode = cdc` in the Config UI, enable it, wait for both writers to log that the tables exist, then click **Seed Now** on the feed's edit page. The seed (run by `ct-batch`) loads the table's current rows at version 0; any change captured by CDC outranks them, so the order is safe in every interleaving.
 
 **Health:** `python scripts/replica_lag.py` prints stream length, per-group lag, offsets and both status hashes.
+
+**Rebuilding after a shape change:** a change to the sorting key, the engine arguments or the partition key cannot be `ALTER`ed in, so the tables have to be dropped and reseeded. `scripts/rebuild_replica_tables.py` does it in steps -- `plan` (what would be lost), `drop --yes`, restart the writers so they re-create, `wait`, `seed`, `verify`. A missing plumbing column alone is handled without a rebuild: `ensure()` `ALTER`s it in and logs a warning that the table's key and engine are still the old ones.
 
 ---
 

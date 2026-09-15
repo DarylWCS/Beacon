@@ -243,6 +243,7 @@ services:
     environment:
       SINK_MODE: raw
       CONSUMER_GROUP: replica-raw
+      TENANT_ID: "1"
       REDIS_URL: redis://redis:6379
       INPUT_STREAM: ct.replica
       CT_API_URL: http://ct-api:8001/api/v1
@@ -273,6 +274,7 @@ services:
     environment:
       SINK_MODE: current
       CONSUMER_GROUP: replica-current
+      TENANT_ID: "1"
       REDIS_URL: redis://redis:6379
       INPUT_STREAM: ct.replica
       CT_API_URL: http://ct-api:8001/api/v1
@@ -316,6 +318,8 @@ services:
       DB_DATA_NAME: ct_data
       API_HOST: 0.0.0.0
       API_PORT: "8002"
+      # must match the replica writers, or seed rows sort under a different key
+      TENANT_ID: "1"
       TZ: America/Chicago
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
       # in .env can't override. Feeds write to their own target_schema database.

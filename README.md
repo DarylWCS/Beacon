@@ -26,7 +26,7 @@ Full container map: docs/architecture-containers.html
 
 | Service | Directory | Port | Description |
 |---------|-----------|------|-------------|
-| **Config API** | `ct_api/` | 8001 | FastAPI CRUD for event types, CDC mappings, measures, metrics, batch feeds, Atlas boards; `GET /values` evaluates measures at query time from ClickHouse |
+| **Config API** | `ct_api/` | 8001 | FastAPI CRUD for event types, CDC mappings, measures, metrics, batch feeds, Beacon boards (code: `atlas_*`); `GET /values` evaluates measures at query time from ClickHouse |
 | **Config UI** | `ct_config/` | 5173 | React SPA for managing all configuration |
 | **CDC Service** | `ct_csnx/` | -- | Polls DB2 CD tables, applies mappings and trigger conditions, publishes business events to Redis |
 | **Event Store** | `ct_event_store/` | -- | Consumes all events from Redis and stores them in PostgreSQL (`ct_events`) |
@@ -132,7 +132,7 @@ ct/
 
 | Database | Instance | Purpose |
 |----------|----------|---------|
-| `ct_config` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Configuration store (event types, CDC mappings, batch feeds, accumulators, metrics, Atlas boards) |
+| `ct_config` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Configuration store (event types, CDC mappings, batch feeds, measures, metrics, Beacon boards) |
 | `ct_data` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Postgres-targeted batch feed tables (empty until such a feed runs) |
 | `ct_events` | ClickHouse, compose service `clickhouse` (`localhost:8123`) | Event audit log and per-type raw/current tables |
 | `ct_master` | ClickHouse, compose service `clickhouse` | CDC replica tables (`<t>_raw`, `<t>_current`) |

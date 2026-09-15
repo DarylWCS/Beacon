@@ -1,0 +1,31 @@
+ct_config|public.accumulators|4
+ct_config|public.ai_catalog_columns|1613
+ct_config|public.ai_catalog_tables|33
+ct_config|public.ai_glossary|43
+ct_config|public.ai_providers|0
+ct_config|public.ai_query_examples|0
+ct_config|public.alembic_version|1
+ct_config|public.api_clients|1
+ct_config|public.api_datasets|0
+ct_config|public.app_settings|2
+ct_config|public.atlas_alert_reads|5
+ct_config|public.atlas_alerts|5
+ct_config|public.atlas_board_groups|1
+ct_config|public.atlas_boards|4
+ct_config|public.atlas_cards|16
+ct_config|public.atlas_chat_messages|0
+ct_config|public.atlas_chat_sessions|0
+ct_config|public.atlas_user_prefs|1
+ct_config|public.batch_feed_columns|3684
+ct_config|public.batch_feed_runs|5566
+ct_config|public.batch_feeds|123
+ct_config|public.cdc_mappings|5
+ct_config|public.connections|6
+ct_config|public.event_fields|76
+ct_config|public.event_types|6
+ct_config|public.field_mappings|43
+ct_config|public.metrics|3
+ct_config|public.tags|5
+# dumped 2026-09-14T12:33:59Z from the local postgres container
+# ct_data excluded tables: 
+# ct_data excluded schemas: 

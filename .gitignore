@@ -37,3 +37,9 @@ snowflake_key.pub
 
 # Superpowers plugin scratch state
 .superpowers/
+
+# Local Postgres backups (scripts/pg_backup.sh)
+backups/
+
+# Named-connection credentials (Fernet ciphertext) dumped by scripts/pg_dump_cloud.sh -- never commit
+postgres/seed/ct_config_connections.sql

@@ -73,7 +73,10 @@ async def test_blank_kpi_in_library(client):
 
 
 def test_blank_data_has_chart_types():
-    assert set(seed.BLANK_DATA) == {"kpi", "line", "bar", "donut"}
+    # `table` joined the set when table cards became bindable to a stored query;
+    # switching a card to a type with no blank shape would raise in update_card.
+    assert set(seed.BLANK_DATA) == {"kpi", "line", "bar", "donut", "table"}
+    assert seed.BLANK_DATA["table"] == {"cols": [], "rows": []}
     assert seed.BLANK_DATA["bar"] == {"labels": [], "values": []}
     assert seed.BLANK_DATA["donut"] == {"segments": []}
     assert seed.BLANK_DATA["line"] == {"labels": [], "series": []}

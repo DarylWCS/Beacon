@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 
-LoadMode = Literal["full_refresh", "incremental", "snapshot_append"]
+LoadMode = Literal["full_refresh", "incremental", "snapshot_append", "cdc"]
 TargetType = Literal["postgres", "snowflake", "clickhouse"]
 RunStatus = Literal["running", "success", "failed", "cancelled"]
 TriggeredBy = Literal["schedule", "manual", "api"]
@@ -39,34 +39,66 @@ class BatchFeedBase(BaseModel):
     watermark_column: str | None = None
     snapshot_date_column: str | None = None
     primary_key_columns: list[str] = Field(default_factory=list)
-    schedule_cron: str
+    schedule_cron: str | None = None
     enabled: bool = True
     batch_size: int = 5000
     auto_create_target: bool = True
+    keep_history: bool = True
+    retention_months: int | None = None
     source_connection_id: str | None = None
     target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_load_mode_requirements(self) -> "BatchFeedBase":
-        if self.load_mode == "incremental" and not self.watermark_column:
-            raise ValueError("watermark_column is required when load_mode='incremental'")
-        # When a target_connection_id is set, the route derives target_type from
-        # the referenced connection's conn_type at request-handling time -- the
-        # literal target_type on the payload is not what will actually be used,
-        # so checking it here would both false-reject valid derived types and
-        # miss invalid derived types. Defer this check to the route, which
-        # validates the derived value instead.
-        if (
-            self.load_mode == "snapshot_append"
-            and not self.target_connection_id
-            and self.target_type not in ("snowflake", "clickhouse")
-        ):
-            raise ValueError(
-                "load_mode='snapshot_append' is only supported with "
-                "target_type='snowflake' or target_type='clickhouse'"
-            )
+        check_load_mode_rules(
+            load_mode=self.load_mode,
+            target_type=self.target_type,
+            watermark_column=self.watermark_column,
+            primary_key_columns=self.primary_key_columns,
+            schedule_cron=self.schedule_cron,
+            target_connection_id=self.target_connection_id,
+        )
         return self
+
+
+def check_load_mode_rules(
+    *,
+    load_mode: str,
+    target_type: str,
+    watermark_column: str | None,
+    primary_key_columns: list[str],
+    schedule_cron: str | None,
+    target_connection_id: str | None = None,
+) -> None:
+    """Cross-field rules shared by create (validator) and update (route).
+
+    `target_connection_id` suppresses the rules that depend on `target_type`. When a
+    feed names a target connection, the route derives the real target type from that
+    connection at request-handling time, so the literal `target_type` on the payload is
+    not what will be used -- checking it here would both false-reject valid derived
+    types and miss invalid ones. The route re-runs this with the derived value.
+    """
+    derives_target = bool(target_connection_id)
+
+    if load_mode == "incremental" and not watermark_column:
+        raise ValueError("watermark_column is required when load_mode='incremental'")
+    if (
+        load_mode == "snapshot_append"
+        and not derives_target
+        and target_type not in ("snowflake", "clickhouse")
+    ):
+        raise ValueError(
+            "load_mode='snapshot_append' is only supported with "
+            "target_type='snowflake' or target_type='clickhouse'"
+        )
+    if load_mode == "cdc":
+        if not derives_target and target_type != "clickhouse":
+            raise ValueError("load_mode='cdc' requires target_type='clickhouse'")
+        if not primary_key_columns:
+            raise ValueError("load_mode='cdc' requires at least one primary_key_columns entry")
+    elif not schedule_cron:
+        raise ValueError("schedule_cron is required unless load_mode='cdc'")
 
 
 class BatchFeedCreate(BatchFeedBase):
@@ -103,6 +135,8 @@ class BatchFeedUpdate(BaseModel):
     enabled: bool | None = None
     batch_size: int | None = None
     auto_create_target: bool | None = None
+    keep_history: bool | None = None
+    retention_months: int | None = None
     source_connection_id: str | None = None
     target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] | None = None

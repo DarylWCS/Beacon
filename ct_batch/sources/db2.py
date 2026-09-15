@@ -17,6 +17,19 @@ import ibm_db_dbi
 logger = logging.getLogger(__name__)
 
 
+def format_db2_type(typename: str, length: int | None, scale: int | None) -> str:
+    """Render a SYSCAT.COLUMNS row as a type the UI can map exactly.
+
+    DECIMAL/NUMERIC carry precision and scale (SYSCAT LENGTH is the precision);
+    without them the UI could only guess numeric(18,4), which silently rounds a
+    DECIMAL(15,5) column. Other types are returned bare, as before.
+    """
+    t = (typename or "").strip().upper()
+    if t in ("DECIMAL", "NUMERIC") and length:
+        return f"{t}({int(length)},{int(scale or 0)})"
+    return t
+
+
 class DB2Source:
     def __init__(self, config) -> None:
         self._config = config
@@ -46,7 +59,7 @@ class DB2Source:
         schema = source_config["schema"].upper()
         table = source_config["table"].upper()
         sql = (
-            "SELECT COLNAME, TYPENAME, NULLS "
+            "SELECT COLNAME, TYPENAME, NULLS, LENGTH, SCALE "
             "FROM SYSCAT.COLUMNS "
             "WHERE TABSCHEMA = ? AND TABNAME = ? "
             "ORDER BY COLNO"
@@ -55,7 +68,7 @@ class DB2Source:
         try:
             cur.execute(sql, (schema, table))
             return [
-                {"name": row[0], "type": row[1], "nullable": row[2] == "Y"}
+                {"name": row[0], "type": format_db2_type(row[1], row[3], row[4]), "nullable": row[2] == "Y"}
                 for row in cur.fetchall()
             ]
         finally:

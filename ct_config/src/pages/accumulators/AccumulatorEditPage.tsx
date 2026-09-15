@@ -33,7 +33,7 @@ export function AccumulatorEditPage() {
           group_by: data.group_by?.filter(Boolean),
         },
       });
-      addNotification({ type: 'success', message: `Accumulator "${id}" updated.` });
+      addNotification({ type: 'success', message: `Measure "${id}" updated.` });
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update accumulator.' });
     }
@@ -43,7 +43,7 @@ export function AccumulatorEditPage() {
     if (!id) return;
     try {
       await deleteMutation.mutateAsync(id);
-      addNotification({ type: 'success', message: 'Accumulator deleted.' });
+      addNotification({ type: 'success', message: 'Measure deleted.' });
       navigate('/accumulators');
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to delete accumulator.' });
@@ -62,9 +62,9 @@ export function AccumulatorEditPage() {
   if (!accumulator) {
     return (
       <div className="text-center" style={{ padding: '64px 0' }}>
-        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>Accumulator not found</h2>
+        <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>Measure not found</h2>
         <div style={{ marginTop: 16 }}>
-          <Button variant="secondary" onClick={() => navigate('/accumulators')}>Back to Accumulators</Button>
+          <Button variant="secondary" onClick={() => navigate('/accumulators')}>Back to Measures</Button>
         </div>
       </div>
     );

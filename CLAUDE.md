@@ -2,25 +2,26 @@
 
 ## Project Overview
 
-Control Tower is an event-driven real-time KPI processing system for warehouse management. It captures changes from a DB2 database (CSNXCQA) via SQL Replication CDC, transforms them into business events based on configurable mapping rules, and feeds them into a metrics pipeline.
+Control Tower is an event-driven real-time KPI processing system for warehouse management. It captures changes from a DB2 database (CLICKS) via SQL Replication CDC, transforms them into business events based on configurable mapping rules, and feeds them into a metrics pipeline.
 
 ## Architecture
 
 ```
-DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct-event-store / ct-accumulator
+DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct-router / ct-writer / event store / replica writers → ClickHouse
                                     ↑
                               Config API (FastAPI)  ←  Config UI (React)
                                     ↑
-                          Cloud SQL PostgreSQL (ct_config)
+                     PostgreSQL 18 container (ct_config, ct_data)
 ```
 
 **All services run in Docker** via `docker compose up -d --build`:
 - `redis` (port 6379) -- message broker
+- `postgres` (127.0.0.1:5432) -- PostgreSQL 18: `ct_config` (all configuration) and `ct_data` (Postgres-targeted batch feed tables). Seeded on first boot from `postgres/seed/`; see `postgres/README.md`
 - `ct-api` (port 8001) -- FastAPI config API
 - `ct-config` (port 5173) -- React UI (nginx-served production build)
 - `cdc-service` -- polls DB2, publishes business events to Redis
-- `ct-event-store` -- persists events to Cloud SQL `ct_events` DB
-- `ct-accumulator` -- updates rolling accumulators in Cloud SQL `ct_data` DB
+- `ct-event-store-clickhouse` -- persists events to ClickHouse `ct_events` (the Postgres/Snowflake sinks exist but are not deployed)
+- `ct-replica-raw` / `ct-replica-current` -- consume `ct.replica` (rows from `load_mode=cdc` batch feeds) and write per-table ClickHouse replicas (`<t>_raw` history, `<t>_current` latest state)
 - `ct-query` (port 8003) -- external read API over ClickHouse event data for BI/simulation clients (API-key auth, scopes, audit)
 
 See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md` for full details.
@@ -30,10 +31,11 @@ See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md
 | Directory | What | Stack |
 |-----------|------|-------|
 | `ct_csnx/` | CDC service -- polls DB2 CD tables, evaluates trigger conditions, applies field mappings/lookups, publishes business events to Redis | Python 3.12, ibm_db, redis |
-| `ct_api/` | Config API -- CRUD for event types, CDC mappings, accumulators, metrics, entity trackers | FastAPI, SQLAlchemy (async), asyncpg, Alembic |
+| `ct_api/` | Config API -- CRUD for event types, CDC mappings, measures (`/accumulators`), metrics, batch feeds, Beacon boards (code: `atlas_*`); `GET /values` evaluates measures at query time from ClickHouse | FastAPI, SQLAlchemy (async), asyncpg, Alembic |
 | `ct_config/` | Config UI -- SPA for managing all configuration | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query |
 | `ct_event_store/` | Persists every business event to Postgres for audit/replay | Python 3.12, redis, Cloud SQL Connector |
-| `ct_accumulator/` | Consumes business events and updates rolling counters/aggregates | Python 3.12, redis, Cloud SQL Connector |
+| `clickhouse/views/` | Versioned ClickHouse views (entity lifecycles: task cycle times, planned-receipt milestones); apply with `scripts/ch_apply_views.sh` | SQL |
+| `ct_replica_writer/` | Replica writers -- consume `ct.replica` (rows from batch feeds with `load_mode=cdc`) and land them in ClickHouse, batching per table. One image, two deployments: `SINK_MODE=raw` -> `<t>_raw` MergeTree history, `SINK_MODE=current` -> `<t>_current` ReplacingMergeTree | Python 3.12, redis, clickhouse-connect |
 | `ct_query/` | External read API over ClickHouse event data for BI/simulation clients; API-key auth, scopes, audit | Python 3.12, FastAPI, clickhouse-connect, sqlglot |
 | `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide, CT Query API guide |
 | `scripts/` | Monitoring scripts for Redis streams |
@@ -43,9 +45,9 @@ See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md
 ### Prerequisites
 
 - Docker + Docker Compose
-- A `.env` file at the repo root with `DB_PASSWORD=...` (consumed by `docker-compose.yml`)
-- The Google service-account JSON `csnx-test-42670ac109b3.json` at the repo root (mounted into the API/event-store/accumulator containers for Cloud SQL access)
+- A `.env` file at the repo root with `DB_PASSWORD=...` (the `csnx` Postgres role) and `PG_SUPERUSER_PASSWORD=...` (the container's `postgres` superuser), both consumed by `docker-compose.yml`
 - Access to DB2 server at 34.60.17.146:50000
+- Only for regenerating the Postgres seeds from the old Cloud SQL instance (`scripts/pg_dump_cloud.sh`): the Google service-account JSON `csnx-test-42670ac109b3.json` at the repo root. No running service needs it any more.
 
 ### Start everything
 
@@ -68,27 +70,28 @@ cd ct_api && python -m venv .venv && .venv/Scripts/activate && pip install -r re
 uvicorn app.main:app --port 8001 --reload
 ```
 
-When running `ct_api` locally against Cloud SQL, the Python Cloud SQL Connector handles auth via Application Default Credentials -- no proxy needed. The `cloud-sql-proxy ... --port=5555` command is only for ad-hoc tools (psql, GUIs, Alembic).
+When running `ct_api` (or any Postgres client) on the host, point it at the container: `PG_HOST=localhost` plus `DB_PASSWORD` from `.env`. The same variables work for psql, GUI clients and Alembic (`cd ct_api && PG_HOST=localhost alembic current`). There is no proxy any more.
 
 ## Database Connections
 
 ### DB2 (Source -- warehouse data)
 
 - **Host:** 34.60.17.146:50000
-- **Database:** CSNXCQA
+- **Database:** CLICKS
 - **User:** db2inst1
 - **Password:** WC55pwd1
 - **CDC:** SQL Replication (ASN). Control tables in `ASN` schema, CD tables in `CSNX_CDC` schema.
 - **Monitored tables:** SCWT_TASK, SCWT_ITEM_MOVEMENT, SCWT_ADJUSTMENT, SCWT_ASSIGN_DETAIL, SCWT_ASSIGN_HEADER
 
-### PostgreSQL (Config -- Cloud SQL)
+### PostgreSQL (Config + data -- compose service `postgres`)
 
-- **Instance:** csnx-test:us-central1:prodbox
-- **Database:** ct_config
-- **User:** csnx
-- **Password:** in `ct_api/.env`
-- **Access from app code:** Cloud SQL Python Connector (no proxy required) -- see `ct_api/app/db.py`, `ct_event_store/db.py`, `ct_accumulator/db.py`
-- **Access for ad-hoc tools (psql, Alembic, GUI clients):** Cloud SQL Auth Proxy on `localhost:5555`
+- **Where:** the `postgres` compose service (`postgres:18-alpine`, named volume `pgdata`), published on `127.0.0.1:5432`
+- **Databases:** `ct_config` (all configuration), `ct_data` (Postgres-targeted batch feed tables only)
+- **User:** csnx / **Password:** `DB_PASSWORD` in the repo-root `.env`
+- **Access from app code:** plain connection selected by `PG_HOST` (asyncpg in `ct_api/app/db.py`, pg8000 in `ct_batch/db.py`). With `PG_HOST` unset the services fall back to the Cloud SQL Python Connector -- kept only for rollback until the Azure move.
+- **Access for ad-hoc tools (psql, Alembic, GUI clients):** `localhost:5432`
+- **Seeds / reset / backups:** `postgres/README.md`. First boot on an empty volume restores `postgres/seed/*.sql`; `scripts/pg_verify.py` checks a restore; `scripts/pg_backup.sh` dumps both databases.
+- **History:** moved off Cloud SQL `csnx-test:us-central1:prodbox` on 2026-09-13 (`docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`). Cloud SQL is left untouched, read-only by convention, until the Azure cutover; it still holds the stale Postgres copies of batch tables and a `dashboards` schema that were deliberately not migrated.
 
 ## CDC Mapping System
 
@@ -155,5 +158,12 @@ cd ct_api && .venv/bin/alembic upgrade head
 - DB2 CDC uses SQL Replication (ASN), NOT Debezium/ASNCDC. CD tables have before/after column pairs (COL + XCOL prefix).
 - The `trigger_field/trigger_from/trigger_to` columns were added to the `cdc_mappings` PostgreSQL table via direct ALTER TABLE, not Alembic. A migration file exists at `ct_api/alembic/versions/001_add_trigger_fields.py` but Alembic hasn't been formally initialized against the database.
 - All inter-service hostnames in compose are docker DNS names (`redis`, `ct-api`, etc.) -- nothing depends on `host.docker.internal` since every service runs in compose.
-- `ct-accumulator` and `ct-event-store` will crash-loop if the `redis` container is missing (e.g., after a partial `docker compose down`). Recovery: `docker compose up -d redis` then `docker compose restart ct-accumulator ct-event-store`.
+- The `postgres` container runs `postgres/init/*.sh` **only on an empty volume**; `docker compose up` never re-seeds. To rebuild from the seeds: stop the Postgres clients, `docker compose rm -sf postgres`, `docker volume rm control-tower-poc_pgdata`, `docker compose up -d`. The volume mounts at `/var/lib/postgresql` (18+ image layout), not `.../data`.
+- The Redis consumers (`ct-router`, `ct-writer`, `ct-event-store-clickhouse`, replica writers) will crash-loop if the `redis` container is missing (e.g., after a partial `docker compose down`). Recovery: `docker compose up -d redis` then `docker compose restart` those services.
+- **Measures, not accumulators.** `ct-accumulator` and `ct-entity` were retired 2026-09-13; the `accumulators` table/API path remain as *measure* definitions (aggregate + event sources + validated ClickHouse row filter + group-by) that `GET /values` evaluates at query time from `ct_events.<type>_raw`. Entity lifecycles are views in `clickhouse/views/` (`scripts/ch_apply_views.sh`). Pre-aggregation, if ever needed, is a refreshable materialized view into an AggregatingMergeTree -- never a ReplacingMergeTree counter. Design: `docs/superpowers/specs/2026-09-13-measures-and-lifecycles-in-clickhouse-design.md`.
+- **CDC replica feeds** (`load_mode=cdc` batch feeds): `cdc-service` polls the table's CD table and publishes one entry per changed row to `ct.replica`; `ct-replica-raw` / `ct-replica-current` write ClickHouse. Poll offsets persist in the Redis hash `ct.cdc.offsets` and only ever point at the end of a complete commit. A new feed's starting rows come from **Seed Now** on the feed's edit page -- enable the feed *first* so capture is already running; seed rows carry version 0 and can never overwrite a real change. **Every cdc feed keeps a change history** -- `keep_history` is `true` on all of them, per ClickHouse Database Architecture v1.0 (15 Sep 2026), which withdrew v0.9's flat pattern for the 65 reference tables. So every cdc feed has both `<t>_raw` and `<t>_current`, and both `vh_<t>` and `v_<t>`. Every replica row carries `tenant_id` (always 1, from `TENANT_ID` on the writers *and* on `ct-batch`, which stamps the seed rows -- they must agree) as the first column of the sorting key, and `_commit_ts`, the real DB2 commit time from the `IBMSNAP_UOW` join, which is what `<t>_raw` partitions and expires by; `_captured_at` stays as poll time, so the difference is capture lag. `<t>_current` is `ReplacingMergeTree(_commitseq, is_deleted)`, so `FINAL` drops deleted keys on its own. Changing any of those three needs a rebuild, not an ALTER: `scripts/rebuild_replica_tables.py` (plan / drop / wait / seed / verify). Design: `docs/superpowers/specs/2026-09-12-cdc-replica-feeds-design.md`.
+- **Almost every batch feed is a cdc replica now** (converted 2026-09-14): 114 enabled `load_mode=cdc` feeds, all landing in ClickHouse `ct_master` as `<t>_raw`/`<t>_current` with `v_`/`vh_` views. (Consolidated 2026-09-15: 107 of them used to target `ct`, but the split was never a rule -- `SCWT_TASK` was in `ct_master` while `SCWT_ITEM_BARCODES` was in `ct` -- so every new table needed a judgement call nothing downstream used. `scripts/move_replicas_to_ct_master.py` did it as cross-database `RENAME TABLE`, metadata-only on Atomic databases. `ct` now holds only the `scwt_pallet` daily snapshot.) Only `scwt_pallet_detail` and `csnx-scwt_pallet` stay `snapshot_append`. Six legacy duplicates (`SCWT_EMPLOYEE`, `SCWT_CUSTOMER`, `SCCT_VALIDVALDSC`, `SCWT_ITEM_PICKSLOT`, `SCWT_ITEM_VENDOR`, `csnx-scwt_task`) are disabled, not deleted -- one cdc feed per source table. Column mappings and primary keys were regenerated from the CLICKS catalog (exact `DECIMAL(p,s)`, DB2 PK). The superseded full-refresh tables were dropped the same day (`clickhouse/drop_superseded_full_refresh_tables.sql`).
+- **Query cards (any type).** A Beacon card's `query_binding` (stored, guard-validated SELECT run as `ct_ai`) works for kpi/line/bar/donut as well as table: `GET /cards/{id}/query` shapes the result for the card type via `ct_api/app/atlas/query_shapes.py` (convention: first non-numeric column = label, numeric columns = series; kpi = one row or an ordered series; optional `shape` overrides). This is how the replica tables (`ct.*`, `ct_master.*`) reach a chart; metrics stay the path for business events. Beacon tool: `create_query_card`. Design: `docs/superpowers/specs/2026-09-14-sql-backed-chart-cards-design.md`.
+- **Naming for people vs code.** The manager-facing dashboard (`ct-ui`, :5174 -- boards, cards, alerts and its built-in AI assistant) is **Beacon** in everything a user reads. "Atlas" is its old working name and survives only in code identifiers (`atlas_*` routers, models, tables, `seed_atlas`) -- leave those as they are, but write "Beacon" in docs, UI copy and replies. `ct-config` (:5173) is the separate admin UI, not Beacon.
+- Business `event_id` is deterministic (uuid5 of mapping id + CD row identity) so a re-polled batch collapses downstream. Events without a CD identity (simulator) keep a random id.
 - ct-query resolves API clients and its ClickHouse target from ct-api at startup and on a refresh loop; without ct-api it serves 401s for unknown keys and falls back to env ClickHouse config.

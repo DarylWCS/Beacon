@@ -50,7 +50,7 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
-      {/* Accumulator Details */}
+      {/* Measure Details */}
       <div
         style={{
           background: 'var(--c-bg-card)',
@@ -61,7 +61,7 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
         }}
       >
         <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 16 }}>
-          Accumulator Details
+          Measure Details
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <Input
@@ -75,10 +75,10 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
           <Input label="Display Name" error={errors.display_name?.message} {...register('display_name')} placeholder="e.g., Total Deliveries" />
           <Select label="Type" options={typeOptions} error={errors.type?.message} {...register('type')} />
           <TextArea
-            label="Filter"
+            label="Row filter (optional) — ClickHouse predicate over fields shared by the event sources"
             error={errors.filter?.message}
             {...register('filter')}
-            placeholder="e.g., event_type == 'delivery' AND on_time == false"
+            placeholder="e.g., warehouse = '110' AND pick_qty > 0   (=, !=, <, <=, >, >=, IN (...), AND, OR, NOT)"
             rows={2}
           />
         </div>
@@ -98,7 +98,7 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
           Event Sources
         </h3>
         <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 16 }}>
-          Define which event types feed this accumulator and which field to extract from each.
+          Define which event types feed this measure and which field to aggregate from each.
         </p>
 
         {eventSourceFields.length > 0 && (
@@ -168,7 +168,7 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
           Dimensions (Group By)
         </h3>
         <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
-          Define the fields to break down this accumulator by. Rollup combinations are generated automatically.
+          Define the fields this measure can be broken down by (the Atlas group-by options).
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {groupByFields.map((field, index) => (
@@ -219,7 +219,7 @@ export function AccumulatorForm({ defaultValues, isEditing, onSubmit, loading }:
         }}
       >
         <Button type="submit" loading={loading} style={{ width: '100%' }}>
-          {isEditing ? 'Update Accumulator' : 'Create Accumulator'}
+          {isEditing ? 'Update Measure' : 'Create Measure'}
         </Button>
       </div>
     </form>

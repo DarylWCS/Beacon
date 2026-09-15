@@ -122,6 +122,7 @@ class _CfgStub:
     clickhouse_password: str = "p"
     clickhouse_database: str = "default"
     clickhouse_secure: bool = True
+    tenant_id: int = 1
 
 
 @dataclass
@@ -277,6 +278,10 @@ def test_snapshot_append_begin_creates_db_table_and_drops_today():
     assert "ORDER BY (`id`, `snapshot_date`)" in joined
     # snapshot_date column
     assert "`snapshot_date` Date" in joined
+    # tenant_id is a plain column here: reordering a snapshot table's key would mean
+    # dropping dated history that cannot be re-read from DB2
+    assert "`tenant_id` UInt16 DEFAULT 1" in joined
+    assert "ALTER TABLE `public`.`pallet_state` ADD COLUMN IF NOT EXISTS `tenant_id` UInt16 DEFAULT 1" in joined
     # column types: id non-null Int32, name nullable String
     assert "`id` Int32" in joined
     assert "`name` Nullable(String)" in joined
@@ -332,9 +337,9 @@ def test_snapshot_append_write_batch_inserts_with_snapshot_date():
     assert len(client.inserts) == 1
     call = client.inserts[0]
     assert call["table"] == "`public`.`pallet_state`"
-    assert call["columns"] == ["id", "name", "snapshot_date"]
-    assert call["rows"][0] == (1, "A", date(2026, 5, 13))
-    assert call["rows"][1] == (2, None, date(2026, 5, 13))
+    assert call["columns"] == ["tenant_id", "id", "name", "snapshot_date"]
+    assert call["rows"][0] == (1, 1, "A", date(2026, 5, 13))
+    assert call["rows"][1] == (1, 2, None, date(2026, 5, 13))
 
 
 def test_snapshot_append_write_empty_batch_is_noop():
@@ -511,40 +516,55 @@ def test_incremental_write_appends_version_column():
     assert call["rows"][1][:2] == (2, "y")
 
 
-def test_coerce_temporal_clamps_out_of_range_date_to_epoch():
+def test_out_of_range_date_saturates_at_the_type_bounds():
+    """Replaces the epoch-clamping tests that came with the named-connections branch.
+
+    That branch sent every out-of-range value to 1970-01-01, which put a year-8026
+    sentinel *before* a real 2026 date. Saturating at each bound keeps the ordering and
+    matches what the ClickHouse server does on its own input path.
+    """
     from datetime import date as _d
-    from sinks.clickhouse import _coerce_temporal
+    from sinks.clickhouse import _coerce_date
     # 1001-01-01 (DB2 'no date' sentinel) is below ClickHouse Date's 1970 floor.
-    assert _coerce_temporal(_d(1001, 1, 1)) == _d(1970, 1, 1)
-    # Above Date's upper bound (2149-06-06) is also clamped.
-    assert _coerce_temporal(_d(2200, 1, 1)) == _d(1970, 1, 1)
+    assert _coerce_date(_d(1001, 1, 1)) == _d(1970, 1, 1)
+    # Above Date's upper bound saturates at the ceiling, not back to the epoch.
+    assert _coerce_date(_d(2200, 1, 1)) == _d(2149, 6, 6)
     # In-range dates pass through untouched.
-    assert _coerce_temporal(_d(2025, 12, 17)) == _d(2025, 12, 17)
-    assert _coerce_temporal(_d(1970, 1, 1)) == _d(1970, 1, 1)
+    assert _coerce_date(_d(2025, 12, 17)) == _d(2025, 12, 17)
+    assert _coerce_date(_d(1970, 1, 1)) == _d(1970, 1, 1)
 
 
-def test_coerce_temporal_clamps_out_of_range_datetime_to_epoch():
+def test_out_of_range_datetime_saturates_at_the_type_bounds():
     from datetime import datetime as _dt
-    from sinks.clickhouse import _coerce_temporal
-    assert _coerce_temporal(_dt(1001, 1, 1)) == _dt(1970, 1, 1)
-    assert _coerce_temporal(_dt(2025, 1, 1, 12, 30)) == _dt(2025, 1, 1, 12, 30)
+    from sinks.clickhouse import _coerce_datetime
+    assert _coerce_datetime(_dt(1001, 1, 1)) == _dt(1900, 1, 1)
+    assert _coerce_datetime(_dt(2025, 1, 1, 12, 30)) == _dt(2025, 1, 1, 12, 30)
 
 
-def test_coerce_temporal_passes_through_non_temporal_values():
-    from sinks.clickhouse import _coerce_temporal
-    assert _coerce_temporal("MRPCO") == "MRPCO"
-    assert _coerce_temporal(42) == 42
-    assert _coerce_temporal(None) is None
+def test_string_columns_render_values_clickhouse_connect_cannot_encode():
+    """TIME maps to String; a datetime.time must be rendered or clickhouse-connect
+    raises "'datetime.time' object has no attribute 'encode'"."""
+    from datetime import time as _t, date as _d
+    from sinks.clickhouse import _coerce_string
+    assert _coerce_string(_t(13, 24, 55)) == "13:24:55"
+    assert _coerce_string(_t(0, 0, 0)) == "00:00:00"
+    assert _coerce_string(_d(2026, 9, 15)) == "2026-09-15"
+    assert _coerce_string("MRPCO") == "MRPCO"
+    assert _coerce_string(None) is None
 
 
-def test_coerce_temporal_stringifies_time():
-    # ClickHouse has no time-of-day type (TIME -> String), so a datetime.time
-    # must be rendered to a string or clickhouse-connect raises
-    # "'datetime.time' object has no attribute 'encode'".
-    from datetime import time as _t
-    from sinks.clickhouse import _coerce_temporal
-    assert _coerce_temporal(_t(13, 24, 55)) == "13:24:55"
-    assert _coerce_temporal(_t(0, 0, 0)) == "00:00:00"
+def test_coercers_dispatch_on_the_mapped_column_type():
+    """The reason this survived the merge: dispatch is on the declared ClickHouse type,
+    so a date arriving in a String column is rendered rather than failing to encode."""
+    from sinks.clickhouse import _coercers
+    cols = [
+        _ColStub("a", "a", "DATE"),
+        _ColStub("b", "b", "TIME"),          # -> String
+        _ColStub("c", "c", "TIMESTAMP"),     # -> DateTime64(3)
+        _ColStub("d", "d", "INTEGER"),       # no coercer needed
+    ]
+    got = _coercers(cols)
+    assert set(got) == {"a", "b", "c"}
 
 
 def test_full_refresh_write_stringifies_time():

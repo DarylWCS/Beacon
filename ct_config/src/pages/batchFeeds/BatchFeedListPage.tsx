@@ -46,7 +46,7 @@ export function BatchFeedListPage() {
       key: 'schedule',
       header: 'Schedule',
       render: (f) => (
-        <span style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--c-text-muted)' }}>{f.schedule_cron}</span>
+        <span style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--c-text-muted)' }}>{f.schedule_cron ?? 'continuous (cdc)'}</span>
       ),
     },
     {

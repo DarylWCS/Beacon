@@ -37,10 +37,18 @@ def _agg_expr(acc_type: str) -> str:
     raise MetricSqlError(f"unsupported accumulator type: {acc_type}")
 
 
-def _union(acc_type: str, event_sources: list[dict], database: str) -> str:
+def _where(filter_sql: str) -> str:
+    """Time window plus the measure's compiled row filter (see metrics/predicate.py)."""
+    where = "WHERE timestamp >= {start:DateTime64(3)} AND timestamp < {end:DateTime64(3)}"
+    if filter_sql:
+        where += f" AND ({filter_sql})"
+    return where
+
+
+def _union(acc_type: str, event_sources: list[dict], database: str, filter_sql: str = "") -> str:
     if not event_sources:
         raise MetricSqlError("accumulator has no event_sources")
-    where = "WHERE timestamp >= {start:DateTime64(3)} AND timestamp < {end:DateTime64(3)}"
+    where = _where(filter_sql)
     parts = []
     for src in event_sources:
         table = f"{slug(database)}.{slug(src['event_type'])}_raw"
@@ -53,17 +61,18 @@ def _union(acc_type: str, event_sources: list[dict], database: str) -> str:
 
 
 def build_total_sql(acc_type: str, event_sources: list[dict], database: str,
-                    start: datetime, end: datetime) -> tuple[str, dict]:
+                    start: datetime, end: datetime, filter_sql: str = "") -> tuple[str, dict]:
     agg = _agg_expr(acc_type)
-    inner = _union(acc_type, event_sources, database)
+    inner = _union(acc_type, event_sources, database, filter_sql)
     sql = f"SELECT {agg} AS v FROM (\n    {inner}\n)"
     return sql, {"start": start, "end": end}
 
 
 def build_series_sql(acc_type: str, event_sources: list[dict], database: str,
-                     start: datetime, end: datetime, bucket_seconds: int) -> tuple[str, dict]:
+                     start: datetime, end: datetime, bucket_seconds: int,
+                     filter_sql: str = "") -> tuple[str, dict]:
     agg = _agg_expr(acc_type)
-    inner = _union(acc_type, event_sources, database)
+    inner = _union(acc_type, event_sources, database, filter_sql)
     n = int(bucket_seconds)
     sql = (
         f"SELECT toStartOfInterval(timestamp, INTERVAL {n} SECOND) AS bucket, {agg} AS v\n"
@@ -76,11 +85,12 @@ def build_series_sql(acc_type: str, event_sources: list[dict], database: str,
     return sql, {"start": start, "end": end}
 
 
-def _grouped_union(acc_type: str, event_sources: list[dict], database: str, group_by: str) -> str:
+def _grouped_union(acc_type: str, event_sources: list[dict], database: str, group_by: str,
+                   filter_sql: str = "") -> str:
     if not event_sources:
         raise MetricSqlError("accumulator has no event_sources")
     g = slug(group_by)
-    where = "WHERE timestamp >= {start:DateTime64(3)} AND timestamp < {end:DateTime64(3)}"
+    where = _where(filter_sql)
     parts = []
     for src in event_sources:
         table = f"{slug(database)}.{slug(src['event_type'])}_raw"
@@ -93,9 +103,10 @@ def _grouped_union(acc_type: str, event_sources: list[dict], database: str, grou
 
 
 def build_grouped_sql(acc_type: str, event_sources: list[dict], database: str,
-                      start: datetime, end: datetime, group_by: str) -> tuple[str, dict]:
+                      start: datetime, end: datetime, group_by: str,
+                      filter_sql: str = "") -> tuple[str, dict]:
     agg = _agg_expr(acc_type)
-    inner = _grouped_union(acc_type, event_sources, database, group_by)
+    inner = _grouped_union(acc_type, event_sources, database, group_by, filter_sql)
     sql = (
         f"SELECT g, {agg} AS v FROM (\n    {inner}\n)\n"
         f"GROUP BY g\n"

@@ -24,6 +24,7 @@ async def db_session():
         wanted = [
             t for name, t in Base.metadata.tables.items()
             if name.startswith("atlas_")
+            or name.startswith("ai_")
             or name.startswith("batch_feed")
             or name == "connections"
             or name == "app_settings"

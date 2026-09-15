@@ -30,13 +30,15 @@ class BatchFeed:
     source_config: dict
     target_schema: str
     target_table: str
-    load_mode: str  # 'full_refresh' | 'incremental' | 'snapshot_append'
-    schedule_cron: str
+    load_mode: str  # 'full_refresh' | 'incremental' | 'snapshot_append' | 'cdc'
+    schedule_cron: str | None  # None for cdc feeds (driven by the CDC poller, not cron)
     enabled: bool
     batch_size: int
     auto_create_target: bool
     target_type: str = "postgres"  # 'postgres' | 'snowflake' | 'clickhouse'
     target_config: dict = field(default_factory=dict)
+    keep_history: bool = True          # cdc only: whether <table>_raw exists
+    retention_months: int | None = None  # cdc only: TTL on <table>_raw
     primary_key_columns: list[str] = field(default_factory=list)
     watermark_column: str | None = None
     watermark_value: str | None = None
@@ -73,10 +75,12 @@ def _parse_feed(item: dict) -> BatchFeed:
         target_schema=item["target_schema"],
         target_table=item["target_table"],
         load_mode=item["load_mode"],
-        schedule_cron=item["schedule_cron"],
+        schedule_cron=item.get("schedule_cron"),
         enabled=item.get("enabled", True),
         batch_size=item.get("batch_size", 5000),
         auto_create_target=item.get("auto_create_target", True),
+        keep_history=item.get("keep_history", True),
+        retention_months=item.get("retention_months"),
         primary_key_columns=item.get("primary_key_columns") or [],
         watermark_column=item.get("watermark_column"),
         watermark_value=item.get("watermark_value"),

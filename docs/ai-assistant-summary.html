@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beacon Assistant Design</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --navy:#0F3A5F; --blue:#2E7EA8; --green:#5A9B34; --amber:#B8791F; --rose:#B4483C; --violet:#6B5B95;
+  --ink:#1B2B36; --muted:#5C6B75; --faint:#8494A0;
+  --ground:#E9EDF1; --sheet:#FFFFFF; --card:#F4F7FA; --rule:#DCE6EE; --hair:#EAF0F5;
+  --shadow:0 1px 2px rgba(15,58,95,.06), 0 8px 28px rgba(15,58,95,.10);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --navy:#8FC4E8; --blue:#63A9CF; --green:#7FC155; --amber:#D8A44A; --rose:#E08078; --violet:#A99BD1;
+    --ink:#DCE6EE; --muted:#9DAEBA; --faint:#748693;
+    --ground:#0C161D; --sheet:#132029; --card:#18262F; --rule:#2A3B47; --hair:#223038;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --navy:#8FC4E8; --blue:#63A9CF; --green:#7FC155; --amber:#D8A44A; --rose:#E08078; --violet:#A99BD1;
+  --ink:#DCE6EE; --muted:#9DAEBA; --faint:#748693;
+  --ground:#0C161D; --sheet:#132029; --card:#18262F; --rule:#2A3B47; --hair:#223038;
+  --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+body{margin:0; background:var(--ground); color:var(--ink); font-family:"Source Sans 3",Calibri,"Segoe UI",system-ui,sans-serif;
+  font-size:15px; line-height:1.5; padding-block:28px 60px; padding-inline:18px}
+.stack{display:flex; flex-direction:column; gap:26px; align-items:center}
+.sheet{background:var(--sheet); width:100%; max-width:960px; border:1px solid var(--rule); border-radius:3px; box-shadow:var(--shadow); padding:38px 44px 34px}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif; text-wrap:balance; margin:0}
+h1{font-size:31px; line-height:1.12; color:var(--navy); font-weight:700; letter-spacing:-.01em}
+h2{font-size:18px; color:var(--navy); font-weight:700; margin:28px 0 10px}
+h3{font-size:14.5px; font-weight:700; margin:0}
+p{margin:0 0 10px; max-width:70ch}
+ul,ol{margin:4px 0 10px; padding-left:22px; max-width:72ch} li{margin:0 0 4px}
+.eyebrow{font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--blue); margin:0 0 8px}
+.standfirst{color:var(--muted); font-size:15.5px; max-width:66ch; margin:9px 0 0}
+.meta{display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:16px; padding-top:13px; border-top:2px solid var(--navy); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums}
+.meta b{color:var(--ink); font-weight:600}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace; font-size:.88em}
+code{background:var(--card); padding:1px 4px; border-radius:2px; color:var(--navy)}
+figure{margin:14px 0 4px} figcaption{font-size:11.5px; color:var(--faint); margin-top:8px; max-width:80ch}
+.diagram{width:100%; height:auto; display:block; min-width:640px} .diagram-wrap{overflow-x:auto}
+.diagram text{font-family:"Source Sans 3",Calibri,"Segoe UI",system-ui,sans-serif; font-size:12.5px; fill:var(--ink)}
+.diagram text.m{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace; font-size:11px; fill:var(--muted)}
+.diagram text.t{font-weight:700; fill:var(--navy)}
+.diagram text.lbl{font-size:10.5px; letter-spacing:.08em; text-transform:uppercase; fill:var(--faint); font-weight:700}
+.diagram .box{fill:var(--card); stroke:var(--rule)}
+.diagram .host{fill:var(--sheet); stroke:var(--navy); stroke-width:1.4}
+.diagram .ui{stroke:var(--blue); stroke-width:1.4}
+.diagram .store{stroke:var(--green); stroke-width:1.4}
+.diagram .mcp{stroke:var(--violet); stroke-width:1.4}
+.diagram .ln{stroke:var(--muted); stroke-width:1.2; fill:none; marker-end:url(#arr)}
+.diagram .ln.dash{stroke-dasharray:4 3}
+
+.pillars{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:12px 0 4px}
+.pillar{border-top:3px solid var(--navy); padding:10px 2px 0; display:flex; flex-direction:column; gap:5px}
+.pillar.blue{border-top-color:var(--blue)} .pillar.green{border-top-color:var(--green)} .pillar.violet{border-top-color:var(--violet)}
+.pillar h3{font-size:14px} .pillar p{font-size:13px; margin:0; color:var(--muted); max-width:none}
+.pillar .k{font-size:10.5px; letter-spacing:.1em; text-transform:uppercase; color:var(--faint); font-weight:700}
+
+.cards{display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:10px 0 4px}
+.c{background:var(--card); border:1px solid var(--rule); border-radius:3px; padding:12px 14px 12px; display:flex; flex-direction:column; gap:6px}
+.c h3{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace; font-size:13px; font-weight:500; color:var(--navy)}
+.c p{font-size:13px; margin:0; max-width:none}
+.c ul{margin:0; padding-left:0; list-style:none; font-size:12.5px}
+.c li{margin:0 0 3px; display:flex; gap:8px; align-items:baseline}
+.c li .mono{color:var(--ink); font-size:11.5px; white-space:nowrap}
+.c li span:last-child{color:var(--muted)}
+
+table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px}
+.t th,.t td{text-align:left; padding:7px 10px; vertical-align:top; border-bottom:1px solid var(--hair)}
+.t thead th{font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--rule); font-weight:700}
+.t tbody tr:last-child td{border-bottom:none}
+.t td.num{text-align:right; font-variant-numeric:tabular-nums; font-family:"IBM Plex Mono",monospace; font-size:12.5px}
+.t th.num{text-align:right}
+.table-wrap{overflow-x:auto}
+.verdict{display:inline-block; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; padding:1px 7px; border-radius:2px; white-space:nowrap}
+.verdict.adopt{color:var(--green); border:1px solid var(--green)}
+.verdict.partial{color:var(--amber); border:1px solid var(--amber)}
+.verdict.defer{color:var(--muted); border:1px solid var(--rule)}
+.verdict.reject{color:var(--rose); border:1px solid var(--rose)}
+
+.phases{list-style:none; padding:0; margin:10px 0 4px; max-width:none; display:grid; gap:0}
+.phases li{display:grid; grid-template-columns:44px 1fr; gap:12px; padding:10px 0; border-bottom:1px solid var(--hair); margin:0}
+.phases li:last-child{border-bottom:none}
+.phases .n{font-family:"IBM Plex Mono",monospace; font-size:12px; color:var(--faint); padding-top:2px}
+.phases h3{font-size:14px; margin-bottom:2px} .phases p{font-size:13px; margin:0; color:var(--muted); max-width:none}
+
+.callout{border-left:3px solid var(--amber); background:var(--card); padding:11px 14px; margin:14px 0 0; font-size:13.5px}
+.callout b{color:var(--ink)}
+.foot{margin-top:22px; padding-top:11px; border-top:1px solid var(--rule); font-size:11.5px; color:var(--faint); display:flex; justify-content:space-between; gap:14px; flex-wrap:wrap}
+@media (max-width:760px){ .sheet{padding:26px 20px} .cards,.pillars{grid-template-columns:1fr} }
+@media print{ body{background:#fff; padding:0} .sheet{box-shadow:none; border:none; max-width:none; padding:0} }
+</style>
+</head>
+<body>
+<div class="stack">
+<section class="sheet">
+  <p class="eyebrow">Control Tower for Clicks &middot; Design summary</p>
+  <h1>Beacon Assistant, wired to real data</h1>
+  <p class="standfirst">How the chat panel in <span class="mono">ct_ui</span> stops matching keywords and starts building cards from the warehouse data: what the model needs to know, where that knowledge lives, which options were weighed, and the order to build it in.</p>
+  <div class="meta">
+    <span><b>As of</b> 13 September 2026</span>
+    <span><b>Spec</b> <span class="mono">docs/superpowers/specs/2026-09-13-ai-assistant-design.md</span></span>
+    <span><b>Default model</b> <span class="mono">claude-opus-5</span>, provider configurable</span>
+    <span><b>Sized for</b> 120+ ClickHouse tables</span>
+    <span><b>Status</b> Draft, decisions recorded 13 Sep</span>
+  </div>
+
+  <h2>The recommendation</h2>
+  <p>Build Beacon as a tool-using agent over the semantic layer that already exists, not as a text-to-SQL bot fed by a vector store. The knowledge it needs is structured metadata the system already holds. Four pillars carry the design.</p>
+  <div class="pillars">
+    <div class="pillar">
+      <span class="k">Ground</span>
+      <h3>Hot catalog, cached</h3>
+      <p>Glossary, ClickHouse conventions, the six event types, metrics and 15 to 25 verified example queries sit in a byte-stable system prompt behind a cache breakpoint. About 6 to 10K tokens.</p>
+    </div>
+    <div class="pillar blue">
+      <span class="k">Retrieve</span>
+      <h3>Tools, not embeddings</h3>
+      <p>The model asks for what it needs: <span class="mono">search_catalog</span>, <span class="mono">describe_table</span>, <span class="mono">sample_values</span>, <span class="mono">run_sql</span>. Real ClickHouse errors come back as tool results so it fixes and retries.</p>
+    </div>
+    <div class="pillar green">
+      <span class="k">Build</span>
+      <h3>Metrics before SQL</h3>
+      <p>KPI, line, bar and donut cards are made by creating or binding metrics through the <span class="mono">/values</span> engine. SQL is written only for table cards and free-form questions.</p>
+    </div>
+    <div class="pillar violet">
+      <span class="k">Share</span>
+      <h3>One package, many doors</h3>
+      <p>The tool functions live once in <span class="mono">ct_api/app/ai/</span>. The chat calls them in process. A FastMCP app at <span class="mono">/mcp</span> serves the same tools to other agents. The model provider sits behind a protocol, so Anthropic, OpenAI, Gemini and local models are a config change.</p>
+    </div>
+  </div>
+
+  <h2>What exists today</h2>
+  <p>The UI contract is ready and the metrics engine is the real asset. The gap is everything between the two.</p>
+  <div class="cards">
+    <div class="c">
+      <h3>ct_ui chat panel</h3>
+      <p>Posts <span class="mono">{text, board_id}</span> to <span class="mono">/assistant/message</span> and renders <span class="mono">{trace, reply, card?, chips?}</span>.</p>
+      <ul>
+        <li><span class="mono">trace</span><span>animated on a 360 ms timer, and the board update waits on that same timer</span></li>
+        <li><span class="mono">history</span><span>none; every message is single-turn</span></li>
+        <li><span class="mono">markdown</span><span>bold only, no streaming</span></li>
+        <li><span class="mono">chips</span><span>retail seed prompts, not warehouse vocabulary</span></li>
+      </ul>
+    </div>
+    <div class="c">
+      <h3>ct_api stub</h3>
+      <p><span class="mono">app/atlas/intent.py</span> is a phrase to library-key matcher over seeded retail cards. Its docstring says it must not ship.</p>
+      <ul>
+        <li><span class="mono">/values</span><span>compiles measures to ClickHouse SQL, applies their row filters and evaluates metric formulas. Nothing else runs SQL.</span></li>
+        <li><span class="mono">cards</span><span>bind to metrics via <span class="mono">metric_binding</span>; no stored-query source for table cards</span></li>
+      </ul>
+    </div>
+    <div class="c">
+      <h3>Domain knowledge on hand</h3>
+      <p>Config already describes the domain, unevenly.</p>
+      <ul>
+        <li><span class="mono">6</span><span>event types with descriptions and typed fields</span></li>
+        <li><span class="mono">6 + 4</span><span>metrics and measures, half smoke-test leftovers</span></li>
+        <li><span class="mono">123</span><span>batch feeds with table descriptions, zero column descriptions, about 110 not yet run locally</span></li>
+        <li><span class="mono">0</span><span>glossary entries for PR, whse, cpy_cd, facl, trader, assignment</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+  <table class="t">
+    <thead><tr><th>ClickHouse database</th><th class="num">Tables</th><th class="num">Columns</th><th>Conventions the model must know</th></tr></thead>
+    <tbody>
+      <tr><td><span class="mono">ct_events</span></td><td class="num">9</td><td class="num">142</td><td><span class="mono">&lt;slug&gt;_raw</span> ReplacingMergeTree on <span class="mono">event_id</span>; <span class="mono">&lt;slug&gt;_current</span> on the entity key. Read with <span class="mono">FINAL</span>. Every field is <span class="mono">Nullable(String)</span>, quantities included.</td></tr>
+      <tr><td><span class="mono">ct_master</span></td><td class="num">16</td><td class="num">1,236</td><td>CDC replicas: <span class="mono">&lt;t&gt;_raw</span> history with <span class="mono">_commitseq</span> and <span class="mono">is_deleted</span>; <span class="mono">&lt;t&gt;_current</span> latest state; <span class="mono">v_&lt;t&gt;</span> and <span class="mono">vh_&lt;t&gt;</span> views hide the dedup rules.</td></tr>
+      <tr><td><span class="mono">ct</span></td><td class="num">6</td><td class="num">210</td><td>Scheduled batch tables such as <span class="mono">scwt_plan_ship_lin</span>. Plain MergeTree, typed columns.</td></tr>
+      <tr><td><span class="mono">public</span></td><td class="num">4</td><td class="num">365</td><td>Older item master copies. Hidden from the catalog; candidate for removal.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p style="margin-top:12px">Those figures are today. <b>123 batch feeds are configured and roughly ten have landed</b>, so the design is sized for the end state: around 120 tables and 8,000 to 10,000 columns. That number drives three choices. Columns never enter the prompt, only a grouped table index. Catalog search becomes the primary way the model finds anything, not a fallback. And every table carries a domain so 120 lines read as six groups of twenty.</p>
+
+  <div class="callout"><b>Defect to fix first.</b> <span class="mono">Perform a Pick &middot; Pick Qty</span> is typed <span class="mono">string</span>, so the <span class="mono">pick_qty</span> SUM accumulator asks ClickHouse to sum a String. The flagship metric and the assistant hit the same wall. Retype the field and migrate the <span class="mono">_raw</span> column in phase 1.</div>
+
+  <h2>Options weighed</h2>
+  <div class="table-wrap">
+  <table class="t">
+    <thead><tr><th>Question</th><th>Option</th><th>For</th><th>Against</th><th>Verdict</th></tr></thead>
+    <tbody>
+      <tr><td rowspan="4">How the model learns the data model</td>
+          <td>Static catalog in the system prompt</td><td>Simplest, deterministic, nearly free once cached</td><td>1,953 columns is noise that lowers accuracy and goes stale</td><td><span class="verdict partial">hot layer only</span></td></tr>
+      <tr><td>Vector RAG over DDL and docs</td><td>Standard pattern, scales to prose corpora</td><td>Embeddings match poorly on names like <span class="mono">cpy_cd</span>; needs a third-party embedding model, chunking and reindex jobs; there is almost no prose to retrieve yet</td><td><span class="verdict defer">defer</span></td></tr>
+      <tr><td>Tool-based retrieval</td><td>Precise, live metadata, self-corrects on real errors, no new infrastructure</td><td>More round trips, so it must stream and parallelise</td><td><span class="verdict adopt">core</span></td></tr>
+      <tr><td>Semantic layer first</td><td>Correctness comes from the existing engine; definitions are reusable and governed</td><td>Only expresses what measures can: one dimension per card, and RATE still raises</td><td><span class="verdict adopt">card path</span></td></tr>
+      <tr><td rowspan="4">How the tools are packaged</td>
+          <td>In-process tools in ct-api</td><td>Lowest latency, shares the ClickHouse client and models</td><td>Only the chat can use them</td><td><span class="verdict adopt">chat path</span></td></tr>
+      <tr><td>Separate ct-mcp container</td><td>Reusable by other agents</td><td>Second implementation, or an HTTP hop back to ct-api on every call</td><td><span class="verdict reject">reject</span></td></tr>
+      <tr><td>Anthropic server-side MCP connector</td><td>No client loop for MCP tools</td><td>Needs a public authenticated URL; the compose network is private</td><td><span class="verdict reject">reject</span></td></tr>
+      <tr><td>FastMCP mounted at <span class="mono">/mcp</span> in ct-api</td><td>One implementation, two entry points, no new container</td><td>Couples MCP lifecycle to ct-api; needs a bearer token</td><td><span class="verdict adopt">adopt</span></td></tr>
+      <tr><td rowspan="3">Which model provider</td>
+          <td>Anthropic only</td><td>Simplest; full use of caching, adaptive thinking, server fallbacks</td><td>No self-hosting, no cost escape hatch, no air-gapped option</td><td><span class="verdict reject">reject</span></td></tr>
+      <tr><td>Third-party gateway (LiteLLM, OpenRouter)</td><td>One API for many providers, maintained by someone else</td><td>Another service; lowest-common-denominator features; provider behaviour leaks through anyway</td><td><span class="verdict defer">revisit</span></td></tr>
+      <tr><td>Provider protocol in the app</td><td>No new service; tools defined once and adapted per vendor; each provider uses its own strengths; capability struct lets the agent degrade rather than break</td><td>Three client paths, three tool-schema adaptations, three streaming shapes</td><td><span class="verdict adopt">adopt</span></td></tr>
+      <tr><td rowspan="2">Where conversation state lives</td>
+          <td>Postgres <span class="mono">ct_config</span></td><td>Durable, auditable, survives reload, same database as the boards</td><td>None material</td><td><span class="verdict adopt">adopt</span></td></tr>
+      <tr><td>Redis</td><td>Fast for rate limits, cancel flags, short caches</td><td>Not durable; history must be replayed by the server anyway</td><td><span class="verdict partial">optional, phase 3</span></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>How it fits together</h2>
+  <figure>
+  <div class="diagram-wrap">
+  <svg class="diagram" viewBox="0 0 900 470" role="img" aria-label="Beacon architecture: the UI streams to ct-api, whose agent loop calls a tool package backed by Postgres, ClickHouse and optionally Redis; the same tool package is mounted as an MCP endpoint for Claude Code.">
+    <defs>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/>
+      </marker>
+    </defs>
+
+    <!-- UI -->
+    <rect class="box ui" x="20" y="150" width="160" height="78" rx="3"/>
+    <text class="t" x="34" y="176">ct_ui</text>
+    <text class="m" x="34" y="194">ChatPanel · useAssistant</text>
+    <text class="m" x="34" y="211">session_id · board_id</text>
+
+    <!-- Claude Code -->
+    <rect class="box mcp" x="20" y="352" width="160" height="62" rx="3"/>
+    <text class="t" x="34" y="378">Claude Code / Desktop</text>
+    <text class="m" x="34" y="396">claude mcp add --transport http</text>
+
+    <!-- ct-api host -->
+    <rect class="host" x="240" y="34" width="340" height="404" rx="4"/>
+    <text class="lbl" x="256" y="56">ct-api · FastAPI · :8001</text>
+
+    <rect class="box" x="256" y="70" width="308" height="66" rx="3"/>
+    <text class="t" x="270" y="94">app/ai/agent.py</text>
+    <text class="m" x="270" y="112">Anthropic SDK tool runner · claude-opus-5</text>
+    <text class="m" x="270" y="127">streaming · cached tools + system · effort medium</text>
+
+    <text class="lbl" x="256" y="168">app/ai/tools</text>
+    <rect class="box" x="256" y="178" width="96" height="112" rx="3"/>
+    <text class="t" x="266" y="198">catalog</text>
+    <text class="m" x="266" y="216">search_catalog</text>
+    <text class="m" x="266" y="231">describe_table</text>
+    <text class="m" x="266" y="246">sample_values</text>
+    <text class="m" x="266" y="261">find_examples</text>
+
+    <rect class="box" x="362" y="178" width="96" height="112" rx="3"/>
+    <text class="t" x="372" y="198">metrics</text>
+    <text class="m" x="372" y="216">list_metrics</text>
+    <text class="m" x="372" y="231">create_metric</text>
+    <text class="m" x="372" y="246">preview_metric</text>
+    <text class="m" x="372" y="261">bind_card</text>
+
+    <rect class="box" x="468" y="178" width="96" height="112" rx="3"/>
+    <text class="t" x="478" y="198">sql</text>
+    <text class="m" x="478" y="216">sql_guard</text>
+    <text class="m" x="478" y="231">run_sql</text>
+    <text class="m" x="478" y="246">create_table_card</text>
+    <text class="m" x="478" y="261">LIMIT · EXPLAIN</text>
+
+    <rect class="box mcp" x="256" y="356" width="308" height="62" rx="3"/>
+    <text class="t" x="270" y="380">/mcp · FastMCP</text>
+    <text class="m" x="270" y="398">same functions · streamable HTTP · bearer token</text>
+
+    <!-- stores -->
+    <rect class="box store" x="640" y="70" width="240" height="96" rx="3"/>
+    <text class="t" x="654" y="94">Postgres · ct_config</text>
+    <text class="m" x="654" y="112">ai_catalog_tables / _columns</text>
+    <text class="m" x="654" y="127">ai_glossary · ai_query_examples</text>
+    <text class="m" x="654" y="142">metrics · accumulators · atlas_cards</text>
+    <text class="m" x="654" y="157">atlas_chat_sessions / _messages</text>
+
+    <rect class="box store" x="640" y="196" width="240" height="78" rx="3"/>
+    <text class="t" x="654" y="220">ClickHouse · user ct_ai</text>
+    <text class="m" x="654" y="238">readonly · 15 s · 10k rows · 2 GB</text>
+    <text class="m" x="654" y="253">ct · ct_events · ct_master</text>
+    <text class="m" x="654" y="268">system.tables / columns</text>
+
+    <rect class="box store" x="640" y="304" width="240" height="58" rx="3" stroke-dasharray="4 3"/>
+    <text class="t" x="654" y="328">Redis · optional</text>
+    <text class="m" x="654" y="346">rate limit · cancel flag · describe cache</text>
+
+    <!-- arrows -->
+    <path class="ln" d="M180 189 L240 189"/>
+    <text class="m" x="184" y="182">SSE</text>
+    <path class="ln" d="M180 383 L256 383"/>
+
+    <path class="ln" d="M410 136 L410 178"/>
+    <path class="ln" d="M304 290 L304 330 L410 330 L410 356"/>
+    <path class="ln" d="M516 290 L516 330 L410 330"/>
+
+    <path class="ln" d="M564 103 L640 103"/>
+    <text class="m" x="580" y="96">history</text>
+    <path class="ln" d="M564 234 L640 234"/>
+    <path class="ln dash" d="M564 270 L610 270 L610 333 L640 333"/>
+  </svg>
+  </div>
+  <figcaption>The chat and the MCP endpoint are two front doors onto one tool package. Postgres holds everything people edit: catalog descriptions, glossary, verified examples and the append-only conversation log. ClickHouse is only ever reached through the capped read-only <span class="mono">ct_ai</span> user, with the SQL validator in front of it.</figcaption>
+  </figure>
+
+  <h2>One turn, end to end</h2>
+  <ol>
+    <li>The panel opens an SSE stream with the session, board and text. The server appends the user turn to the session log.</li>
+    <li>The agent builds the request: cached tools, cached hot catalog, board context after the cache breakpoint, then the history.</li>
+    <li>Each tool call is executed and reported as a <span class="mono">step</span> event with a human label such as "Ran query · 0.4 s · 312 rows". Parallel calls run concurrently and return as one message.</li>
+    <li>Text streams as it is generated. A successful <span class="mono">bind_card</span> or <span class="mono">create_table_card</span> emits a <span class="mono">card</span> event and the board updates at once. Every <span class="mono">run_sql</span> emits the statement for the Show query disclosure.</li>
+    <li>On completion the assistant blocks, tool calls included, are stored verbatim and usage is logged. Errors carry a kind: refusal, timeout, clickhouse_error, validation_error, rate_limited.</li>
+  </ol>
+
+  <h2>Choosing a provider</h2>
+  <p>The provider and its properties are configurable at runtime from the Config UI. Secrets never enter the database: the row names an environment variable and the value is read from the process. One OpenAI-compatible implementation covers OpenAI itself along with LM Studio, Ollama and vLLM, because they all speak the same chat-completions API with tools.</p>
+  <div class="table-wrap">
+  <table class="t">
+    <thead><tr><th>Capability</th><th>Anthropic</th><th>OpenAI-compatible</th><th>Gemini</th></tr></thead>
+    <tbody>
+      <tr><td>Prompt caching</td><td>Explicit breakpoints</td><td>Automatic prefix caching, so the byte-stable prompt still pays off</td><td>Explicit, different minimums; skipped in v1</td></tr>
+      <tr><td>Reasoning</td><td>Adaptive thinking, summarised for the trace</td><td>Effort setting where the model supports it</td><td>Thinking config where supported</td></tr>
+      <tr><td>Tool results</td><td>All results in one message</td><td>One message per call</td><td>Function-response parts</td></tr>
+      <tr><td>Tool schema</td><td>JSON Schema as written</td><td>JSON Schema as written</td><td>Down-converted; several keywords are rejected</td></tr>
+      <tr><td>Refusal handling</td><td>Own stop reason plus server-side fallback</td><td>Ordinary content; detected</td><td>Safety ratings</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Two things worth saying plainly. Parity is not achievable, only graceful degradation, so the agent reads a capability struct and adjusts rather than assuming a feature exists. And quality will differ sharply: picking the right three tables out of 120, then composing correct ClickHouse across several tool round-trips, is at the top of what current models do well. A small local model will struggle. That makes it a configurable experiment gated on the evaluation set, not a supported path, and the evaluation is how that gets settled rather than argued.</p>
+
+  <h2>Guardrails</h2>
+  <div class="cards">
+    <div class="c">
+      <h3>ClickHouse user ct_ai</h3>
+      <ul>
+        <li><span class="mono">readonly=1</span><span>SELECT on ct, ct_events, ct_master and three system tables only</span></li>
+        <li><span class="mono">15 s</span><span>max execution time; 10,000 result rows; 2 GB memory</span></li>
+        <li><span class="mono">quota</span><span>hourly cap on queries and bytes read per user</span></li>
+      </ul>
+    </div>
+    <div class="c">
+      <h3>sql_guard validator</h3>
+      <ul>
+        <li><span class="mono">SELECT / WITH</span><span>single statement, nothing else</span></li>
+        <li><span class="mono">reject</span><span>DDL, SETTINGS, FORMAT, INTO OUTFILE, table functions such as url() and s3()</span></li>
+        <li><span class="mono">LIMIT 200</span><span>injected or lowered; EXPLAIN SYNTAX must pass first</span></li>
+        <li><span class="mono">catalog</span><span>every table referenced must exist and not be hidden</span></li>
+      </ul>
+    </div>
+    <div class="c">
+      <h3>Model and transparency</h3>
+      <ul>
+        <li><span class="mono">strict</span><span>card-shaped tools validate their arguments against the schema</span></li>
+        <li><span class="mono">fallbacks</span><span>a safety refusal degrades to a reply instead of a failed turn</span></li>
+        <li><span class="mono">show query</span><span>every executed statement is visible in the UI and kept in the log</span></li>
+        <li><span class="mono">writes</span><span>card creation is reversible and ungated; DB2 write-back is out of scope</span></li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Build order</h2>
+  <ol class="phases">
+    <li><span class="n">1</span><div><h3>Foundations</h3><p>Read-only ClickHouse user, the SQL validator with tests, catalog and chat tables, the bootstrap script, the glossary, 25 to 40 evaluation questions with expected answers. Fix the Pick Qty typing.</p></div></li>
+    <li><span class="n">2</span><div><h3>Provider layer, tools, and a non-streaming agent</h3><p>The provider protocol lands first so the loop is written against it rather than retrofitted. The tool package and agent loop then replace the keyword matcher behind the unchanged endpoint. Chart cards go through the semantic layer, table cards through a stored query binding and a live table card. Record the evaluation baseline.</p></div></li>
+    <li><span class="n">3</span><div><h3>Streaming UI</h3><p>SSE endpoint, sessions and history, live steps, markdown, Show query, typed errors, starter chips generated from real metrics.</p></div></li>
+    <li><span class="n">4</span><div><h3>MCP</h3><p>Mount FastMCP at /mcp with read-only and read-write tokens. Verify from Claude Code against the same evaluation questions.</p></div></li>
+    <li><span class="n">5</span><div><h3>Catalog quality</h3><p>Model-drafted column descriptions for human review, valid values from SCCT_VALIDVALDSC, Config UI pages for catalog, glossary and examples, an example verification job. Re-run the evaluation and tune effort per route.</p></div></li>
+  </ol>
+
+  <h2>Decided</h2>
+  <ul>
+    <li><b>Mistyped event fields are retyped, with a drop and recreate.</b> Pick quantity and picked weight become numeric, two date-times become dates. Every event table holds zero rows, so there is no migration and no backfill.</li>
+    <li><b>The <span class="mono">public</span> database is dropped, not hidden.</b> It cannot go first, though. Nine feeds resolve their target database from a field still set to <span class="mono">public</span>, so dropping it would only see it recreated on the next run. Those feeds are repointed first.</li>
+    <li><b>The MCP endpoint authenticates through Azure Entra.</b> The verifier is pluggable, a static token remains for local development only, and the endpoint is not mounted at all when auth is unconfigured.</li>
+    <li><b>The provider is configurable</b> behind one protocol, with Anthropic as the default and the only path using every feature.</li>
+  </ul>
+
+  <h2>Still open</h2>
+  <ul>
+    <li>What daily cost ceiling per user, once phase 2 measures real usage.</li>
+    <li>Whether the catalog review pages belong in the Config UI or in ct_ui.</li>
+    <li>Which non-Anthropic providers are actually supported rather than merely configurable. Decide from evaluation scores, not in advance.</li>
+    <li>Two feeds target <span class="mono">ct_warehouse</span>, a database that does not exist. Create it or repoint them.</li>
+  </ul>
+
+  <div class="foot">
+    <span>Full design: <span class="mono">docs/superpowers/specs/2026-09-13-ai-assistant-design.md</span></span>
+    <span>Companion pages: <span class="mono">architecture-containers.html</span> · <span class="mono">architecture-slice2.html</span></span>
+  </div>
+</section>
+</div>
+</body>
+</html>

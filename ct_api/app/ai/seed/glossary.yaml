@@ -1,0 +1,322 @@
+# CSnx warehouse vocabulary for the Beacon assistant.
+#
+# Nothing derives this from a schema -- it is the layer that turns `cpy_cd` into
+# "company code" and `PR` into "Planned Receipt" so a manager's question reaches the
+# right table.
+#
+# IMPORTANT: every term here ships with `verified: false`. These definitions were
+# inferred from column names and event-type descriptions in the live config, not from
+# a CSnx data dictionary. A domain owner must read them and flip `verified: true` in
+# the Config UI before the assistant repeats them as fact. Terms marked `confidence:
+# low` are the ones most worth checking first.
+#
+# Loaded by scripts/ai_catalog_bootstrap.py. Re-running never overwrites a term that
+# has been verified.
+
+terms:
+  # ---------------------------------------------------------------- identifiers
+  - term: cpy_cd
+    expansion: Company code
+    definition: >-
+      The owning company. Present on nearly every CSnx table and part of most primary
+      keys, so it usually needs to be in a GROUP BY or a join condition.
+    see_also: [facl, whse]
+    confidence: high
+
+  - term: facl
+    expansion: Facility
+    definition: >-
+      A physical site. Appears as `task_facl`, `item_facl`, `ship_facl`, `order_facl`
+      depending on which side of a record is meant. Sits above warehouse in the
+      hierarchy: company > facility > warehouse.
+    see_also: [whse, cpy_cd]
+    confidence: medium
+
+  - term: whse
+    expansion: Warehouse
+    definition: >-
+      A warehouse within a facility. Appears as `task_whse`, `item_whse`, `ship_whse`,
+      `order_whse`. The usual grouping dimension for operational KPIs.
+    see_also: [facl, whse_sect, section]
+    confidence: high
+
+  - term: whse_sect
+    expansion: Warehouse section
+    definition: A subdivision of a warehouse used for routing and labour reporting.
+    see_also: [section, whse]
+    confidence: medium
+
+  - term: section
+    definition: >-
+      A zone within a warehouse. Carried on pick events as `section` and on tasks as
+      `from_section` / `to_sect`, and used to group picking productivity.
+    see_also: [whse_sect, aisle]
+    confidence: medium
+
+  - term: aisle
+    definition: >-
+      Physical aisle within a warehouse, with `from_aisle` / `to_aisle` and a matching
+      bay number on task records.
+    see_also: [bay, location]
+    confidence: medium
+
+  - term: bay
+    definition: Position along an aisle; `from_bay` / `to_bay` on task records.
+    see_also: [aisle, location]
+    confidence: medium
+
+  - term: location
+    definition: >-
+      A storage position. Tasks carry `from_location` and `to_location`; the location
+      master is `ct_master.location_current`.
+    see_also: [aisle, bay, slot]
+    confidence: high
+
+  # ---------------------------------------------------------------- inbound
+  - term: PR
+    expansion: Planned Receipt
+    definition: >-
+      An inbound receipt planned against a warehouse. Moves through booking (a slot is
+      allocated) and arrival. The `pr` column on task records links work back to the
+      receipt that created it.
+    see_also: [PR Booked, PR Arrived, booking, pr_reference]
+    confidence: high
+
+  - term: PR Booked
+    definition: >-
+      Business event: a planned receipt has been given a booking slot. Carries
+      `schd_date_time`, `booking_id`, `whse_pallets` and `line_count`.
+    see_also: [PR, booking]
+    confidence: high
+
+  - term: PR Arrived
+    definition: >-
+      Business event: a planned receipt physically arrives at the warehouse. Carries
+      `arrive_date_time` and the sending trader.
+    see_also: [PR, PR Booked]
+    confidence: high
+
+  - term: booking
+    definition: >-
+      A scheduled inbound delivery slot for a vendor. `ct_master.scwt_booking` is the
+      header and `scwt_booking_detail` the lines; `scwt_booking_delay` records delays
+      against one with a reason code.
+    see_also: [PR, trader]
+    confidence: high
+
+  - term: pallet_id
+    definition: >-
+      Identifier for a physical pallet. Pallet receipt events carry it, and tasks carry
+      `to_pallet_id` and `merge_pallet_seq` where pallets are combined.
+    see_also: [pallet_qty]
+    confidence: medium
+
+  # ---------------------------------------------------------------- outbound
+  - term: plan shipment
+    expansion: Planned shipment
+    definition: >-
+      A planned outbound shipment. `ct.scwt_plan_ship_hdr` is the header,
+      `scwt_plan_ship_lin` the lines, `scwt_plan_ship_cas` the cases and
+      `scwt_plan_ship_exc` the exceptions. Tasks reference it as `plan_shipment`.
+    see_also: [Shipment Header, Shipment Line, route, ship_stop]
+    confidence: high
+
+  - term: Shipment Line
+    definition: >-
+      Business event: the addition or change of a planned shipment line. Carries the
+      quantity ladder -- order, accepted, adjusted, remaining and shipped.
+    see_also: [plan shipment, accepted_qty, remaining_qty]
+    confidence: high
+
+  - term: Shipment Header
+    definition: >-
+      Business event: a customer demand to be picked and shipped, carrying planned ship
+      date, shipment type, fulfilment type, route, stop and carrier.
+    see_also: [plan shipment, route, carrier]
+    confidence: high
+
+  - term: accepted_qty
+    definition: >-
+      Quantity accepted onto a shipment line, as distinct from `order_qty` (asked for),
+      `released_qty` (released to the floor), `remaining_qty` (still to pick) and
+      `shipped_qty` (actually gone). Demand KPIs normally use accepted, not ordered.
+    see_also: [remaining_qty, Shipment Line]
+    confidence: medium
+
+  - term: remaining_qty
+    definition: Quantity on a shipment line still to be picked. The usual "open demand" measure.
+    see_also: [accepted_qty, Shipment Line]
+    confidence: medium
+
+  - term: route
+    definition: Delivery route a shipment is assigned to; `ship_stop` is the stop within it.
+    see_also: [ship_stop, carrier, plan shipment]
+    confidence: medium
+
+  - term: ship_stop
+    definition: The stop sequence for a shipment within its route.
+    see_also: [route]
+    confidence: medium
+
+  - term: carrier
+    definition: >-
+      The haulier moving a shipment. `ct_master.scwt_carrier_class` holds carrier
+      classes and their service characteristics.
+    see_also: [route, trader]
+    confidence: medium
+
+  # ---------------------------------------------------------------- work and labour
+  - term: task
+    definition: >-
+      A unit of warehouse work -- a pick, a putaway, a letdown, a move. The task master
+      is `ct_master.scwt_task_current` (read `v_scwt_task`), with `task_type` and
+      `task_status` describing what it is and where it has got to.
+    see_also: [assignment, employee_code, letdown, task_status]
+    confidence: high
+
+  - term: assignment
+    definition: >-
+      A group of tasks issued to one operator as a single piece of work. Carried on
+      pick events as `Assignment` and on tasks as `assignment`; it is the entity key
+      for the pick current-state table.
+    see_also: [task, employee_code, restock_assign]
+    confidence: medium
+
+  - term: employee_code
+    definition: >-
+      The operator who performed the work. `ct_master.employee` is the master;
+      `completed_by` and `assigned_by` also appear on tasks.
+    see_also: [assignment, task]
+    confidence: high
+
+  - term: Perform a Pick
+    definition: >-
+      Business event: a single item pick. Carries assignment, employee, location,
+      pick quantity and picked weight. The grain is one row per pick, not per order.
+    see_also: [task, assignment, pick release]
+    confidence: high
+
+  - term: letdown
+    definition: >-
+      Replenishment move bringing stock down from reserve into a pick face.
+      `letdown_point` on a task records where.
+    see_also: [task, replenishment, slot]
+    confidence: low
+
+  - term: pick release
+    definition: >-
+      The act of releasing demand to the floor as pickable work; `pick_release`,
+      `release_cycle`, `release_wave` and `release_bseq` on tasks record which release
+      a task came from.
+    see_also: [wave, task, plan shipment]
+    confidence: medium
+
+  - term: wave
+    definition: >-
+      A batch of demand released together. `release_wave` on a task identifies it.
+      Wave-level throughput is a common labour KPI.
+    see_also: [pick release, release_cycle]
+    confidence: low
+
+  - term: LMS
+    expansion: Labour Management System
+    definition: >-
+      The labour standards side of CSnx. Task records carry `lms_sect`, `lms_stds`,
+      `lms_method`, `lms_group` and `lms_exception`, alongside `total_std_time`
+      (standard) and `total_act_time` (actual) for performance against standard.
+    see_also: [total_std_time, task]
+    confidence: low
+
+  - term: total_std_time
+    definition: >-
+      Standard time allowed for a task under labour standards, against which
+      `total_act_time` (actual) is compared. `total_tvl_time` is the travel component.
+    see_also: [LMS, task]
+    confidence: medium
+
+  # ---------------------------------------------------------------- items and stock
+  - term: item_code
+    definition: >-
+      The product identifier (SKU). `ct_master.item_master_current` is the master;
+      `item_pack_code` identifies the pack configuration.
+    see_also: [item_owner, item_pack_code, SKU]
+    confidence: high
+
+  - term: SKU
+    expansion: Stock Keeping Unit
+    definition: A distinct product. In CSnx this is `item_code`, qualified by owner and facility.
+    see_also: [item_code]
+    confidence: high
+
+  - term: item_pack_code
+    definition: >-
+      The pack configuration for an item -- how many units to a case, cases to a
+      pallet. `ct_master.item_pack_current` is the master.
+    see_also: [item_code]
+    confidence: high
+
+  - term: item_owner
+    definition: >-
+      The party that owns the stock, which in a third-party warehouse is not the same
+      as the customer receiving it. Distinguish from `customer_code`.
+    see_also: [customer_code, trader]
+    confidence: medium
+
+  - term: customer_code
+    definition: >-
+      The delivery point receiving goods. `ct_master.scwt_customer` is the master.
+      Distinguish from `item_owner`, who owns the stock.
+    see_also: [item_owner, trader]
+    confidence: medium
+
+  - term: trader
+    definition: >-
+      A counterparty -- vendor, customer or carrier -- with `trader_type` saying which.
+      `ct_master.trader` is the master.
+    see_also: [trader_type, item_owner, customer_code]
+    confidence: medium
+
+  - term: trader_type
+    definition: The kind of counterparty a trader is; the discriminator alongside a trader code.
+    see_also: [trader]
+    confidence: medium
+
+  - term: lot_code
+    definition: Batch or lot identifier, carried on picks as `picked_lot` where lot control applies.
+    see_also: [item_code]
+    confidence: medium
+
+  - term: slot
+    definition: >-
+      A storage position dedicated to an item for picking. `scwt_item_pickslot` maps
+      items to pick slots; tasks carry `from_slot_type` / `to_slot_type`.
+    see_also: [location, letdown]
+    confidence: low
+
+  - term: commingle
+    definition: >-
+      Whether mixed stock may share a location. Tasks carry `from_commingle` and
+      `to_commingle`.
+    see_also: [location, slot]
+    confidence: low
+
+  # ---------------------------------------------------------------- measures
+  - term: dock-to-stock
+    definition: >-
+      Elapsed time from a receipt arriving at the dock to its stock being available to
+      pick. A standard inbound cycle-time KPI.
+    see_also: [PR, cycle time]
+    confidence: medium
+
+  - term: cycle time
+    definition: >-
+      Elapsed time between two points in a process. `ct_master.v_task_cycle_times` is
+      the versioned view for task-level cycle times.
+    see_also: [dock-to-stock, task]
+    confidence: high
+
+  - term: SLA
+    expansion: Service Level Agreement
+    definition: The agreed service commitment a shipment or receipt is measured against.
+    see_also: [cycle time]
+    confidence: high

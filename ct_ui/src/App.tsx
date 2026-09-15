@@ -103,7 +103,16 @@ export default function App() {
         onRenameGroup={(id, name) => renameGroup.mutate({ id, name }, { onError: mutErr })}
         onDeleteGroup={(id) => deleteGroup.mutate(id, { onSuccess: () => push('Group deleted', 'neutral'), onError: mutErr })}
         alertsSlot={<AlertsBell onViewBoard={() => setActiveId(ALERTS_BOARD_ID)} />}
-        chatPanel={<ChatPanel messages={assistant.messages} busy={assistant.busy} onSend={assistant.send} />}
+        chatPanel={(
+          <ChatPanel
+            messages={assistant.messages}
+            busy={assistant.busy}
+            boardId={active?.id}
+            onSend={assistant.send}
+            onStop={assistant.stop}
+            onNew={assistant.newConversation}
+          />
+        )}
       >
         {onAlertsBoard ? (
           <AlertsBoard />

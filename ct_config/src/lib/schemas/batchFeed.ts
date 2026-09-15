@@ -30,16 +30,44 @@ export const batchFeedSchema = z
     clickhouse_database: z.string().optional().default(''),
 
     // Load
-    load_mode: z.enum(['full_refresh', 'incremental', 'snapshot_append']),
+    load_mode: z.enum(['full_refresh', 'incremental', 'snapshot_append', 'cdc']),
     watermark_column: z.string().optional().default(''),
     snapshot_date_column: z.string().optional().default('snapshot_date'),
-    schedule_cron: z.string().min(1, 'Schedule is required'),
+    // Required for every mode except cdc (enforced in superRefine).
+    schedule_cron: z.string().optional().default(''),
     enabled: z.boolean().default(true),
     batch_size: z.coerce.number().int().positive().default(5000),
     auto_create_target: z.boolean().default(true),
+    // cdc only
+    keep_history: z.boolean().default(true),
+    retention_months: z.preprocess(
+      (v) => (v === '' || v === null || v === undefined ? null : Number(v)),
+      z.number().int().positive('Retention must be a whole number of months').nullable(),
+    ),
     columns: z.array(batchFeedColumnSchema).min(1, 'At least one column mapping is required'),
   })
   .superRefine((data, ctx) => {
+    if (data.load_mode !== 'cdc' && !data.schedule_cron) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['schedule_cron'],
+        message: 'Schedule is required',
+      });
+    }
+    if (data.load_mode === 'cdc' && data.destination_type !== 'clickhouse') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['load_mode'],
+        message: 'CDC replication requires ClickHouse as the destination',
+      });
+    }
+    if (data.load_mode === 'cdc' && !data.columns.some((c) => c.is_primary_key)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['columns'],
+        message: 'Mark the primary key column(s) — they become the sorting key of the current-state table',
+      });
+    }
     if (data.load_mode === 'incremental' && !data.watermark_column) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

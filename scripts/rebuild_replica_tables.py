@@ -1,0 +1,282 @@
+"""Rebuild the ClickHouse replica tables after a change to their shape, then reseed.
+
+Needed because neither of the two changes made on 2026-09-15 can be ALTERed in:
+
+  * `tenant_id` joins the sorting key, and a MergeTree's ORDER BY can only be extended
+    at the end, never prefixed.
+  * `<t>_current` becomes `ReplacingMergeTree(_commitseq, is_deleted)`; the engine
+    arguments are fixed at creation.
+
+`_raw` also moves its partition key from `_captured_at` to `_commit_ts`, which is a
+rebuild for the same reason. Dropping is safe while every row in these tables is a seed
+row (`_commitseq = 0`) -- `plan` says how many are not, and refuses to pretend otherwise.
+
+Run it in this order (the restart is what makes the writers re-create what was dropped;
+their `_ensured` cache skips tables they have already created this process):
+
+    python scripts/rebuild_replica_tables.py plan
+    python scripts/rebuild_replica_tables.py drop --yes
+    docker compose up -d --build cdc-service ct-replica-raw ct-replica-current ct-batch
+    python scripts/rebuild_replica_tables.py wait
+    python scripts/rebuild_replica_tables.py seed
+    python scripts/rebuild_replica_tables.py verify
+
+Defaults point at the compose stack on localhost; every one is overridable by env var.
+"""
+
+import argparse
+import os
+import sys
+import time
+
+import clickhouse_connect
+import requests
+
+CT_API = os.getenv("CT_API_URL", "http://localhost:8001/api/v1")
+CT_BATCH = os.getenv("CT_BATCH_URL", "http://localhost:8002")
+
+CH = dict(
+    host=os.getenv("CLICKHOUSE_HOST", "localhost"),
+    port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
+    username=os.getenv("CLICKHOUSE_USER", "ct"),
+    password=os.getenv("CLICKHOUSE_PASSWORD", "ct_local_pw"),
+    secure=os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true",
+)
+
+# What `verify` insists on. Kept in step with ct_replica_writer/schema.py by hand: this
+# script talks to the server, that module builds the DDL, and neither imports the other.
+CURRENT_ENGINE = "ReplacingMergeTree(_commitseq, is_deleted)"
+RAW_PARTITION = "toYYYYMM(_commit_ts)"
+REQUIRED_COLUMNS = ("tenant_id", "_commit_ts")
+
+
+def feeds() -> list[dict]:
+    r = requests.get(f"{CT_API}/batch-feeds", params={"load_mode": "cdc"}, timeout=30)
+    r.raise_for_status()
+    return [f for f in r.json() if f.get("enabled")]
+
+
+def tables_of(feed: dict) -> list[tuple[str, str]]:
+    """(database, name) for everything this feed owns, views before tables."""
+    db, t = feed["target_schema"], feed["target_table"]
+    out = [(db, f"v_{t}"), (db, f"{t}_current")]
+    if feed.get("keep_history", True):
+        out = [(db, f"vh_{t}")] + out + [(db, f"{t}_raw")]
+    return out
+
+
+def client():
+    return clickhouse_connect.get_client(**CH)
+
+
+def existing(ch, wanted: set[tuple[str, str]]) -> dict[tuple[str, str], str]:
+    """(db, name) -> engine, for those of `wanted` that exist."""
+    dbs = sorted({db for db, _ in wanted})
+    res = ch.query(
+        "SELECT database, name, engine FROM system.tables WHERE database IN %(dbs)s",
+        parameters={"dbs": dbs},
+    )
+    return {(d, n): e for d, n, e in res.result_rows if (d, n) in wanted}
+
+
+# --- commands ----------------------------------------------------------------
+
+
+def cmd_plan(args) -> int:
+    fs = feeds()
+    ch = client()
+    wanted = {t for f in fs for t in tables_of(f)}
+    have = existing(ch, wanted)
+    data_tables = [(db, n) for (db, n) in have if not n.startswith(("v_", "vh_"))]
+
+    print(f"{len(fs)} enabled cdc feeds -> {len(wanted)} objects, {len(have)} of them exist")
+
+    live = 0
+    for db, name in sorted(data_tables):
+        res = ch.query(f"SELECT count() FROM {db}.`{name}` WHERE _commitseq > 0")
+        n = res.result_rows[0][0]
+        if n:
+            live += n
+            print(f"  ! {db}.{name}: {n} captured rows (not seed rows) would be dropped")
+    if live:
+        print(f"\n{live} captured rows across those tables cannot be recovered by reseeding.")
+        print("They can be re-read from DB2 only while Capture still holds them (7-day retention).")
+    else:
+        print("\nEvery row is a seed row (_commitseq = 0); a reseed restores all of it.")
+    return 0
+
+
+def cmd_drop(args) -> int:
+    if not args.yes:
+        print("Refusing to drop without --yes. Run `plan` first.")
+        return 1
+    fs = feeds()
+    ch = client()
+    dropped = 0
+    for f in fs:
+        for db, name in tables_of(f):
+            kind = "VIEW" if name.startswith(("v_", "vh_")) else "TABLE"
+            ch.command(f"DROP {kind} IF EXISTS {db}.`{name}`")
+            dropped += 1
+    print(f"Dropped {dropped} objects across {len(fs)} feeds.")
+    print("Now restart the writers so they re-create them:")
+    print("  docker compose up -d --build cdc-service ct-replica-raw ct-replica-current ct-batch")
+    return 0
+
+
+def cmd_wait(args) -> int:
+    fs = feeds()
+    ch = client()
+    wanted = {t for f in fs for t in tables_of(f)}
+    deadline = time.monotonic() + args.timeout
+    while True:
+        have = existing(ch, wanted)
+        missing = wanted - have.keys()
+        if not missing:
+            print(f"All {len(wanted)} objects exist.")
+            return 0
+        if time.monotonic() > deadline:
+            print(f"Timed out with {len(missing)} still missing, e.g.:")
+            for db, n in sorted(missing)[:10]:
+                print(f"  {db}.{n}")
+            print("Check `docker compose logs ct-replica-raw ct-replica-current`.")
+            return 1
+        print(f"  waiting: {len(wanted) - len(missing)}/{len(wanted)} recreated", flush=True)
+        time.sleep(args.interval)
+
+
+def _last_run(feed_id: str) -> dict | None:
+    r = requests.get(f"{CT_API}/batch-feeds/{feed_id}/runs", params={"limit": 1}, timeout=30)
+    r.raise_for_status()
+    runs = r.json()
+    return runs[0] if runs else None
+
+
+def cmd_seed(args) -> int:
+    """Seed every feed, `--concurrency` at a time.
+
+    Submitting all 114 at once would hand APScheduler's pool 114 simultaneous DB2
+    extracts to queue; waves keep the load on CLICKS in the range a normal day already
+    produces, and make a failure easy to attribute.
+    """
+    fs = feeds()
+    if args.only:
+        names = set(args.only)
+        fs = [f for f in fs if f["name"] in names]
+        if not fs:
+            print(f"No enabled cdc feed matches {sorted(names)}")
+            return 1
+    print(f"Seeding {len(fs)} feeds, {args.concurrency} at a time")
+
+    failed: list[tuple[str, str]] = []
+    for i in range(0, len(fs), args.concurrency):
+        wave = fs[i:i + args.concurrency]
+        before = {f["id"]: (_last_run(f["id"]) or {}).get("id") for f in wave}
+        for f in wave:
+            r = requests.post(f"{CT_BATCH}/feeds/{f['id']}/run", timeout=30)
+            r.raise_for_status()
+        pending = {f["id"]: f["name"] for f in wave}
+        deadline = time.monotonic() + args.timeout
+        while pending:
+            time.sleep(args.interval)
+            for fid, name in list(pending.items()):
+                run = _last_run(fid)
+                if run is None or run["id"] == before[fid] or run["status"] == "running":
+                    continue
+                del pending[fid]
+                rows = run.get("rows_written")
+                if run["status"] == "success":
+                    print(f"  ok   {name}: {rows} rows")
+                else:
+                    print(f"  FAIL {name}: {run.get('error_message')}")
+                    failed.append((name, str(run.get("error_message"))))
+            if time.monotonic() > deadline:
+                for name in pending.values():
+                    print(f"  ??   {name}: still running after {args.timeout}s, not waiting")
+                break
+
+    if failed:
+        print(f"\n{len(failed)} feeds failed to seed:")
+        for name, err in failed:
+            print(f"  {name}: {err}")
+        return 1
+    print("\nAll feeds seeded.")
+    return 0
+
+
+def cmd_verify(args) -> int:
+    fs = feeds()
+    ch = client()
+    problems: list[str] = []
+    for f in fs:
+        db = f["target_schema"]
+        checks = [(f"{f['target_table']}_current", CURRENT_ENGINE, None)]
+        if f.get("keep_history", True):
+            checks.append((f"{f['target_table']}_raw", "MergeTree", RAW_PARTITION))
+        for name, engine, partition in checks:
+            res = ch.query(
+                "SELECT engine_full FROM system.tables WHERE database = %(db)s AND name = %(t)s",
+                parameters={"db": db, "t": name},
+            )
+            if not res.result_rows:
+                problems.append(f"{db}.{name}: missing")
+                continue
+            full = res.result_rows[0][0]
+            if engine not in full:
+                problems.append(f"{db}.{name}: engine is not {engine}")
+            if partition and f"PARTITION BY {partition}" not in full:
+                problems.append(f"{db}.{name}: not partitioned by {partition}")
+            if not full.split("ORDER BY (", 1)[-1].startswith("tenant_id"):
+                problems.append(f"{db}.{name}: tenant_id does not lead the sorting key")
+            cols = {
+                r[0] for r in ch.query(
+                    "SELECT name FROM system.columns WHERE database = %(db)s AND table = %(t)s",
+                    parameters={"db": db, "t": name},
+                ).result_rows
+            }
+            for c in REQUIRED_COLUMNS:
+                if c not in cols:
+                    problems.append(f"{db}.{name}: no {c} column")
+            bad = ch.query(f"SELECT count() FROM {db}.`{name}` WHERE tenant_id != 1").result_rows[0][0]
+            if bad:
+                problems.append(f"{db}.{name}: {bad} rows with tenant_id != 1")
+
+    if problems:
+        print(f"{len(problems)} problems:")
+        for p in problems:
+            print(f"  {p}")
+        return 1
+    print(f"All {len(fs)} feeds' tables have the current shape.")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("plan", help="what would be dropped, and what would be lost")
+
+    p = sub.add_parser("drop", help="drop every replica table and view")
+    p.add_argument("--yes", action="store_true", help="actually drop")
+
+    p = sub.add_parser("wait", help="wait for the writers to re-create them")
+    p.add_argument("--timeout", type=int, default=300)
+    p.add_argument("--interval", type=float, default=5)
+
+    p = sub.add_parser("seed", help="run Seed Now for every cdc feed, in waves")
+    p.add_argument("--concurrency", type=int, default=4)
+    p.add_argument("--timeout", type=int, default=1800, help="seconds to wait per wave")
+    p.add_argument("--interval", type=float, default=5)
+    p.add_argument("--only", nargs="+", help="feed names, for a single-table retry")
+
+    sub.add_parser("verify", help="check engine, partition key, sorting key and tenant")
+
+    args = ap.parse_args()
+    return {
+        "plan": cmd_plan, "drop": cmd_drop, "wait": cmd_wait,
+        "seed": cmd_seed, "verify": cmd_verify,
+    }[args.cmd](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

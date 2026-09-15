@@ -10,6 +10,42 @@ class MetricBinding(BaseModel):
     group_by: str | None = None
 
 
+class TableCol(BaseModel):
+    k: str
+    label: str
+    align: Literal["left", "right"] | None = None
+    mono: bool | None = None
+
+
+class QueryShape(BaseModel):
+    """How a query result maps onto a chart. Every field is optional: when omitted the
+    first non-numeric column is the label and every numeric column is a series
+    (see app/atlas/query_shapes.py)."""
+    label: str | None = None                          # x-axis / category / segment-name column
+    values: list[str] = Field(default_factory=list)   # series columns; a kpi uses the first
+    previous: str | None = None                       # kpi: column holding the comparison value
+    unit: str = ""                                    # kpi
+    good: Literal["up", "down"] = "up"                # kpi: which direction is good
+    delta_label: str | None = None                    # kpi
+    foot: str | None = None                           # kpi footer text
+    yfmt: str | None = None                           # line/bar axis format token
+
+
+class QueryBinding(BaseModel):
+    """A stored, validated read-only ClickHouse query behind a card of any type.
+
+    The SQL is re-validated on every read, not trusted because it was validated once:
+    the catalogue can change under it, and a table that has since been hidden must stop
+    being readable through a card that predates the change. `columns` is a table card's
+    column list (and supplies headings / series names for charts); `shape` says how a
+    chart reads the result.
+    """
+    sql: str
+    columns: list[TableCol] = Field(default_factory=list)
+    shape: QueryShape | None = None
+    refresh_s: int = 300
+
+
 class CardResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -22,6 +58,7 @@ class CardResponse(BaseModel):
     position: int
     data: dict[str, Any]
     metric_binding: MetricBinding | None = None
+    query_binding: QueryBinding | None = None
 
 
 class BoardResponse(BaseModel):
@@ -68,12 +105,13 @@ class CardCreate(BaseModel):
 
 
 class CardUpdate(BaseModel):
-    type: Literal["kpi", "line", "bar", "donut"] | None = None
+    type: Literal["kpi", "line", "bar", "donut", "table"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=2)
     refresh: bool = False
     metric_binding: MetricBinding | None = None
+    query_binding: QueryBinding | None = None
 
 
 class ReorderItem(BaseModel):
@@ -128,6 +166,9 @@ class PrefsUpdate(BaseModel):
 class AssistantRequest(BaseModel):
     text: str
     board_id: str
+    # Optional so the existing single-turn UI keeps working; the streaming panel in
+    # phase 3 sends it to continue a conversation.
+    session_id: str | None = None
 
 
 class AssistantResponse(BaseModel):

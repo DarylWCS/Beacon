@@ -26,10 +26,11 @@ const DESTINATION_TYPES = [
   { value: 'clickhouse', label: 'ClickHouse' },
 ];
 
-const LOAD_MODES: { value: 'full_refresh' | 'incremental' | 'snapshot_append'; label: string; hint: string; allowedTargets?: ('postgres' | 'snowflake' | 'clickhouse')[] }[] = [
+const LOAD_MODES: { value: 'full_refresh' | 'incremental' | 'snapshot_append' | 'cdc'; label: string; hint: string; allowedTargets?: ('postgres' | 'snowflake' | 'clickhouse')[] }[] = [
   { value: 'full_refresh', label: 'Full refresh', hint: 'Truncate target and reload everything each run.' },
   { value: 'incremental', label: 'Incremental', hint: 'Upsert rows where watermark > last seen value.' },
   { value: 'snapshot_append', label: 'Snapshot append', hint: 'Append a daily snapshot — keeps full history per date.', allowedTargets: ['snowflake', 'clickhouse'] },
+  { value: 'cdc', label: 'CDC replication (ASN)', hint: 'Stream every committed change from the DB2 log via SQL Replication. No schedule.', allowedTargets: ['clickhouse'] },
 ];
 
 const TARGET_TYPE_PRESETS = ['text', 'integer', 'bigint', 'numeric(18,4)', 'boolean', 'timestamptz', 'date'];
@@ -75,10 +76,12 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         load_mode: defaultValues.load_mode,
         watermark_column: defaultValues.watermark_column ?? '',
         snapshot_date_column: defaultValues.snapshot_date_column ?? 'snapshot_date',
-        schedule_cron: defaultValues.schedule_cron,
+        schedule_cron: defaultValues.schedule_cron ?? '',
         enabled: defaultValues.enabled,
         batch_size: defaultValues.batch_size,
         auto_create_target: defaultValues.auto_create_target,
+        keep_history: defaultValues.keep_history ?? true,
+        retention_months: defaultValues.retention_months ?? null,
         columns: defaultValues.columns.map((c) => ({
           source_column: c.source_column,
           source_type: c.source_type ?? null,
@@ -111,6 +114,8 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         enabled: true,
         batch_size: 5000,
         auto_create_target: true,
+        keep_history: true,
+        retention_months: 36,
         columns: [],
       };
 
@@ -135,6 +140,7 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
   const sourceType = watch('source_type');
   const enabled = watch('enabled');
   const autoCreate = watch('auto_create_target');
+  const keepHistory = watch('keep_history');
   const sourceConnectionId = watch('source_connection_id');
   const targetConnectionId = watch('target_connection_id');
   const selectedSourceConn = sourceConns.find((c) => c.id === sourceConnectionId);
@@ -212,7 +218,9 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
             )}
           />
           <span style={{ fontSize: 13, color: 'var(--c-text-secondary)' }}>
-            {enabled ? 'Enabled — will run on schedule' : 'Disabled — schedule paused'}
+            {loadMode === 'cdc'
+              ? (enabled ? 'Enabled — replicating changes as they commit' : 'Disabled — replication paused (offset is kept)')
+              : (enabled ? 'Enabled — will run on schedule' : 'Disabled — schedule paused')}
           </span>
         </div>
       </Card>
@@ -326,13 +334,15 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
 
       {/* Schedule + Load Mode */}
       <Card title="Schedule & Load">
-        <Input
-          label="Cron schedule"
-          {...register('schedule_cron')}
-          error={errors.schedule_cron?.message}
-          placeholder="0 2 * * *"
-          style={{ fontFamily: 'monospace', fontSize: 12 }}
-        />
+        {loadMode !== 'cdc' && (
+          <Input
+            label="Cron schedule"
+            {...register('schedule_cron')}
+            error={errors.schedule_cron?.message}
+            placeholder="0 2 * * *"
+            style={{ fontFamily: 'monospace', fontSize: 12 }}
+          />
+        )}
         <div>
           <label style={labelStyle}>Load Mode</label>
           <div className="flex" style={{ gap: 8, marginTop: 6 }}>
@@ -386,7 +396,43 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
             placeholder="snapshot_date"
           />
         )}
-        <Input label="Batch size" type="number" {...register('batch_size')} error={errors.batch_size?.message} />
+        {loadMode === 'cdc' && (
+          <>
+            <div className="flex items-center" style={{ gap: 10 }}>
+              <Controller
+                control={control}
+                name="keep_history"
+                render={({ field }) => (
+                  <Toggle value={field.value} onChange={field.onChange} />
+                )}
+              />
+              <span style={{ fontSize: 13, color: 'var(--c-text-secondary)' }}>
+                {keepHistory
+                  ? `Keep change history — writes ${watch('target_table') || '<table>'}_raw alongside ${watch('target_table') || '<table>'}_current`
+                  : `Current state only — writes ${watch('target_table') || '<table>'}_current (reference / code tables)`}
+              </span>
+            </div>
+            {keepHistory && (
+              <Input
+                label="History retention, months (blank keeps forever)"
+                type="number"
+                {...register('retention_months')}
+                error={errors.retention_months?.message}
+                placeholder="36"
+              />
+            )}
+            <p style={hintStyle}>
+              The table's current rows are loaded once with <strong>Seed Now</strong> on the edit page. Enable the feed first so
+              capture is already running; the seed can never overwrite a newer change.
+            </p>
+          </>
+        )}
+        <Input
+          label={loadMode === 'cdc' ? 'Seed batch size (rows per insert)' : 'Batch size'}
+          type="number"
+          {...register('batch_size')}
+          error={errors.batch_size?.message}
+        />
       </Card>
 
       {/* Columns */}
@@ -406,8 +452,9 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         }
       >
         <p style={hintStyle}>
-          Map source columns to target Postgres columns. Use "Introspect Source" to pre-populate from the source table.
+          Map source columns to target columns. Use "Introspect Source" to pre-populate from the source table.
           {loadMode === 'incremental' && ' Mark at least one column as the primary key for upsert.'}
+          {loadMode === 'cdc' && ' Mark the primary key column(s) — they become the sorting key of the current-state table and are never nullable.'}
         </p>
         {(errors.columns as { message?: string } | undefined)?.message && (
           <p style={{ fontSize: 12, color: '#ef4444', marginBottom: 8 }}>
@@ -521,13 +568,17 @@ function typeLabel(type: string): string {
 
 // --------- Map common DB2 types to a reasonable Postgres default ---------
 function mapDb2TypeToPostgres(db2: string): string {
-  const t = db2.toUpperCase();
+  const t = db2.toUpperCase().trim();
   if (t.includes('CHAR') || t.includes('CLOB') || t.includes('VARCHAR')) return 'text';
   if (t === 'DATE') return 'date';
   if (t.includes('TIMESTAMP')) return 'timestamptz';
   if (t === 'TIME') return 'time';
   if (t === 'SMALLINT' || t === 'INTEGER' || t === 'INT') return 'integer';
   if (t === 'BIGINT') return 'bigint';
+  // Introspect returns DECIMAL(p,s) / NUMERIC(p,s) with DB2's exact precision and scale;
+  // keep it, so a DECIMAL(15,5) column is not silently rounded to 4 places.
+  const dec = /^(?:DECIMAL|NUMERIC)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)$/.exec(t);
+  if (dec) return `numeric(${dec[1]},${dec[2]})`;
   if (t === 'DECIMAL' || t === 'NUMERIC') return 'numeric(18,4)';
   if (t === 'DOUBLE' || t === 'REAL' || t === 'FLOAT') return 'double precision';
   return 'text';

@@ -5,7 +5,7 @@ This document describes each container in the Docker Compose stack, its role in 
 ## Data Flow Overview
 
 ```
-DB2 (CSNXCQA)                         Host Services
+DB2 (CLICKS)                          Host Services
   ASN Capture                          ┌─────────────────┐
   CD Tables (CSNX_CDC)                 │  Config API      │
        │                               │  (ct_api :8001)  │
@@ -85,28 +85,36 @@ This is a single service that combines CDC polling, event mapping, and enrichmen
 **How It Works:**
 
 1. Connects to DB2 with isolation level `UR` (uncommitted read) to avoid lock contention.
-2. Queries `ASN.IBMSNAP_REGISTER` to discover CD tables for each configured source table.
-3. Initializes offsets to the latest `IBMSNAP_COMMITSEQ` so only new changes are captured.
-4. Fetches active CDC mappings from the Config API (refreshes every `MAPPING_REFRESH_INTERVAL_S` seconds).
-5. Polls each CD table every `CDC_POLL_INTERVAL_S` seconds. For each new row:
+2. Queries `ASN.IBMSNAP_REGISTER` to discover the CD table for each wanted source table. The wanted set is the union of `CDC_SOURCE_TABLES`, every table an active CDC mapping references, and every enabled batch feed with `load_mode=cdc`; it is re-reconciled every `MAPPING_REFRESH_INTERVAL_S` seconds, so a new feed is picked up without a restart.
+3. Resumes each table's offset from the Redis hash `ct.cdc.offsets`; a table with no stored offset starts at its latest `IBMSNAP_COMMITSEQ` so only new changes are captured.
+4. Fetches active CDC mappings and cdc feeds from the Config API (refreshes every `MAPPING_REFRESH_INTERVAL_S` seconds).
+5. Polls each CD table every `CDC_POLL_INTERVAL_S` seconds in bounded batches (`REPLICA_BATCH_ROWS`) that never end mid-commit. For each new row:
    - Builds before/after images from the CD table's `X`-prefixed and regular columns.
    - Looks up matching CDC mappings by (schema, table, operation).
    - **Evaluates trigger conditions** -- checks if the specified field changed to/from the expected values.
    - Applies change_columns filter, row filter, field mappings, computed fields, and DB2 lookups.
-   - Publishes the resulting business event to the `ct.events` Redis Stream.
+   - Collects the resulting business events for `ct.events`.
+   - If the table is a cdc replica feed, also builds a replica message (source column names, op, commit/intent sequence as hex, capture time) for `ct.replica`.
+6. Publishes the batch's events, then its replica rows, then writes the offset. A crash before the offset write re-polls the batch: delivery is at-least-once and every downstream sink is idempotent (`event_id` is a uuid5 of the CD row; the replica writers use insert-deduplication tokens).
+7. Writes per-table status (last offset, last poll, rows, error) to the Redis hash `ct.cdc.status`.
 
 **Environment Variables:**
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `DB2_DSN` | IBM DB2 connection string | `DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;...` |
+| `DB2_DSN` | IBM DB2 connection string | `DATABASE=CLICKS;HOSTNAME=34.60.17.146;PORT=50000;...` |
 | `REDIS_URL` | Redis connection URL | `redis://redis:6379` |
 | `OUTPUT_STREAM` | Redis Stream for business events | `ct.events` |
 | `CT_API_URL` | Config API base URL | `http://host.docker.internal:8001/api/v1` |
 | `CDC_CONTROL_SCHEMA` | DB2 schema for ASN control tables | `ASN` |
 | `CDC_SOURCE_TABLES` | Comma-separated `SCHEMA.TABLE` list | `CSNX.SCWT_TASK,...` |
 | `CDC_POLL_INTERVAL_S` | Seconds between polling cycles | `1.0` |
-| `MAPPING_REFRESH_INTERVAL_S` | Seconds between mapping reloads | `30` |
+| `MAPPING_REFRESH_INTERVAL_S` | Seconds between mapping / feed reloads and table reconcile | `30` |
+| `REPLICA_STREAM` | Redis Stream for replica rows (cdc feeds) | `ct.replica` |
+| `REPLICA_BATCH_ROWS` | Max CD rows fetched per table per poll (trimmed to a commit boundary) | `5000` |
+| `REPLICA_STREAM_MAXLEN` | Approximate `MAXLEN` applied on `XADD` to `ct.replica` | `5000000` |
+| `OFFSETS_KEY` | Redis hash holding per-CD-table offsets | `ct.cdc.offsets` |
+| `STATUS_KEY` | Redis hash holding per-CD-table poll status | `ct.cdc.status` |
 
 **Business Event Format:**
 
@@ -145,13 +153,80 @@ Multiple mappings per table with different triggers allow different business eve
 
 ---
 
+### 3. ct-replica-raw / ct-replica-current
+
+**Role:** Land replica rows from `ct.replica` in ClickHouse. One image (`ct_replica_writer/`), two deployments that differ only in `SINK_MODE` and consumer group:
+
+| Service | `SINK_MODE` | Group | Writes | Engine |
+|---|---|---|---|---|
+| `ct-replica-raw` | `raw` | `replica-raw` | `<db>.<table>_raw` + view `vh_<table>` (only feeds with `keep_history`) | `MergeTree`, partitioned by month of `_commit_ts`, optional TTL from `retention_months` |
+| `ct-replica-current` | `current` | `replica-current` | `<db>.<table>_current` + view `v_<table>` (every cdc feed) | `ReplacingMergeTree(_commitseq, is_deleted)`, one row per key, deletes dropped by `FINAL` |
+
+`<db>` is the feed's `target_schema` -- `ct_master` for every cdc feed since the 2026-09-15 consolidation -- and `<table>` its `target_table`. Column types come from the feed's column mappings (same DB2/Postgres -> ClickHouse type map as the batch sink); key columns are never `Nullable`.
+
+Both tables carry the same plumbing columns: `tenant_id` (always 1 today, and the first column of the sorting key), `_commitseq`, `_commit_ts` (when DB2 committed, from the `IBMSNAP_UOW` join), `_captured_at` (when the poller read the CD row), plus `_op`/`_intentseq`/`_ingested_at` on `_raw` and `is_deleted` on `_current`. `_raw` partitions and expires by `_commit_ts`, so a catch-up after an outage lands in the months the changes actually happened; `_captured_at - _commit_ts` is the capture lag.
+
+**How It Works:**
+
+1. On start, drains its own pending entries (`XREADGROUP ... 0`) left by a previous run, flushing and acking them before reading anything new.
+2. Reads `ct.replica`, decodes each entry and buffers it **per table**.
+3. A table is flushed when it holds `TABLE_BATCH_ROWS`, or its oldest row is `FLUSH_INTERVAL_S` old, or the process holds `MAX_BUFFERED_ROWS` in total (largest tables first). Busy tables therefore get large inserts; quiet ones bounded latency.
+4. Each insert is `JSONEachRow` with an `insert_deduplication_token` derived from the batch's Redis message ids, so a retry after a crash between insert and `XACK` is dropped by ClickHouse (`non_replicated_deduplication_window = 1000` on both tables). `ct-replica-current` also collapses multiple changes to one key within a batch to the latest `(commitseq, intentseq)`.
+5. Acks only what was inserted. Unparseable entries and rows for unknown feeds go to `ct.replica._dlq` with a `reason`.
+6. Refreshes cdc feeds from the Config API every `REFRESH_INTERVAL_S` seconds; new feeds get their database, table and view created (`CREATE ... IF NOT EXISTS`), and columns added to a mapping are `ALTER TABLE ADD COLUMN`ed.
+7. Writes per-table status to the Redis hash `ct.replica.status.<mode>`.
+
+**Environment Variables:**
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `SINK_MODE` | `raw` or `current` (required) | -- |
+| `CONSUMER_GROUP` | Consumer group on `ct.replica` | `replica-<mode>` |
+| `INPUT_STREAM` / `DLQ_STREAM` | Stream to consume / dead-letter stream | `ct.replica` / `ct.replica._dlq` |
+| `TABLE_BATCH_ROWS` | Flush a table at this many rows | `20000` |
+| `FLUSH_INTERVAL_S` | Flush a table when its oldest row is this old | `5` |
+| `MAX_BUFFERED_ROWS` | Memory guard across all tables | `200000` |
+| `READ_COUNT` / `BLOCK_MS` | `XREADGROUP` count / block | `2000` / `500` |
+| `AUTOCLAIM_IDLE_MS` | Reclaim entries idle this long on other consumers | `300000` |
+| `CT_API_URL` / `REFRESH_INTERVAL_S` | Config API and feed refresh cadence | -- / `30` |
+| `TENANT_ID` | Stamped on every row's `tenant_id`. Must match `ct-batch`, which stamps the seed rows | `1` |
+| `CLICKHOUSE_HOST/PORT/USER/PASSWORD/SECURE` | ClickHouse connection (no database: created per feed) | -- |
+
+**Seeding a new replica feed:** create the feed with `load_mode = cdc` in the Config UI, enable it, wait for both writers to log that the tables exist, then click **Seed Now** on the feed's edit page. The seed (run by `ct-batch`) loads the table's current rows at version 0; any change captured by CDC outranks them, so the order is safe in every interleaving.
+
+**Health:** `python scripts/replica_lag.py` prints stream length, per-group lag, offsets and both status hashes.
+
+**Moving a feed between ClickHouse databases:** change `target_schema` and the writers create the table and views in the new database, but the old ones stay behind and keep their rows. `scripts/move_replicas_to_ct_master.py` does the move properly -- stop the writers, `RENAME TABLE` across databases (metadata-only: both are Atomic, so parts are never rewritten), drop the stale views, repoint the feeds, start the writers, which rebuild the views. A view cannot be renamed: its body hardcodes the source database.
+
+**Rebuilding after a shape change:** a change to the sorting key, the engine arguments or the partition key cannot be `ALTER`ed in, so the tables have to be dropped and reseeded. `scripts/rebuild_replica_tables.py` does it in steps -- `plan` (what would be lost), `drop --yes`, restart the writers so they re-create, `wait`, `seed`, `verify`. A missing plumbing column alone is handled without a rebuild: `ensure()` `ALTER`s it in and logs a warning that the table's key and engine are still the old ones.
+
+---
+
+### 4. postgres
+
+**Role:** PostgreSQL 18 for `ct_config` (all configuration) and `ct_data` (Postgres-targeted batch feed tables). Replaced Cloud SQL on 2026-09-13; design in `docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`.
+
+| Setting | Value |
+|---------|-------|
+| Image | `postgres:18-alpine` |
+| Volume | `pgdata` mounted at `/var/lib/postgresql` (18+ image layout) |
+| Port | `127.0.0.1:5432` (host tools only; services use the compose network) |
+| Role | `csnx` / `DB_PASSWORD`; superuser `postgres` / `PG_SUPERUSER_PASSWORD` |
+| First boot | `postgres/init/*.sh`: create role + databases, restore `postgres/seed/*.sql` (`ON_ERROR_STOP`) |
+| Health | `pg_isready -d ct_config` -- unhealthy until the restore has finished, so dependants wait |
+
+Clients (`ct-api`, `ct-batch`) set `PG_HOST: postgres`; with `PG_HOST` unset they fall back to the Cloud SQL Connector (rollback path, removed at the Azure move). Refresh the committed seeds from the running container with `scripts/pg_dump_local.sh` (`scripts/pg_dump_cloud.sh` is the historical Cloud SQL export), check a restore with `scripts/pg_verify.py`, back up with `scripts/pg_backup.sh`. Details: `postgres/README.md`.
+
+`ct-accumulator` and `ct-entity` were retired on 2026-09-13 (their tables were never read); measures are evaluated at query time by `ct-api` from ClickHouse, and entity lifecycles are views in `clickhouse/views/` (`scripts/ch_apply_views.sh`).
+
+---
+
 ## Host Services (Not Containerized)
 
 ### Config API (ct_api)
 
 ```bash
-cloud-sql-proxy csnx-test:us-central1:prodbox --port=5555
-cd ct_api && .venv/bin/uvicorn app.main:app --port 8001
+PG_HOST=localhost DB_PASSWORD=... cd ct_api && .venv/bin/uvicorn app.main:app --port 8001   # Postgres via localhost:5432
 ```
 
 ### Config UI (ct_config)
@@ -174,14 +249,13 @@ cd ct_consume && python main.py
 # 1. Start infrastructure + service
 docker compose up -d --build
 
-# 2. Start host services (in separate terminals)
-cloud-sql-proxy csnx-test:us-central1:prodbox --port=5555
-cd ct_api && .venv/bin/uvicorn app.main:app --port 8001
+# 2. (optional) host-mode dev services (in separate terminals; stop the matching container first)
+PG_HOST=localhost cd ct_api && .venv/bin/uvicorn app.main:app --port 8001
 cd ct_config && npm run dev
 cd ct_consume && python main.py
 ```
 
-Dependency chain: `redis (healthy) → cdc-service`
+Dependency chain: `redis, postgres (healthy) → ct-api (healthy) → cdc-service, ct-batch, ct-writer, replica writers, UIs`
 
 ---
 

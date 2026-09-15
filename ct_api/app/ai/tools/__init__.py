@@ -1,0 +1,102 @@
+"""The tool package.
+
+One registry, two consumers: the agent loop calls these in-process, and the MCP app
+(Phase 4) exposes the same functions over HTTP. Nothing is implemented twice.
+
+Conventions every tool follows:
+
+* signature is `async def tool(ctx: ToolContext, **args) -> dict`;
+* schemas are hand-written JSON Schema dicts rather than generated from signatures,
+  because the same dict has to feed both the provider adapters and FastMCP;
+* a tool NEVER raises for an expected failure. An unknown table, a malformed filter, a
+  ClickHouse error -- all come back as `{"error": "..."}` so the model can read the
+  message and correct itself. Raising would end the turn instead.
+* `needs_write` marks the tools that change state, which is what the read-only MCP
+  token filters on.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable
+
+from app.ai.providers import ToolDef
+
+
+@dataclass
+class ToolContext:
+    """Everything a tool needs, plus per-turn state the loop owns.
+
+    `known_tables` and `sql_retries` live here rather than in the tools because they
+    are turn-scoped: the catalogue is loaded once per turn instead of once per query,
+    and a retry budget that reset on every call would not be a budget.
+    """
+    db: object                          # AsyncSession
+    ch_ai: Callable                     # app.ai.ch_ai.ch_ai_query
+    owner: str = "maya"
+    board_id: str | None = None
+    row_limit: int = 200
+    max_sql_retries: int = 3
+    sql_retries: int = 0
+    _known_tables: set[str] | None = field(default=None, repr=False)
+
+    async def known_tables(self) -> set[str]:
+        """Non-hidden `db.table` names, cached for the turn. The SQL guard's allowlist."""
+        if self._known_tables is None:
+            from sqlalchemy import select
+            from app.models.ai_catalog import AiCatalogTable
+            rows = (await self.db.execute(
+                select(AiCatalogTable.database, AiCatalogTable.table_name)
+                .where(AiCatalogTable.hidden.is_(False))
+            )).all()
+            self._known_tables = {f"{d}.{t}".lower() for d, t in rows}
+        return self._known_tables
+
+
+@dataclass(frozen=True)
+class Tool:
+    definition: ToolDef
+    fn: Callable[..., Awaitable[dict]]
+
+    @property
+    def name(self) -> str:
+        return self.definition.name
+
+
+_REGISTRY: dict[str, Tool] = {}
+
+
+def register(name: str, description: str, schema: dict, *,
+             strict: bool = False, needs_write: bool = False):
+    """Decorator that puts a function in the registry with its schema."""
+    def wrap(fn):
+        _REGISTRY[name] = Tool(
+            definition=ToolDef(name=name, description=description, json_schema=schema,
+                               strict=strict, needs_write=needs_write),
+            fn=fn,
+        )
+        return fn
+    return wrap
+
+
+def all_tools(include_write: bool = True) -> list[Tool]:
+    """Sorted by name so the tool block is byte-stable and the prompt cache holds."""
+    tools = _REGISTRY.values()
+    if not include_write:
+        tools = [t for t in tools if not t.definition.needs_write]
+    return sorted(tools, key=lambda t: t.name)
+
+
+def get(name: str) -> Tool | None:
+    return _REGISTRY.get(name)
+
+
+def definitions(include_write: bool = True) -> list[ToolDef]:
+    return [t.definition for t in all_tools(include_write)]
+
+
+def _load() -> None:
+    """Import the modules so their decorators run. Called at the bottom of this file."""
+    from app.ai.tools import catalog, metrics, sql  # noqa: F401
+
+
+_load()

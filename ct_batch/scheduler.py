@@ -83,6 +83,10 @@ class FeedScheduler:
         for feed in feeds:
             if not feed.enabled:
                 continue
+            if feed.load_mode == "cdc" or not feed.schedule_cron:
+                # cdc feeds are fed continuously by cdc-service; only the manual
+                # "Seed now" run (trigger_now) goes through this runner.
+                continue
             seen.add(feed.id)
             sig = f"{feed.schedule_cron}|{feed.updated_at or ''}"
             job_id = f"feed:{feed.id}"

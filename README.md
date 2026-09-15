@@ -1,38 +1,35 @@
 # Control Tower POC
 
-An event-driven real-time KPI processing system for warehouse management. Control Tower captures changes from a DB2 database via SQL Replication CDC, transforms them into business events based on configurable mapping rules, stores them for audit, and feeds them into a metrics accumulation pipeline.
+An event-driven real-time KPI processing system for warehouse management. Control Tower captures changes from a DB2 database via SQL Replication CDC, transforms them into business events based on configurable mapping rules, stores them in ClickHouse, and evaluates measures and KPI metrics over them at query time.
 
 ## Architecture
 
 ```
-DB2 (CSNXCQA)                                          Cloud SQL (PostgreSQL)
-     |                                                  +-----------------+
-     v                                                  | ct_config       |
-+-------------+     +--------+     +--------------+     | (mappings, etc) |
-| CDC Service |---->| Redis  |---->| Event Store  |---->+-----------------+
-| (ct_csnx)   |     | Stream |     | (ct_event_   |     | ct_events       |
-+-------------+     | ct.    |     |  store)      |     | (all events)    |
-     ^              | events |     +--------------+     +-----------------+
-     |              |        |                          | ct_data         |
-+---------+         |        |---->+--------------+     | (accumulator    |
-| Config  |         +--------+     | Accumulator  |---->|  values)        |
-| API     |<-----------+          | (ct_          |     +-----------------+
-| (ct_api)|            |          |  accumulator) |
-+---------+            |          +--------------+
-     ^                 |
-     |            Config UI
-     +-----------(ct_config)
+DB2 (CLICKS)                                        PostgreSQL 18 (container)
+     |  ASN change-data tables                      +------------------------+
+     v                                              | ct_config              |
++-------------+     +------------+    +----------+  |  (all configuration)   |
+| cdc-service |---->| Redis      |--->| ct-router|  | ct_data (feed tables)  |
+| (ct_csnx)   |     | Streams    |    | ct-writer|  +------------------------+
++-------------+     | ct.events  |    | event    |              ^
+     ^              | ct.replica |    |  store   |              |
+     |              +------------+    | replica  |        ct-api (FastAPI)
+     |                    |           |  writers |              ^
++----------+              |           +----+-----+     +--------+---------+
+| ct-batch |--------------+----------------+---> ClickHouse   ct-config | ct-ui
++----------+   (scheduled loads, cdc seeds)   ct_events, ct_master   (the UIs)
+
+Full container map: docs/architecture-containers.html
 ```
 
 ## Services
 
 | Service | Directory | Port | Description |
 |---------|-----------|------|-------------|
-| **Config API** | `ct_api/` | 8001 | FastAPI CRUD for event types, CDC mappings, accumulators, metrics, entity trackers |
+| **Config API** | `ct_api/` | 8001 | FastAPI CRUD for event types, CDC mappings, measures, metrics, batch feeds, Beacon boards (code: `atlas_*`); `GET /values` evaluates measures at query time from ClickHouse |
 | **Config UI** | `ct_config/` | 5173 | React SPA for managing all configuration |
 | **CDC Service** | `ct_csnx/` | -- | Polls DB2 CD tables, applies mappings and trigger conditions, publishes business events to Redis |
 | **Event Store** | `ct_event_store/` | -- | Consumes all events from Redis and stores them in PostgreSQL (`ct_events`) |
-| **Accumulator** | `ct_accumulator/` | -- | Consumes events, updates running totals (COUNT, SUM, AVG, MIN, MAX, LAST, DISTINCT) in PostgreSQL (`ct_data`) |
 | **Redis** | -- | 6379 | Message broker using Redis Streams |
 
 ## Quick Start
@@ -40,7 +37,7 @@ DB2 (CSNXCQA)                                          Cloud SQL (PostgreSQL)
 ### Prerequisites
 
 - Docker and Docker Compose
-- Google Cloud service account key (for Cloud SQL access)
+- A `.env` with `DB_PASSWORD` and `PG_SUPERUSER_PASSWORD` (Postgres runs as the `postgres` compose service; see `postgres/README.md`). The Google service-account key is only needed to regenerate the seeds from the old Cloud SQL instance.
 - Access to the DB2 source database
 
 ### 1. Configure credentials
@@ -85,8 +82,8 @@ ct/
 +-- ct_api/                     # Config API (FastAPI + SQLAlchemy)
 |   +-- app/
 |   |   +-- main.py             # FastAPI app with /health endpoint
-|   |   +-- config.py           # Settings (Cloud SQL instance, DB creds)
-|   |   +-- db.py               # Cloud SQL Connector (asyncpg)
+|   |   +-- config.py           # Settings (PG_HOST selects plain Postgres vs Cloud SQL Connector)
+|   |   +-- db.py               # asyncpg engine (plain when PG_HOST set)
 |   |   +-- models/             # SQLAlchemy models
 |   |   +-- schemas/            # Pydantic request/response schemas
 |   |   +-- api/routes/         # REST endpoints
@@ -114,17 +111,11 @@ ct/
 +-- ct_event_store/             # Event Store Service
 |   +-- service.py              # Redis consumer -> PostgreSQL insert
 |   +-- store.py                # Table creation + insert logic
-|   +-- db.py                   # Cloud SQL Connector (pg8000)
+|   +-- db.py                   # pg8000 (plain when PG_HOST set; Connector fallback)
 |   +-- config.py               # Environment config
 |   +-- Dockerfile
 |
-+-- ct_accumulator/             # Accumulator Service
-|   +-- service.py              # Redis consumer -> accumulator upserts
-|   +-- accumulator.py          # Upsert logic per type (COUNT, SUM, etc)
-|   +-- mapping_loader.py       # Loads accumulator configs from API
-|   +-- db.py                   # Cloud SQL Connector (pg8000)
-|   +-- config.py               # Environment config
-|   +-- Dockerfile
++-- clickhouse/views/           # Versioned ClickHouse views (entity lifecycles); scripts/ch_apply_views.sh
 |
 +-- scripts/                    # Monitoring scripts
 |   +-- consume_ct_events.py    # Watch business events
@@ -141,10 +132,11 @@ ct/
 
 | Database | Instance | Purpose |
 |----------|----------|---------|
-| `ct_config` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Configuration store (event types, CDC mappings, accumulators, metrics) |
-| `ct_events` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Event audit log (all business events) |
-| `ct_data` | Cloud SQL (`csnx-test:us-central1:prodbox`) | Accumulator running values |
-| `CSNXCQA` | DB2 (`34.60.17.146:50000`) | Source warehouse data (read-only via CDC) |
+| `ct_config` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Configuration store (event types, CDC mappings, batch feeds, measures, metrics, Beacon boards) |
+| `ct_data` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Postgres-targeted batch feed tables (empty until such a feed runs) |
+| `ct_events` | ClickHouse, compose service `clickhouse` (`localhost:8123`) | Event audit log and per-type raw/current tables |
+| `ct_master` | ClickHouse, compose service `clickhouse` | CDC replica tables (`<t>_raw`, `<t>_current`) |
+| `CLICKS` | DB2 (`34.60.17.146:50000`) | Source warehouse data (read-only via CDC) |
 
 ## Key Concepts
 
@@ -159,14 +151,16 @@ CDC mappings define how DB2 table changes become business events. Each mapping s
 - **Lookups**: Join to related DB2 tables for enrichment
 - **Row filters**: Expressions to skip rows
 
-### Accumulators
+### Measures
 
-Accumulators maintain running calculations over events. Each accumulator has:
+A measure (API path `/accumulators`, kept for history) is an aggregate over event fields, evaluated at query time by `GET /values` against the ClickHouse `ct_events.<type>_raw` tables with a time window and buckets. Metric formulae combine measures (`+ - * /`, `IF`, `CLAMP`, `MIN`, `MAX`, `ABS`). Each measure has:
 
 - **Event sources**: List of `{event_type, field}` pairs defining which events feed it
 - **Type**: COUNT, SUM, AVG, MIN, MAX, LAST, DISTINCT
 - **Group by**: Dimension fields for breakdowns (e.g., by warehouse, by carrier)
-- **Filter**: Expression to skip non-matching events
+- **Row filter**: A validated ClickHouse predicate over fields shared by the event sources (e.g. `warehouse = '110' AND pick_qty > 0`)
+
+Nothing maintains running totals: `ct-accumulator` and `ct-entity` were retired on 2026-09-13. Entity lifecycles (task cycle times, planned-receipt milestones) are ClickHouse views in `clickhouse/views/`.
 
 ## Documentation
 
@@ -183,8 +177,7 @@ Accumulators maintain running calculations over events. Each accumulator has:
 | Config UI | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query |
 | CDC Service | Python 3.12, ibm_db, redis |
 | Event Store | Python 3.12, cloud-sql-python-connector, pg8000, redis |
-| Accumulator | Python 3.12, cloud-sql-python-connector, pg8000, redis |
 | Message Broker | Redis 7 (Streams) |
-| Config Database | PostgreSQL (Google Cloud SQL) |
+| Config Database | PostgreSQL 18 (compose container; moved off Google Cloud SQL 2026-09-13) |
 | Source Database | IBM DB2 (SQL Replication CDC) |
 | Deployment | Docker Compose (local), Google Cloud Run (target) |

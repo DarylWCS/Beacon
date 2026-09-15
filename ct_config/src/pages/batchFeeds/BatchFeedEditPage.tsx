@@ -88,9 +88,18 @@ export function BatchFeedEditPage() {
               <ArrowLeft style={{ width: 15, height: 15 }} />
               Back
             </Button>
-            <Button variant="secondary" onClick={handleRunNow} loading={runMutation.isPending}>
+            <Button
+              variant="secondary"
+              onClick={handleRunNow}
+              loading={runMutation.isPending}
+              title={
+                feed.load_mode === 'cdc'
+                  ? "Loads the table's current rows into ClickHouse once. Enable the feed first so CDC is already capturing."
+                  : undefined
+              }
+            >
               <Play style={{ width: 15, height: 15 }} />
-              Run Now
+              {feed.load_mode === 'cdc' ? 'Seed Now' : 'Run Now'}
             </Button>
             <Button variant="secondary" onClick={handleCancel} loading={cancelMutation.isPending}>
               <Square style={{ width: 15, height: 15 }} />

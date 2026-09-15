@@ -1,4 +1,4 @@
-export type LoadMode = 'full_refresh' | 'incremental' | 'snapshot_append';
+export type LoadMode = 'full_refresh' | 'incremental' | 'snapshot_append' | 'cdc';
 export type TargetType = 'postgres' | 'snowflake' | 'clickhouse';
 export type RunStatus = 'running' | 'success' | 'failed' | 'cancelled';
 export type TriggeredBy = 'schedule' | 'manual' | 'api';
@@ -32,10 +32,14 @@ export interface BatchFeed {
   watermark_value: string | null;
   snapshot_date_column: string | null;
   primary_key_columns: string[];
-  schedule_cron: string;
+  schedule_cron: string | null;
   enabled: boolean;
   batch_size: number;
   auto_create_target: boolean;
+  /** cdc only: write the append-only <table>_raw history table */
+  keep_history: boolean;
+  /** cdc only: TTL on <table>_raw in months; null keeps forever */
+  retention_months: number | null;
   columns: BatchFeedColumn[];
   created_at: string;
   updated_at: string | null;
@@ -56,10 +60,12 @@ export interface BatchFeedCreate {
   watermark_column?: string | null;
   snapshot_date_column?: string | null;
   primary_key_columns?: string[];
-  schedule_cron: string;
+  schedule_cron?: string | null;
   enabled?: boolean;
   batch_size?: number;
   auto_create_target?: boolean;
+  keep_history?: boolean;
+  retention_months?: number | null;
   columns: BatchFeedColumn[];
 }
 
@@ -76,9 +82,11 @@ export interface BatchFeedRunConfigSnapshot {
   watermark_column?: string | null;
   snapshot_date_column?: string | null;
   primary_key_columns?: string[];
-  schedule_cron?: string;
+  schedule_cron?: string | null;
   batch_size?: number;
   auto_create_target?: boolean;
+  keep_history?: boolean;
+  retention_months?: number | null;
   column_count?: number;
   feed_updated_at?: string | null;
 }

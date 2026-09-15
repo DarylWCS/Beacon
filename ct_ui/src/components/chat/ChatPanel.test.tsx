@@ -1,43 +1,126 @@
-import { describe, it, expect, vi } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactElement } from 'react'
+import { describe, expect, it, vi } from 'vitest'
 import { ChatPanel } from './ChatPanel'
 import type { ChatMessage } from '../../types/chat'
 
+vi.mock('../../api/assistant', () => ({
+  assistantApi: {
+    getSuggestions: vi.fn().mockResolvedValue({
+      suggestions: ['How many tasks are there by status?', 'What does PR mean?'],
+    }),
+  },
+}))
+
+function draw(ui: ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>)
+}
+
 describe('ChatPanel', () => {
-  it('shows the empty state and starter chips when there are no messages', () => {
-    render(<ChatPanel messages={[]} busy={false} onSend={vi.fn()} />)
-    expect(screen.getByText('Ask for anything operational')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'On-time delivery KPI' })).toBeInTheDocument()
+  it('shows the empty state', () => {
+    draw(<ChatPanel messages={[]} busy={false} onSend={vi.fn()} />)
+    expect(screen.getByText('Ask about your operation')).toBeInTheDocument()
   })
-  it('sends a starter chip', async () => {
+
+  it('offers starter chips built from real config', async () => {
     const onSend = vi.fn()
-    render(<ChatPanel messages={[]} busy={false} onSend={onSend} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Top SKUs table' }))
-    expect(onSend).toHaveBeenCalledWith('Top SKUs table')
+    draw(<ChatPanel messages={[]} busy={false} onSend={onSend} />)
+    const chip = await screen.findByRole('button', { name: 'What does PR mean?' })
+    await userEvent.click(chip)
+    expect(onSend).toHaveBeenCalledWith('What does PR mean?')
   })
-  it('renders user and assistant messages, the added-board chip, and suggestion chips', () => {
+
+  it('renders user and assistant messages and the added-card chip', () => {
     const messages: ChatMessage[] = [
-      { role: 'user', text: 'on-time delivery' },
-      { role: 'assistant', text: 'Done — added the card', cardTitle: 'On-time delivery', cardIcon: 'kpi' },
-      { role: 'assistant', text: 'Try one of these', chips: ['Revenue trend chart'] },
+      { role: 'user', text: 'tasks by status' },
+      { role: 'assistant', text: 'Most are complete.', cardTitle: 'Tasks by status', cardIcon: 'bar' },
     ]
-    render(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
-    expect(screen.getByText('on-time delivery')).toBeInTheDocument()
-    expect(screen.getByText('Done — added the card')).toBeInTheDocument()
+    draw(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
+    expect(screen.getByText('tasks by status')).toBeInTheDocument()
+    expect(screen.getByText('Most are complete.')).toBeInTheDocument()
     expect(screen.getByText('Added to board')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Revenue trend chart' })).toBeInTheDocument()
   })
-  it('types and sends on Enter, and the send button is disabled when empty', async () => {
+
+  it('renders real tool steps with their status', () => {
+    const messages: ChatMessage[] = [{
+      role: 'assistant',
+      steps: [
+        { id: 't1', label: 'Looked up ct_master.v_scwt_task', status: 'done' },
+        { id: 't2', label: 'Ran a query', status: 'running' },
+      ],
+    }]
+    const { container } = draw(<ChatPanel messages={messages} busy onSend={vi.fn()} />)
+    expect(screen.getByText('Looked up ct_master.v_scwt_task')).toBeInTheDocument()
+    expect(container.querySelector('.chat-step.done')).toBeTruthy()
+    expect(container.querySelector('.chat-step.running')).toBeTruthy()
+  })
+
+  it('shows the query behind an answer, collapsed', async () => {
+    const messages: ChatMessage[] = [{
+      role: 'assistant',
+      text: '220,353 tasks.',
+      sql: [{ sql: 'SELECT count() FROM ct_master.v_scwt_task', rows: 1, ms: 7 }],
+    }]
+    draw(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
+    expect(screen.queryByText(/SELECT count/)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /Show query/ }))
+    expect(screen.getByText(/SELECT count\(\) FROM ct_master\.v_scwt_task/)).toBeInTheDocument()
+  })
+
+  it('renders markdown in the reply', () => {
+    const messages: ChatMessage[] = [{ role: 'assistant', text: 'There are **220,353** rows.' }]
+    const { container } = draw(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
+    expect(container.querySelector('strong')?.textContent).toBe('220,353')
+  })
+
+  it.each([
+    ['provider', 'The assistant is not configured yet.'],
+    ['refusal', 'I was not able to answer that one.'],
+    ['max_tokens', 'That answer got too long. Try asking for a narrower slice.'],
+    ['network', 'I lost the connection.'],
+  ])('shows its own message for a %s error', (kind, copy) => {
+    const messages: ChatMessage[] = [{
+      role: 'assistant',
+      error: { kind: kind as never, message: 'detail from the server' },
+    }]
+    draw(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
+    expect(screen.getByText(copy)).toBeInTheDocument()
+    expect(screen.getByText('detail from the server')).toBeInTheDocument()
+  })
+
+  it('sends on Enter and disables send when empty', async () => {
     const onSend = vi.fn()
-    render(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy={false} onSend={onSend} />)
+    draw(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy={false} onSend={onSend} />)
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-    const box = screen.getByPlaceholderText(/Ask Beacon/)
-    await userEvent.type(box, 'fill rate{Enter}')
+    await userEvent.type(screen.getByPlaceholderText(/Ask a question/), 'fill rate{Enter}')
     expect(onSend).toHaveBeenCalledWith('fill rate')
   })
-  it('renders bouncing dots while busy', () => {
-    const { container } = render(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy onSend={vi.fn()} />)
-    expect(container.querySelector('.dots')).toBeInTheDocument()
+
+  it('offers stop while a turn is streaming', async () => {
+    const onStop = vi.fn()
+    draw(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy onSend={vi.fn()} onStop={onStop} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onStop).toHaveBeenCalled()
+  })
+
+  it('shows dots only before anything has arrived', () => {
+    const { container: waiting } = draw(
+      <ChatPanel messages={[{ role: 'assistant', streaming: true, steps: [] }]} busy onSend={vi.fn()} />)
+    expect(waiting.querySelector('.dots')).toBeInTheDocument()
+
+    const { container: started } = draw(
+      <ChatPanel messages={[{ role: 'assistant', streaming: true, text: 'Working' }]} busy onSend={vi.fn()} />)
+    expect(started.querySelector('.dots')).toBeNull()
+    expect(started.querySelector('.caret')).toBeInTheDocument()
+  })
+
+  it('offers a new conversation once there is history', async () => {
+    const onNew = vi.fn()
+    draw(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy={false} onSend={vi.fn()} onNew={onNew} />)
+    await userEvent.click(screen.getByRole('button', { name: /New conversation/ }))
+    expect(onNew).toHaveBeenCalled()
   })
 })

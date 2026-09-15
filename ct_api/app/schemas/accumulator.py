@@ -12,8 +12,11 @@ class AccumulatorBase(BaseModel):
     display_name: str
     type: str
     event_sources: list[EventSource] = []
+    # ClickHouse predicate over fields shared by the event sources; validated on save
     filter: str = ""
     group_by: list[str] = []
+    # Reserved for pre-aggregation (refreshable materialized view); not yet acted on
+    preaggregate: bool = False
 
 
 class AccumulatorCreate(AccumulatorBase):
@@ -26,6 +29,7 @@ class AccumulatorUpdate(BaseModel):
     event_sources: list[EventSource] | None = None
     filter: str | None = None
     group_by: list[str] | None = None
+    preaggregate: bool | None = None
 
 
 class AccumulatorResponse(AccumulatorBase):

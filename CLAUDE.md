@@ -21,8 +21,9 @@ DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct
 - `cdc-service` -- polls DB2, publishes business events to Redis
 - `ct-event-store` -- persists events to Cloud SQL `ct_events` DB
 - `ct-accumulator` -- updates rolling accumulators in Cloud SQL `ct_data` DB
+- `ct-query` (port 8003) -- external read API over ClickHouse event data for BI/simulation clients (API-key auth, scopes, audit)
 
-See `docs/architecture.md` and `docs/docker-services.md` for full details.
+See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md` for full details.
 
 ## Directory Structure
 
@@ -33,7 +34,8 @@ See `docs/architecture.md` and `docs/docker-services.md` for full details.
 | `ct_config/` | Config UI -- SPA for managing all configuration | React 19, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query |
 | `ct_event_store/` | Persists every business event to Postgres for audit/replay | Python 3.12, redis, Cloud SQL Connector |
 | `ct_accumulator/` | Consumes business events and updates rolling counters/aggregates | Python 3.12, redis, Cloud SQL Connector |
-| `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide |
+| `ct_query/` | External read API over ClickHouse event data for BI/simulation clients; API-key auth, scopes, audit | Python 3.12, FastAPI, clickhouse-connect, sqlglot |
+| `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide, CT Query API guide |
 | `scripts/` | Monitoring scripts for Redis streams |
 
 ## Quick Start
@@ -154,3 +156,4 @@ cd ct_api && .venv/bin/alembic upgrade head
 - The `trigger_field/trigger_from/trigger_to` columns were added to the `cdc_mappings` PostgreSQL table via direct ALTER TABLE, not Alembic. A migration file exists at `ct_api/alembic/versions/001_add_trigger_fields.py` but Alembic hasn't been formally initialized against the database.
 - All inter-service hostnames in compose are docker DNS names (`redis`, `ct-api`, etc.) -- nothing depends on `host.docker.internal` since every service runs in compose.
 - `ct-accumulator` and `ct-event-store` will crash-loop if the `redis` container is missing (e.g., after a partial `docker compose down`). Recovery: `docker compose up -d redis` then `docker compose restart ct-accumulator ct-event-store`.
+- ct-query resolves API clients and its ClickHouse target from ct-api at startup and on a refresh loop; without ct-api it serves 401s for unknown keys and falls back to env ClickHouse config.

@@ -46,6 +46,14 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
       CT_SECRET_KEY: ${CT_SECRET_KEY}
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
+      # --- Connection seed inputs -------------------------------------------
+      # seed_connections (runs at ct-api startup) creates *-default connections
+      # from these env values and repoints existing feeds. Without them the seed
+      # can only create postgres/clickhouse defaults, leaving db2-source and
+      # snowflake-target feeds with no connection (and unsaveable in the UI).
+      # Once seeded into the encrypted store, these can be dropped from compose.
+      DB2_DSN: "DATABASE=CSNXCQA;HOSTNAME=34.60.17.146;PORT=50000;PROTOCOL=TCPIP;UID=db2inst1;PWD=WC55pwd1"
+      DB_DATA_NAME: ct_data
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
       # in .env can't override it. Used by the /values metric-serving endpoint.
       CLICKHOUSE_HOST: clickhouse
@@ -121,6 +129,8 @@ services:
         condition: service_healthy
       clickhouse:
         condition: service_healthy
+      ct-api:
+        condition: service_healthy
     environment:
       EVENT_SINK: clickhouse
       CONSUMER_GROUP: event-store-clickhouse
@@ -128,6 +138,10 @@ services:
       INPUT_STREAM: ct.events
       BATCH_SIZE: "500"
       FLUSH_INTERVAL_S: "10"
+      # Resolve the UI-designated event ClickHouse connection from ct-api; the
+      # CLICKHOUSE_* values below remain the fallback when none is designated.
+      CT_API_URL: http://ct-api:8001/api/v1
+      CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       # local ClickHouse (the `clickhouse` service) over plain HTTP on the compose
       # network. Hardcoded (not ${...}) so the cloud values in .env can't override it.
       CLICKHOUSE_HOST: clickhouse
@@ -168,6 +182,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       CT_API_URL: http://ct-api:8001/api/v1
+      CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       ROUTED_STREAM_PREFIX: "ct.events."
       CONSUMER_GROUP: ct-writer
       REFRESH_INTERVAL_S: "30"
@@ -253,13 +268,6 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: "8002"
       TZ: America/Chicago
-      SNOWFLAKE_ACCOUNT: ${SNOWFLAKE_ACCOUNT}
-      SNOWFLAKE_USER: ${SNOWFLAKE_USER}
-      SNOWFLAKE_PRIVATE_KEY_PATH: /app/snowflake_key.p8
-      SNOWFLAKE_PRIVATE_KEY_PASSPHRASE: ${SNOWFLAKE_PRIVATE_KEY_PASSPHRASE:-}
-      SNOWFLAKE_WAREHOUSE: ${SNOWFLAKE_WAREHOUSE:-CT_INGEST_WH}
-      SNOWFLAKE_ROLE: ${SNOWFLAKE_ROLE:-CT_INGEST_ROLE}
-      SNOWFLAKE_SNAPSHOT_DATABASE: ${SNOWFLAKE_SNAPSHOT_DATABASE:-ct_snapshots}
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
       # in .env can't override. Feeds write to their own target_schema database.
       CLICKHOUSE_HOST: clickhouse
@@ -270,7 +278,32 @@ services:
       CLICKHOUSE_SECURE: "false"
     volumes:
       - ./csnx-test-42670ac109b3.json:/app/credentials.json:ro
-      - ./snowflake_key.p8:/app/snowflake_key.p8:ro
+    restart: unless-stopped
+
+  ct-query:
+    build:
+      context: ./ct_query
+      dockerfile: Dockerfile
+    ports:
+      - "8003:8003"
+    depends_on:
+      ct-api:
+        condition: service_healthy
+    environment:
+      CT_API_URL: http://ct-api:8001/api/v1
+      CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
+      API_PORT: "8003"
+      CLIENT_REFRESH_INTERVAL_S: "30"
+      CATALOG_REFRESH_INTERVAL_S: "60"
+      # local ClickHouse fallback; the designated query/event connection from
+      # ct-api takes precedence when resolvable. Hardcoded (not ${...}) so the
+      # cloud values in .env can't override it.
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: ct
+      CLICKHOUSE_PASSWORD: ct_local_pw
+      CLICKHOUSE_DATABASE: ct_events
+      CLICKHOUSE_SECURE: "false"
     restart: unless-stopped
 
 volumes:

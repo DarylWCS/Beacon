@@ -28,3 +28,35 @@ def test_postgres_attributes():
     assert c.cloud_sql_instance == "p:r:i"
     assert c.db_data_name == "ct_data"
     assert c.db_password == "pgpw"
+
+
+def test_clickhouse_empty_port_falls_back_to_default():
+    # F7: a cleared UI port arrives as "" and must not raise ValueError.
+    c = ConnConfig({"conn_type": "clickhouse",
+                    "params": {"host": "ch", "port": "", "user": "ct", "database": "d"},
+                    "secrets": {}})
+    assert c.clickhouse_port == 8123
+
+
+def test_clickhouse_secure_defaults_false_when_absent():
+    # F6: an omitted 'secure' param must NOT silently enable TLS.
+    c = ConnConfig({"conn_type": "clickhouse",
+                    "params": {"host": "ch", "port": "8123", "user": "ct", "database": "d"},
+                    "secrets": {}})
+    assert c.clickhouse_secure is False
+
+
+def test_clickhouse_secure_string_false_is_false():
+    # A stored/serialized 'false' string must be honored (plain bool() would be True).
+    c = ConnConfig({"conn_type": "clickhouse",
+                    "params": {"host": "ch", "port": "8123", "user": "ct", "database": "d", "secure": "false"},
+                    "secrets": {}})
+    assert c.clickhouse_secure is False
+
+
+def test_clickhouse_secure_true_enables_tls():
+    for val in (True, "true", "1"):
+        c = ConnConfig({"conn_type": "clickhouse",
+                        "params": {"host": "ch", "port": "8123", "user": "ct", "database": "d", "secure": val},
+                        "secrets": {}})
+        assert c.clickhouse_secure is True

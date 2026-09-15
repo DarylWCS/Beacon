@@ -2,6 +2,24 @@
 attribute names the existing sinks/source read off the global Config."""
 
 
+def _as_int(value, default: int) -> int:
+    """Coerce a param to int, tolerating empty strings / None (a cleared UI
+    field arrives as '' and must not raise; fall back to the default)."""
+    if value is None or value == "":
+        return default
+    return int(value)
+
+
+def _as_bool(value, default: bool) -> bool:
+    """Coerce a param to bool. JSON booleans pass through; strings like
+    'false'/'0' are honored (plain bool('false') would be True)."""
+    if value is None or value == "":
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
 class ConnConfig:
     def __init__(self, resolved: dict) -> None:
         self.conn_type = resolved["conn_type"]
@@ -22,11 +40,13 @@ class ConnConfig:
             self.db_config_name = p.get("db", "")
         elif self.conn_type == "clickhouse":
             self.clickhouse_host = p.get("host", "")
-            self.clickhouse_port = int(p.get("port", 8123))
+            self.clickhouse_port = _as_int(p.get("port"), 8123)
             self.clickhouse_user = p.get("user", "")
             self.clickhouse_password = s.get("password", "")
             self.clickhouse_database = p.get("database", "default")
-            self.clickhouse_secure = bool(p.get("secure", True))
+            # Default to non-TLS (matches an unchecked "Secure" box); only a
+            # truthy 'secure' param turns on TLS.
+            self.clickhouse_secure = _as_bool(p.get("secure"), False)
         elif self.conn_type == "snowflake":
             self.snowflake_account = p.get("account", "")
             self.snowflake_user = p.get("user", "")

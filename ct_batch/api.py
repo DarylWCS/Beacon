@@ -24,6 +24,15 @@ from sources import REGISTRY
 logger = logging.getLogger(__name__)
 
 
+def _safe_detail(e: Exception) -> str:
+    """Operator-facing failure hint that does NOT echo the raw driver message.
+
+    Raw exception strings from DB drivers can contain host/DSN fragments; this
+    endpoint is reachable without the internal token (it is proxied for the UI),
+    so we return only the exception type and log the full detail server-side."""
+    return type(e).__name__
+
+
 class DiscoverRequest(BaseModel):
     source_config: dict = Field(default_factory=dict)
 
@@ -81,7 +90,7 @@ def build_app(scheduler: FeedScheduler, config, connection_client=None) -> FastA
             columns = source.discover_columns(body.source_config)
         except Exception as e:
             logger.exception("discover failed for source_type=%s", source_type)
-            raise HTTPException(502, f"source error: {e}")
+            raise HTTPException(502, f"source error: {_safe_detail(e)}")
         finally:
             try:
                 source.close()
@@ -124,7 +133,8 @@ def build_app(scheduler: FeedScheduler, config, connection_client=None) -> FastA
                 pass
             return {"ok": True, "detail": detail}
         except Exception as e:
-            return {"ok": False, "detail": str(e)}
+            logger.warning("connection test failed for conn_type=%s", cfg.conn_type, exc_info=True)
+            return {"ok": False, "detail": _safe_detail(e)}
 
     @app.post("/connections/discover")
     def discover_by_connection(body: ConnTestRequest):
@@ -138,7 +148,7 @@ def build_app(scheduler: FeedScheduler, config, connection_client=None) -> FastA
             columns = source.discover_columns(body.source_config)
         except Exception as e:
             logger.exception("discover failed for connection")
-            raise HTTPException(502, f"source error: {e}")
+            raise HTTPException(502, f"source error: {_safe_detail(e)}")
         finally:
             try:
                 source.close()

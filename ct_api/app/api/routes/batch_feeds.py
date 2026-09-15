@@ -15,6 +15,7 @@ from app.schemas.batch_feed import (
 router = APIRouter(prefix="/batch-feeds", tags=["batch-feeds"])
 
 VALID_TARGET_TYPES = ("postgres", "snowflake", "clickhouse")
+VALID_SOURCE_TYPES = ("db2",)
 
 
 def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
@@ -72,6 +73,8 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
     if data.target_connection_id:
         target_type = await _resolve_conn_type(db, data.target_connection_id)
 
+    if source_type not in VALID_SOURCE_TYPES:
+        raise HTTPException(400, f"source_type {source_type!r} is not a valid batch-feed source type")
     if target_type not in VALID_TARGET_TYPES:
         raise HTTPException(400, f"target_type {target_type!r} is not a valid batch-feed target type")
     if data.load_mode == "snapshot_append" and target_type not in ("snowflake", "clickhouse"):
@@ -126,7 +129,10 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
 
     new_load_mode = update_data.get("load_mode", feed.load_mode)
     new_watermark = update_data.get("watermark_column", feed.watermark_column)
+    new_source_type = update_data.get("source_type", feed.source_type)
     new_target_type = update_data.get("target_type", feed.target_type)
+    if new_source_type not in VALID_SOURCE_TYPES:
+        raise HTTPException(400, f"source_type {new_source_type!r} is not a valid batch-feed source type")
     if new_target_type not in VALID_TARGET_TYPES:
         raise HTTPException(400, f"target_type {new_target_type!r} is not a valid batch-feed target type")
     if new_load_mode == "incremental" and not new_watermark:

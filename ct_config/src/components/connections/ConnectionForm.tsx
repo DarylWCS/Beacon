@@ -31,6 +31,9 @@ export function ConnectionForm({ initial, onSubmit, submitting }: Props) {
     const secrets: Record<string, unknown> = {};
     for (const fd of spec) {
       const val = fields[fd.name];
+      // Checkboxes must always be sent as an explicit boolean, else an
+      // untouched (undefined) box would be dropped and the backend would guess.
+      if (fd.type === 'checkbox') { params[fd.name] = !!val; continue; }
       if (val === undefined || val === '') continue;
       (fd.secret ? secrets : params)[fd.name] = val;
     }
@@ -44,12 +47,17 @@ export function ConnectionForm({ initial, onSubmit, submitting }: Props) {
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // strip untouched masked secrets (empty string) so PATCH preserves them
     const out: Record<string, unknown> = {};
     for (const fd of spec) {
       const v = fields[fd.name];
-      if (fd.secret && (v === undefined || v === '')) continue;
-      if (v !== undefined) out[fd.name] = v;
+      // Checkboxes: always persist an explicit boolean (an unchecked box would
+      // otherwise be undefined and dropped, letting the backend default it).
+      if (fd.type === 'checkbox') { out[fd.name] = !!v; continue; }
+      // Skip empties: for secrets this preserves the stored value on PATCH; for
+      // number/text fields it avoids persisting '' (e.g. a cleared port, which
+      // would otherwise crash int() at run time — see conn_config._as_int).
+      if (v === undefined || v === '') continue;
+      out[fd.name] = v;
     }
     onSubmit({ name, description, conn_type: connType, enabled, fields: out });
   }
@@ -58,7 +66,14 @@ export function ConnectionForm({ initial, onSubmit, submitting }: Props) {
     <form onSubmit={handleSubmit} className="p-6 max-w-xl space-y-4">
       <div>
         <label className="block text-sm font-medium">Name</label>
-        <input className="border rounded px-2 py-1 w-full" value={name} onChange={(e) => setName(e.target.value)} required />
+        <input
+          className="border rounded px-2 py-1 w-full disabled:bg-gray-100 disabled:text-gray-500"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          disabled={!!initial}
+          title={initial ? 'Connection name is immutable; create a new connection to rename.' : undefined}
+          required
+        />
       </div>
       <div>
         <label className="block text-sm font-medium">Description</label>

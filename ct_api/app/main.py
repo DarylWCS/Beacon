@@ -7,7 +7,7 @@ from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, entity_trackers, entities, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
-    values, connections,
+    values, connections, settings, api_clients, api_datasets,
 )
 from app.api.routes.entities import close_ct_data_connector
 
@@ -46,6 +46,14 @@ async def lifespan(app: FastAPI):
         import logging
         logging.getLogger("ct_api").exception("connection seed failed (non-fatal)")
 
+    try:
+        from app.event_connection import refresh_event_clickhouse
+        async with async_session() as session:
+            await refresh_event_clickhouse(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("event clickhouse resolve failed (non-fatal)")
+
     yield
     await engine.dispose()
     await close_connector()
@@ -81,6 +89,9 @@ app.include_router(atlas_alerts.router, prefix="/api/v1")
 app.include_router(atlas_prefs.router, prefix="/api/v1")
 app.include_router(atlas_assistant.router, prefix="/api/v1")
 app.include_router(connections.router, prefix="/api/v1")
+app.include_router(settings.router, prefix="/api/v1")
+app.include_router(api_clients.router, prefix="/api/v1")
+app.include_router(api_datasets.router, prefix="/api/v1")
 
 
 @app.get("/health")

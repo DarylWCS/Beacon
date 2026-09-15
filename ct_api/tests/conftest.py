@@ -26,6 +26,9 @@ async def db_session():
             if name.startswith("atlas_")
             or name.startswith("batch_feed")
             or name == "connections"
+            or name == "app_settings"
+            or name == "api_clients"
+            or name == "api_datasets"
             or name in ("event_types", "event_fields", "metrics", "accumulators")
         ]
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=wanted))

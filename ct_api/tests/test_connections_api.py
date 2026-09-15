@@ -38,6 +38,27 @@ async def test_patch_blank_secret_preserves(client):
     assert r.json()["has_secret"]["password"] is True
 
 
+async def test_patch_same_name_is_allowed(client):
+    # Re-submitting the unchanged name (the UI always sends it) must not trip
+    # the rename guard.
+    body = {"name": "keep-name", "conn_type": "db2",
+            "fields": {"host": "h", "port": "50000", "database": "D", "user": "u", "password": "p"}}
+    cid = (await client.post("/api/v1/connections", json=body)).json()["id"]
+    r = await client.patch(f"/api/v1/connections/{cid}", json={"name": "keep-name", "fields": {"host": "h2"}})
+    assert r.status_code == 200, r.text
+    assert r.json()["params"]["host"] == "h2"
+
+
+async def test_patch_rename_rejected(client):
+    # F10: renaming is rejected (409) because connections may be referenced by
+    # name (e.g. CDC_SOURCE_CONNECTION); a silent rename would orphan that ref.
+    body = {"name": "orig-name", "conn_type": "db2",
+            "fields": {"host": "h", "port": "50000", "database": "D", "user": "u", "password": "p"}}
+    cid = (await client.post("/api/v1/connections", json=body)).json()["id"]
+    r = await client.patch(f"/api/v1/connections/{cid}", json={"name": "new-name"})
+    assert r.status_code == 409
+
+
 async def test_delete_blocked_when_referenced(client, db_session):
     # create a connection, attach to a feed, expect 409 on delete.
     #

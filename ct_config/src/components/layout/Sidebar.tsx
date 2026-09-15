@@ -10,6 +10,7 @@ import {
   Timer,
   Database,
   Plug,
+  KeyRound,
   GitBranch,
   ChevronLeft,
 } from 'lucide-react';
@@ -25,6 +26,7 @@ const navigation = [
   { name: 'Entities', to: '/entity-trackers', icon: Timer },
   { name: 'Batch Feeds', to: '/batch-feeds', icon: Database },
   { name: 'Connections', to: '/connections', icon: Plug },
+  { name: 'API Clients', to: '/api-clients', icon: KeyRound },
   { name: 'Pipeline', to: '/pipeline', icon: GitBranch },
 ];
 

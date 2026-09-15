@@ -49,14 +49,17 @@ def test_test_inline_clickhouse_ok(monkeypatch):
 
 
 def test_test_reports_failure(monkeypatch):
+    # F9: a failed test reports ok=False with only the exception TYPE, never the
+    # raw driver message (which can contain host/DSN fragments).
     class _BadSink(_FakeSink):
-        def open(self): raise RuntimeError("bad creds")
+        def open(self): raise RuntimeError("bad creds host=secret.internal pw=hunter2")
     monkeypatch.setitem(SINK_REGISTRY._classes, "clickhouse", _BadSink)
     c = _client(monkeypatch)
     r = c.post("/connections/test", json={"conn_type": "clickhouse", "params": {}, "secrets": {}})
     assert r.status_code == 200
     assert r.json()["ok"] is False
-    assert "bad creds" in r.json()["detail"]
+    assert r.json()["detail"] == "RuntimeError"
+    assert "hunter2" not in r.text and "secret.internal" not in r.text
 
 
 def test_test_missing_id_and_type_is_400(monkeypatch):

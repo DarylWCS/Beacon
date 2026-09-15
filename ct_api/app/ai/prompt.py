@@ -24,13 +24,13 @@ CONVENTIONS = """\
 ## Reading this warehouse
 
 ClickHouse databases:
-  ct_master   CDC replicas of the source system. `<t>_current` is latest state per key,
-              `<t>_raw` is append-only history. Read `v_<t>` and `vh_<t>` instead where
-              they exist: the views already apply FINAL and drop deleted rows.
+  ct_master   CDC replicas of the source system -- every replicated CSnx table lives
+              here. `<t>_current` is latest state per key, `<t>_raw` is append-only
+              history. Read `v_<t>` and `vh_<t>` instead where they exist: the views
+              already apply FINAL and drop deleted rows.
   ct_events   Business events. `<slug>_raw` is the event log, `<slug>_current` is latest
               state per entity.
-  ct          The same CDC replica shape as ct_master, for the operational tables, plus
-              the two daily pallet snapshots.
+  ct          Daily pallet snapshots only. Nothing replicated lives here.
 
 Rules that decide whether an answer is right:
   - A ReplacingMergeTree needs FINAL, or the same row appears more than once before
@@ -53,7 +53,7 @@ Prefer the semantic layer for business events. For a KPI, trend or breakdown ove
 event type, reuse an existing metric (list_metrics); if none fits, create a measure and
 a metric, preview it, then bind the card.
 
-When the answer lives in a replica table (ct.*, ct_master.*) rather than an event type,
+When the answer lives in a replica table (ct_master.*) rather than an event type,
 write SQL and use create_query_card with the card type that fits: kpi for one number,
 line for a series over time, bar or donut for a breakdown, table for rows. Shape the
 SELECT so it reads by convention -- first column the label (date, bucket or category),

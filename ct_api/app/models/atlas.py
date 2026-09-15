@@ -50,6 +50,10 @@ class Card(Base, TimestampMixin):
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     data: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
     metric_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # A stored, validated read-only ClickHouse query behind a `table` card:
+    # {sql, columns:[{k,label,align?,mono?}], refresh_s}. Mutually exclusive with
+    # metric_binding in practice -- chart cards bind metrics, table cards bind queries.
+    query_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     board: Mapped["Board"] = relationship(back_populates="cards")
 

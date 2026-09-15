@@ -1,0 +1,77 @@
+# Table name pattern -> business domain.
+#
+# The domain groups the prompt's table index and filters catalogue search. At 120+
+# tables a flat list is unreadable for the model and for a person; six groups of
+# twenty is not.
+#
+# Patterns are matched against the *table name* (not the database) in order, first
+# match wins, case-insensitive, `*` glob. Anything unmatched lands in `other`, which
+# is the signal to add a pattern here rather than to edit rows by hand.
+#
+# Loaded by scripts/ai_catalog_bootstrap.py. A domain set by a human in the Config UI
+# is never overwritten by a re-run.
+
+patterns:
+  # --- inbound: receiving, bookings, vendors
+  - ["*booking*", inbound]
+  - ["pr_*", inbound]
+  - ["*pallet_received*", inbound]
+  - ["*receipt*", inbound]
+  - ["*vendor*", inbound]
+  - ["*adj_reason*", inventory]
+
+  # --- outbound: demand, shipping, despatch
+  - ["*plan_ship*", outbound]
+  - ["shipment_*", outbound]
+  - ["*shipment*", outbound]
+  - ["*parcel*", outbound]
+  - ["*sourcing*", outbound]
+  - ["*order*", outbound]
+
+  # --- labour: work, people, standards
+  - ["*task*", labour]
+  - ["perform_a_pick*", labour]
+  - ["*assign*", labour]
+  - ["*employee*", labour]
+  - ["*stds*", labour]
+  - ["*forklift*", labour]
+
+  # --- inventory: stock, locations, movement
+  - ["*pallet*", inventory]
+  - ["*location*", inventory]
+  - ["*pickslot*", inventory]
+  - ["*pick_slot*", inventory]
+  - ["*section*", inventory]
+  - ["*area*", inventory]
+  - ["*aisle*", inventory]
+  - ["*container*", inventory]
+  - ["*adjust*", inventory]
+  - ["*movement*", inventory]
+  - ["*inventory*", inventory]
+  - ["*stock*", inventory]
+
+  # --- transport: carriers and routes
+  - ["*carrier*", transport]
+  - ["*route*", transport]
+
+  # --- master: reference data everything else joins to
+  - ["item_*", master]
+  - ["*item*", master]
+  - ["*customer*", master]
+  - ["*trader*", master]
+  - ["*validval*", master]
+  - ["*_master*", master]
+  - ["scct_*", master]
+
+  # --- finance
+  - ["*invoice*", finance]
+  - ["*retail*", finance]
+  - ["*cost*", finance]
+
+# Tables the assistant should never see. At 120+ tables, legacy and duplicate tables
+# are worse than absent: the model cannot tell a superseded table from a live one and
+# will happily query it. Matched the same way as the patterns above.
+hidden:
+  # The original schema-agnostic event table, superseded by the per-type <slug>_raw
+  # tables (docs/scaling-per-event-type.md). Holds 0 rows.
+  - "events"

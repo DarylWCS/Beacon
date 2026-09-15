@@ -27,6 +27,11 @@ class Config:
     flush_interval_s: float = field(default_factory=lambda: float(os.getenv("FLUSH_INTERVAL_S", "5")))
     max_buffered_rows: int = field(default_factory=lambda: int(os.getenv("MAX_BUFFERED_ROWS", "200000")))
 
+    # Tenant stamped on every replica row. The POC is single-tenant; the column exists
+    # (and leads every sorting key) so a second tenant does not mean rebuilding the
+    # tables. Keep it in step with ct_batch's TENANT_ID, which stamps the seed rows.
+    tenant_id: int = field(default_factory=lambda: int(os.getenv("TENANT_ID", "1")))
+
     # Config API (cdc feeds)
     ct_api_url: str = field(default_factory=lambda: os.getenv("CT_API_URL", "http://localhost:8001/api/v1"))
     refresh_interval_s: int = field(default_factory=lambda: int(os.getenv("REFRESH_INTERVAL_S", "30")))

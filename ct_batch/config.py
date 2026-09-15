@@ -47,3 +47,8 @@ class Config:
     clickhouse_password: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_PASSWORD", ""))
     clickhouse_database: str = field(default_factory=lambda: os.getenv("CLICKHOUSE_DATABASE", "default"))
     clickhouse_secure: bool = field(default_factory=lambda: os.getenv("CLICKHOUSE_SECURE", "true").lower() == "true")
+
+    # Tenant stamped on cdc seed rows. Must match the replica writers' TENANT_ID, or a
+    # seeded row and the change that supersedes it land under different sorting keys and
+    # the ReplacingMergeTree never collapses them.
+    tenant_id: int = field(default_factory=lambda: int(os.getenv("TENANT_ID", "1")))

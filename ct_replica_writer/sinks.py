@@ -1,7 +1,8 @@
 """ClickHouse sinks for the two replica tables.
 
 RawSink     -> <t>_raw      append-only MergeTree, every change row (only when keep_history)
-CurrentSink -> <t>_current  ReplacingMergeTree(_commitseq), latest row per key, deletes as is_deleted=1
+CurrentSink -> <t>_current  ReplacingMergeTree(_commitseq, is_deleted), latest row per key,
+                            deletes as is_deleted=1 and dropped by FINAL
 
 Both insert as JSONEachRow so the server parses the JSON-typed values from the stream
 (date/decimal strings, big integers) into the mapped column types, and both pass an
@@ -19,12 +20,18 @@ from loader import Feed
 from message import ReplicaRow, ch_datetime, map_row
 from schema import (
     CURRENT_META,
+    CURRENT_META_DDL,
     RAW_META,
+    RAW_META_DDL,
+    TENANT_COLUMN,
     _q,
     build_add_column,
+    build_add_meta_column,
     build_current_ddl,
     build_raw_ddl,
     current_table,
+    meta_columns,
+    meta_defs,
     raw_table,
 )
 
@@ -98,7 +105,7 @@ class _Sink:
         )
         return {r[0] for r in res.result_rows}
 
-    def _ensure(self, feed: Feed, table: str, ddl: list[str]) -> None:
+    def _ensure(self, feed: Feed, table: str, ddl: list[str], meta_ddl: dict[str, str]) -> None:
         """ddl[0] creates the table; the rest are views. Order matters: the table first,
         then any drift ALTERs, then the views -- ClickHouse fixes a view's column list at
         creation, so views must be (re)built after the table has all its columns."""
@@ -111,6 +118,20 @@ class _Sink:
             if col.target_column not in existing:
                 self._client.command(build_add_column(feed, table, col))
                 logger.info("Added column %s to %s.%s", col.target_column, feed.target_schema, table)
+        # plumbing drift: a table built by an older writer, missing tenant_id or _commit_ts.
+        # The ALTER keeps inserts working; only a rebuild can change the sorting key or the
+        # engine, so say so rather than letting the table look up to date.
+        stale = [(n, t) for n, t in meta_defs(feed, meta_ddl) if n not in existing]
+        for name, col_ddl in stale:
+            self._client.command(build_add_meta_column(feed, table, name, col_ddl))
+        if stale:
+            # `existing` is read after CREATE ... IF NOT EXISTS, so a missing plumbing
+            # column can only mean the table was already there and predates this writer.
+            logger.warning(
+                "%s.%s predates the current replica shape (added %s). Its sorting key and "
+                "engine are still the old ones -- rebuild it with scripts/rebuild_replica_tables.py",
+                feed.target_schema, table, ", ".join(n for n, _ in stale),
+            )
         for sql in views:
             self._client.command(sql)
 
@@ -142,21 +163,25 @@ class RawSink(_Sink):
     def ensure(self, feed: Feed) -> None:
         if not self.wants(feed):
             return
-        self._ensure(feed, raw_table(feed), build_raw_ddl(feed))
+        self._ensure(feed, raw_table(feed), build_raw_ddl(feed), RAW_META_DDL)
 
     def insert(self, feed: Feed, items: list[tuple[str, ReplicaRow]]) -> int:
         if not items:
             return 0
         ordered = sorted(items, key=lambda it: it[1].seq)
+        meta = meta_columns(feed, RAW_META)
         rows = []
         for _, r in ordered:
             d = map_row(feed, r)
+            if TENANT_COLUMN in meta:
+                d[TENANT_COLUMN] = self._cfg.tenant_id
             d["_op"] = r.op
             d["_commitseq"] = r.commitseq
             d["_intentseq"] = r.intentseq
+            d["_commit_ts"] = ch_datetime(r.commit_ts)
             d["_captured_at"] = ch_datetime(r.captured_at)
             rows.append(d)
-        columns = [c.target_column for c in feed.columns] + list(RAW_META)
+        columns = [c.target_column for c in feed.columns] + meta
         self._insert(feed, raw_table(feed), columns, rows, [m for m, _ in items])
         return len(rows)
 
@@ -171,20 +196,24 @@ class CurrentSink(_Sink):
         return current_table(feed)
 
     def ensure(self, feed: Feed) -> None:
-        self._ensure(feed, current_table(feed), build_current_ddl(feed))
+        self._ensure(feed, current_table(feed), build_current_ddl(feed), CURRENT_META_DDL)
 
     def insert(self, feed: Feed, items: list[tuple[str, ReplicaRow]]) -> int:
         if not items:
             return 0
         latest = collapse_latest([r for _, r in items], feed.primary_key_columns, lambda r: map_row(feed, r))
+        meta = meta_columns(feed, CURRENT_META)
         rows = []
         for r in sorted(latest, key=lambda r: r.seq):
             d = map_row(feed, r)
+            if TENANT_COLUMN in meta:
+                d[TENANT_COLUMN] = self._cfg.tenant_id
             d["_commitseq"] = r.commitseq
             d["is_deleted"] = 1 if r.op == "D" else 0
+            d["_commit_ts"] = ch_datetime(r.commit_ts)
             d["_captured_at"] = ch_datetime(r.captured_at)
             rows.append(d)
-        columns = [c.target_column for c in feed.columns] + list(CURRENT_META)
+        columns = [c.target_column for c in feed.columns] + meta
         # token from the *uncollapsed* message ids so a retry of the same Redis batch matches
         self._insert(feed, current_table(feed), columns, rows, [m for m, _ in items])
         return len(rows)

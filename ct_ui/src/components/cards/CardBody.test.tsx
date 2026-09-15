@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react'
 import { CardBody } from './CardBody'
 import type { Card } from '../../types/card'
 import * as hook from '../../hooks/useMetricValue'
+import * as queryHook from '../../hooks/useCardQuery'
 
 function card(type: Card['type'], data: Card['data']): Card {
   return { id: 'c1', key: 'k', type, title: 'T', span: type === 'kpi' || type === 'donut' ? 1 : 2, position: 0, data }
@@ -69,5 +70,53 @@ describe('CardBody binding states', () => {
   it('still shows coming-soon for a bound table card', () => {
     render(<CardBody card={makeCard({ type: 'table', metric_binding: { metric_id: 'm', window: '24h', bucket: '1h' } })} />)
     expect(screen.getByTestId('card-coming-soon')).toBeInTheDocument()
+  })
+})
+
+describe('CardBody query-bound cards', () => {
+  const binding = { sql: 'SELECT 1', refresh_s: 60 }
+
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    vi.spyOn(hook, 'useMetricValue').mockReturnValue({
+      data: undefined, isLoading: true, isError: false,
+    } as ReturnType<typeof hook.useMetricValue>)
+  })
+
+  it('routes a query-bound kpi to the live query wrapper and draws the shaped data', () => {
+    vi.spyOn(queryHook, 'useCardQuery').mockReturnValue({
+      data: { value: '1,200', unit: 'tasks', delta: 20, deltaLabel: 'vs yesterday', spark: [], good: 'up', foot: 'Open tasks' },
+      isLoading: false, isError: false, error: null,
+    } as unknown as ReturnType<typeof queryHook.useCardQuery>)
+    render(<CardBody card={makeCard({ type: 'kpi', query_binding: binding })} />)
+    expect(screen.getByText('1,200')).toBeInTheDocument()
+    expect(screen.getByText('Open tasks')).toBeInTheDocument()
+  })
+
+  it('shows the loading state while a query-bound bar card fetches', () => {
+    vi.spyOn(queryHook, 'useCardQuery').mockReturnValue({
+      data: undefined, isLoading: true, isError: false, error: null,
+    } as unknown as ReturnType<typeof queryHook.useCardQuery>)
+    render(<CardBody card={makeCard({ type: 'bar', query_binding: binding })} />)
+    expect(screen.getByTestId('query-loading')).toBeInTheDocument()
+  })
+
+  it('surfaces the server message when the stored query no longer fits', () => {
+    vi.spyOn(queryHook, 'useCardQuery').mockReturnValue({
+      data: undefined, isLoading: false, isError: true, error: new Error('no longer fits a bar card'),
+    } as unknown as ReturnType<typeof queryHook.useCardQuery>)
+    render(<CardBody card={makeCard({ type: 'bar', query_binding: binding })} />)
+    expect(screen.getByTestId('query-error')).toHaveTextContent('no longer fits a bar card')
+  })
+
+  it('prefers the query binding when a card carries both bindings', () => {
+    vi.spyOn(queryHook, 'useCardQuery').mockReturnValue({
+      data: { segments: [{ name: 'A', value: 60 }, { name: 'B', value: 40 }] },
+      isLoading: false, isError: false, error: null,
+    } as unknown as ReturnType<typeof queryHook.useCardQuery>)
+    render(<CardBody card={makeCard({ type: 'donut', query_binding: binding,
+      metric_binding: { metric_id: 'm', window: '24h', bucket: '1h', group_by: 'Warehouse' } })} />)
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(screen.queryByTestId('card-loading')).toBeNull()
   })
 })

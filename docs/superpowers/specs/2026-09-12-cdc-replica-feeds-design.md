@@ -5,6 +5,7 @@
 **Owner:** Daryl
 **Related:**
 - Artifact: *Control Tower Feed Architecture* v0.9 (9 Sep 2026) — this design implements its steps 1 and 5
+- *ClickHouse Database Architecture v1.0* (15 Sep 2026) — supersedes v0.9 on one point: a change history is kept on **every** captured table, reference tables included
 - `2026-05-13-clickhouse-batch-sink-design.md` (the `ClickHouseSink` this extends)
 - `2026-06-27-per-event-type-router-design.md` (stream / consumer-group patterns reused here)
 - `2026-06-27-current-state-tables-design.md` (`_raw` / `_current` naming)
@@ -82,7 +83,7 @@ New columns on `batch_feeds`:
 
 | Column | Type | Default | Meaning |
 |---|---|---|---|
-| `keep_history` | boolean not null | `true` | Whether `ct-replica-raw` writes this table. `false` for the 65 flat reference tables in v0.9. |
+| `keep_history` | boolean not null | `true` | Whether `ct-replica-raw` writes this table. Architecture v1.0 (15 Sep 2026) keeps a history on every captured table, so this is `true` everywhere today. The column stays as an escape hatch for a table that later proves not to need one. |
 | `retention_months` | integer null | `36` in UI | TTL on `_raw`. `NULL` = no TTL. |
 
 Constraint changes:
@@ -155,17 +156,19 @@ Type mapping and identifier quoting reuse `_to_clickhouse_type` / `_q` from `ct_
 
 ```sql
 CREATE TABLE IF NOT EXISTS `ct_master`.`scwt_task_raw` (
+  `tenant_id`    UInt16 DEFAULT 1,
   <mapped columns>,
   `_op`          LowCardinality(String),      -- I | U | D | R (R = seed row)
   `_commitseq`   UInt128,
   `_intentseq`   UInt128,
-  `_captured_at` DateTime64(3),
+  `_commit_ts`   DateTime64(3),               -- IBMSNAP_UOW.IBMSNAP_LOGMARKER, UTC
+  `_captured_at` DateTime64(3),               -- when the poller read the CD row
   `_ingested_at` DateTime DEFAULT now()
 )
 ENGINE = MergeTree
-PARTITION BY toYYYYMM(_captured_at)
-ORDER BY (<pk cols>, _commitseq, _intentseq)
-TTL toDateTime(_captured_at) + INTERVAL 36 MONTH          -- from retention_months; omitted when NULL
+PARTITION BY toYYYYMM(_commit_ts)
+ORDER BY (tenant_id, <pk cols>, _commitseq, _intentseq)
+TTL toDateTime(_commit_ts) + INTERVAL 36 MONTH            -- from retention_months; omitted when NULL
 SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE VIEW IF NOT EXISTS `ct_master`.`vh_scwt_task` AS
@@ -176,17 +179,19 @@ SELECT * FROM `ct_master`.`scwt_task_raw` ORDER BY _commitseq, _intentseq;
 
 ```sql
 CREATE TABLE IF NOT EXISTS `ct_master`.`scwt_task_current` (
+  `tenant_id`    UInt16 DEFAULT 1,
   <mapped columns>,
   `_commitseq`   UInt128,                     -- version
   `is_deleted`   UInt8 DEFAULT 0,
+  `_commit_ts`   DateTime64(3),
   `_captured_at` DateTime64(3)
 )
-ENGINE = ReplacingMergeTree(_commitseq)
-ORDER BY (<pk cols>)
+ENGINE = ReplacingMergeTree(_commitseq, is_deleted)
+ORDER BY (tenant_id, <pk cols>)
 SETTINGS non_replicated_deduplication_window = 1000;
 
 CREATE VIEW IF NOT EXISTS `ct_master`.`v_scwt_task` AS
-SELECT * EXCEPT (_commitseq, _captured_at, is_deleted)
+SELECT * EXCEPT (_commitseq, _commit_ts, _captured_at, is_deleted)
 FROM `ct_master`.`scwt_task_current` FINAL
 WHERE is_deleted = 0;
 ```
@@ -194,6 +199,12 @@ WHERE is_deleted = 0;
 The 10-byte `IBMSNAP_*SEQ` values become `UInt128` via `int.from_bytes(b, "big")` (80 bits; fits). v0.9 confirmed ClickHouse accepts `UInt128` as an RMT version on 9 September.
 
 A `D` row lands in `_current` as the row image with `is_deleted = 1` and the delete's `commitseq`, so it wins the version contest and `v_<t>` hides it. It also lands in `_raw` as an ordinary row with `_op = 'D'`, so history keeps the when and the what.
+
+`is_deleted` is the engine's **second argument**, not merely a column the view filters on (changed 15 Sep 2026). ClickHouse then drops a key whose winning row is a delete: `FINAL` is right on its own, `OPTIMIZE ... FINAL CLEANUP` can reclaim the tombstones, and anything reading `_current FINAL` without knowing the convention still gets the correct answer. The `WHERE is_deleted = 0` in `v_<t>` stays as a second line of defence.
+
+**Tenancy** (added 15 Sep 2026). `tenant_id UInt16 DEFAULT 1` leads the column list and the sorting key of both tables. Every row today is tenant 1, written from `TENANT_ID` on the replica writers and on `ct-batch`, which stamps the seed rows — the two must agree, or a seed row and the change that supersedes it sort under different keys and never collapse. A constant key prefix costs nothing to store or scan, and adding it later would mean rebuilding the whole estate. A feed whose source table maps its own `tenant_id` column keeps that column: the writer adds no plumbing copy and leaves it out of the key prefix.
+
+**Commit time** (added 15 Sep 2026). `_commit_ts` is `IBMSNAP_UOW.IBMSNAP_LOGMARKER` for the row's `IBMSNAP_COMMITSEQ`, joined in by the poller, and it is what `_raw` partitions and expires by. `_captured_at` stays as the poll time, so `_captured_at - _commit_ts` is end-to-end capture lag. The join is `LEFT OUTER`: Capture prunes `IBMSNAP_UOW` on the same retention as the CD tables (10080 minutes on CLICKS, autoprune on), so a miss is rare, and a missed row falls back to poll time rather than losing the change. `IBMSNAP_LOGMARKER` carries no zone and is written in the source server's local time; CLICKS runs at `CURRENT TIMEZONE = 0`, so it is already UTC — check that before pointing the service at a server in another zone.
 
 **The version tie.** Two changes to the same row inside one transaction share a `commitseq` and differ only in `intentseq`; RMT takes one version column. Two rules make `_commitseq` sufficient: the poller never splits a commit across batches (decision 4), and `ct-replica-current` **collapses rows per primary key within a batch**, keeping the one with the highest `(commitseq, intentseq)`. `_raw` keeps every row; only `_current` collapses.
 
@@ -218,7 +229,7 @@ Persisted offsets turn the event path from effectively at-most-once (restart -> 
 | v0.9 said | This design | Why |
 |---|---|---|
 | 51 streams: one per history table, one shared for reference | One stream `ct.replica` | One consumer group to create, one lag to watch, one MAXLEN to size. The cost is shared backpressure: an `ITEM_MOVEMENT` burst delays a code-table row by seconds. Per-table buffering in the writer recovers most of the isolation that mattered (insert size). If true isolation is needed later, `ct-router`'s pattern splits `ct.replica` into `ct.replica.<table>` without touching the poller. |
-| `_current` maintained by a materialized view off `_raw` | Two independent subscribers | An MV requires `_raw` to exist for every table — but 65 reference tables are meant to have *no* `_raw`. Two subscribers give `_current` for all 115 and `_raw` for the 50 that keep history, with `keep_history` as the only switch. Cost: every row is read from Redis twice, and the two tables converge within one flush interval rather than atomically. |
+| `_current` maintained by a materialized view off `_raw` | Two independent subscribers | Written when v0.9 gave 65 reference tables no `_raw` at all, which an MV cannot express. **Architecture v1.0 withdrew that**: every captured table now has `_raw`, so this reason no longer holds and the MV is a live option again — see item 6 under *Decisions taken here that you should overrule if wrong*. The two subscribers stay for now because they are built, and because they keep `keep_history` working as a per-table switch. Cost: every row is read from Redis twice, and the two tables converge within one flush interval rather than atomically. An MV would make `_raw` the single source of truth and `_current` rebuildable from it. |
 | Offsets "must be persisted" | Redis hash, commit-aligned | Concrete mechanism; see decision 4. |
 
 ## Guarantees and failure modes
@@ -264,7 +275,7 @@ Delivery is **at-least-once end to end**; every sink is idempotent; a stored off
 - `ct_replica_writer/tests/`: `TableBuffer` flush rules (size, age, global cap, largest-first), per-PK collapse, DDL builders (pk non-nullable, TTL present/absent, dedup window), message codec (hex -> `UInt128`), dedup-token stability. Pure functions, pytest, no I/O — the `ct_writer` test style.
 - `ct_csnx/tests/` (first tests in this service): commit-boundary trimming including the single-large-commit case; offset encode/decode; deterministic `event_id`.
 - `ct_batch/tests/`: `cdc` seed body — version 0, op `R`, refuses when tables missing.
-- Integration, manual, against `CLICKS`: v0.9 step 6 — pilot `SCWT_TASK`, success is `v_scwt_task` matching a fresh `SELECT` from DB2 in row count and a sampled checksum, and `vh_scwt_task` showing the seed rows followed by live changes. Then one reference table with `keep_history = false` to prove the `_current`-only path.
+- Integration, manual, against `CLICKS`: v0.9 step 6 — pilot `SCWT_TASK`, success is `v_scwt_task` matching a fresh `SELECT` from DB2 in row count and a sampled checksum, and `vh_scwt_task` showing the seed rows followed by live changes. The `_current`-only path (`keep_history = false`) is no longer used by any feed under Architecture v1.0; keep one unit test over it so the switch does not rot.
 
 ## Decisions taken here that you should overrule if wrong
 
@@ -272,7 +283,10 @@ Delivery is **at-least-once end to end**; every sink is idempotent; a stored off
 2. Offsets in Redis, not Postgres.
 3. Seed rows are written to `_raw` as `_op = 'R'` when history is kept.
 4. Default `retention_months` 36 in the UI; `NULL` allowed.
-5. `_raw` partitions by `_captured_at` until the UOW join gives real commit time.
+5. ~~`_raw` partitions by `_captured_at` until the UOW join gives real commit time.~~ **Done 15 Sep 2026**: the poller joins `IBMSNAP_UOW`, `_commit_ts` carries the commit time, and `_raw` partitions and expires by it.
+6. Two subscribers rather than a materialized view from `_raw` to `_current`. The original reason went away with Architecture v1.0 — every captured table now has `_raw`, so an MV can express the whole estate. Keeping the subscribers is now a choice about rebuildability: an MV makes `_raw` the single source of truth and `_current` a disposable table you can drop and backfill, which the two-subscriber shape does not give you. Revisit before the remaining 112 tables are registered, not after.
+7. `tenant_id` is a fixed `UInt16` stamped from config, not a value carried per row from the source. Nothing in CSnx identifies a tenant, so the alternative is a column that is always 1 while pretending otherwise. Revisit when a second tenant's data actually arrives, at which point the writers need a per-feed tenant rather than a per-deployment one.
+8. Seed rows get `_commit_ts = _captured_at = the seed time`. A seed row describes no single commit, so the whole seed shares one `_raw` partition and ages out together. The alternative — the source row's own `maint_date`/`maint_time` — is inconsistent across tables and would scatter one seed over years of partitions.
 
 ## Alternatives considered
 

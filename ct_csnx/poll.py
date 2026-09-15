@@ -1,6 +1,13 @@
 """Pure helpers for the CD-table poll loop. No I/O, so they are unit-testable on the host."""
 
+from datetime import datetime
+
 OP_MAP = {"I": "c", "U": "u", "D": "d"}
+
+# Alias the poll query gives IBMSNAP_UOW.IBMSNAP_LOGMARKER -- the commit time of the
+# transaction the CD row belongs to. In the IBMSNAP_ namespace so it can never collide
+# with a registered source column.
+COMMIT_TS_COLUMN = "IBMSNAP_COMMIT_TS"
 
 
 def serialize(val):
@@ -39,6 +46,30 @@ def after_image(row: dict, data_columns: list[str]) -> dict:
     return {col: serialize(row.get(col)) for col in data_columns}
 
 
+def commit_ts_iso(row: dict, fallback_iso: str) -> str:
+    """Commit time of the row's transaction, as a UTC ISO-8601 string.
+
+    IBMSNAP_UOW.IBMSNAP_LOGMARKER is a DB2 TIMESTAMP with no zone; it is written in the
+    source server's local time, and CLICKS runs with CURRENT TIMEZONE = 0, so the value
+    is already UTC. (Check with `SELECT CURRENT TIMEZONE FROM SYSIBM.SYSDUMMY1` before
+    pointing the service at a server in another zone.)
+
+    Capture prunes IBMSNAP_UOW on the same retention as the CD tables, so the join misses
+    only rows whose UOW record went early. Those fall back to poll time -- late by however
+    long the row sat unread, but never in the future and never NULL.
+    """
+    value = row.get(COMMIT_TS_COLUMN)
+    if value is None:
+        return fallback_iso
+    if isinstance(value, datetime):
+        return value.isoformat(timespec="milliseconds").replace("+00:00", "") + "Z"
+    # ibm_db hands back a string for some drivers: 'YYYY-MM-DD HH:MM:SS.ffffff'
+    text = str(value).strip().replace(" ", "T")
+    if not text:
+        return fallback_iso
+    return text[:23] + "Z" if len(text) > 23 else text + "Z"
+
+
 def build_replica_message(
     feed_id: str,
     source_schema: str,
@@ -66,6 +97,7 @@ def build_replica_message(
         "op": op,
         "commitseq": row["IBMSNAP_COMMITSEQ"].hex(),
         "intentseq": row["IBMSNAP_INTENTSEQ"].hex(),
+        "commit_ts": commit_ts_iso(row, captured_at_iso),
         "captured_at": captured_at_iso,
         "row": image,
     }

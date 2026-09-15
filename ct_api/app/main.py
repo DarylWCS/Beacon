@@ -6,7 +6,8 @@ from app.models import Base
 from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, batch_feeds,
-    atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_groups,
+    atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
+    atlas_groups,
     values,
 )
 
@@ -28,6 +29,27 @@ async def lifespan(app: FastAPI):
                 "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS metric_binding JSON")
         except Exception:
             pass
+        # Beacon assistant (see alembic/versions/004_ai_catalog_and_chat.py). create_all
+        # above makes the new ai_*/atlas_chat_* tables; these add the column it cannot add
+        # to an existing table, plus Postgres-only search accelerators. The catalogue is
+        # ranked in Python (app/ai/search.py), so the GIN indexes are an optimisation and
+        # their absence on SQLite changes nothing.
+        for sql in (
+            "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
+            "CREATE INDEX IF NOT EXISTS ai_catalog_tables_search_idx "
+            "ON ai_catalog_tables USING gin (to_tsvector('english', search_text))",
+            "CREATE INDEX IF NOT EXISTS ai_catalog_columns_search_idx "
+            "ON ai_catalog_columns USING gin (to_tsvector('english', search_text))",
+            "CREATE INDEX IF NOT EXISTS ai_query_examples_search_idx "
+            "ON ai_query_examples USING gin (to_tsvector('english', search_text))",
+            # One default provider, enforced by the database rather than by app code.
+            "CREATE UNIQUE INDEX IF NOT EXISTS ai_providers_one_default_idx "
+            "ON ai_providers (is_default) WHERE is_default",
+        ):
+            try:
+                await conn.exec_driver_sql(sql)
+            except Exception:
+                pass
         # batch_feeds: cdc load mode (see alembic/versions/002_cdc_replica_feeds.py).
         # Each statement is idempotent or tolerates re-run; ADD CONSTRAINT after a
         # DROP IF EXISTS raises on a concurrent second boot, which the except swallows.
@@ -88,6 +110,7 @@ app.include_router(atlas_groups.router, prefix="/api/v1")
 app.include_router(atlas_alerts.router, prefix="/api/v1")
 app.include_router(atlas_prefs.router, prefix="/api/v1")
 app.include_router(atlas_assistant.router, prefix="/api/v1")
+app.include_router(atlas_assistant_stream.router, prefix="/api/v1")
 
 
 @app.get("/health")

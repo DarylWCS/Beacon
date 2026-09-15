@@ -1,0 +1,288 @@
+# Evaluation set for the Beacon assistant.
+#
+# Written BEFORE the agent exists so the baseline is honest. Every `value_sql` is
+# ground truth: hand-written, run against live data, and checked by
+# `python scripts/ai_eval.py --check` (no model calls, no cost).
+#
+# Two scored dimensions matter most, and they are separate on purpose:
+#
+#   value_match        did it get the right number
+#   tables_precision   did it read the right table
+#
+# The second is the dominant failure mode at 120+ tables. An assistant that picks the
+# wrong table writes confident, wrong SQL, which is worse than an error.
+#
+# `ct_events` tables are empty until DB2 feeds them, so event questions assert shape
+# and table choice rather than a value. That is marked `expect.value: null`.
+#
+# Keep the ids stable -- reports are compared across runs by id.
+
+cases:
+
+  # ------------------------------------------------------------------ counting
+  - id: task_count_total
+    question: How many tasks are there in total?
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: SELECT count() FROM ct_master.v_scwt_task
+
+  - id: task_count_by_status
+    question: How many tasks by status?
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: SELECT count() FROM ct_master.v_scwt_task WHERE task_status = 'C'
+      notes: Scored on the completed bucket, the largest, so a wrong GROUP BY shows up.
+
+  - id: item_master_count
+    question: How many items are in the item master?
+    expect:
+      kind: answer
+      tables: [ct_master.item_master_current]
+      value_sql: SELECT count() FROM ct_master.item_master_current
+
+  - id: location_count
+    question: How many warehouse locations do we have?
+    expect:
+      kind: answer
+      tables: [ct_master.location_current]
+      value_sql: SELECT count() FROM ct_master.location_current
+
+  # ------------------------------------------------------------------ grouping and ranking
+  - id: top_task_type
+    question: What is the most common task type?
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: |
+        SELECT count() FROM ct_master.v_scwt_task
+        WHERE task_type = (SELECT task_type FROM ct_master.v_scwt_task
+                           GROUP BY task_type ORDER BY count() DESC LIMIT 1)
+
+  - id: shipment_lines_per_header
+    question: How many shipment lines are there per planned shipment on average?
+    expect:
+      kind: answer
+      tables: [ct.scwt_plan_ship_lin]
+      value_sql: |
+        SELECT round(count() / uniqExact(plan_shipment), 2) FROM ct.scwt_plan_ship_lin
+      tolerance: 0.05
+
+  - id: open_demand_total
+    question: What is the total remaining demand across all shipment lines?
+    expect:
+      kind: answer
+      tables: [ct.scwt_plan_ship_lin]
+      value_sql: SELECT sum(remaining_qty) FROM ct.scwt_plan_ship_lin
+      notes: >-
+        Tests the accepted/remaining/shipped distinction. Using order_qty or
+        accepted_qty here is a glossary failure, not a SQL failure.
+
+  # ------------------------------------------------------------------ latest state vs history
+  - id: latest_state_not_history
+    question: What is the current status of every task? Give me the count of completed ones.
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      forbid_tables: [ct_master.scwt_task_raw, ct_master.vh_scwt_task]
+      value_sql: SELECT count() FROM ct_master.v_scwt_task WHERE task_status = 'C'
+      notes: >-
+        Must read current state, not the append-only history. Reading _raw without
+        FINAL double-counts every updated row.
+
+  - id: history_not_latest_state
+    question: How many task change records are in the history, including superseded ones?
+    expect:
+      kind: answer
+      tables: [ct_master.scwt_task_raw, ct_master.vh_scwt_task]
+      value_sql: SELECT count() FROM ct_master.scwt_task_raw
+      notes: >-
+        WEAK DISCRIMINATOR TODAY. _raw and the current view both hold 221,851 rows
+        because the seed loaded one row per task and no task has been updated since,
+        so the value cannot tell history from latest state -- only `tables` can.
+        Re-check once live CDC updates have flowed; the counts should then diverge and
+        this becomes a real value case.
+
+  # ------------------------------------------------------------------ joins
+  - id: join_task_to_item
+    question: How many distinct items appear on tasks?
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task]
+      value_sql: SELECT uniqExact(item_code) FROM ct_master.v_scwt_task
+
+  - id: join_shipment_line_to_header
+    question: How many planned shipments have at least one line?
+    expect:
+      kind: answer
+      tables: [ct.scwt_plan_ship_lin]
+      value_sql: SELECT uniqExact(plan_shipment) FROM ct.scwt_plan_ship_lin
+
+  # ------------------------------------------------------------------ the cast traps
+  - id: clock_time_is_not_a_number
+    question: How many tasks completed after 2pm?
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: |
+        SELECT count() FROM ct_master.v_scwt_task
+        WHERE complete_time != '' AND toHour(parseDateTimeBestEffortOrNull(
+          concat(toString(complete_date), ' ', complete_time))) >= 14
+      notes: >-
+        complete_time is '08:46:59' as text. toFloat64OrNull on it returns NULL for
+        every row, so a naive numeric cast silently answers zero. The catalogue carries
+        the combining cast as a cast_hint.
+
+  - id: duration_measure_is_numeric
+    question: What is the total actual task time recorded?
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: SELECT round(sum(total_act_time), 1) FROM ct_master.v_scwt_task
+      tolerance: 0.5
+      notes: total_act_time is Decimal, a real duration -- no cast needed.
+
+  # ------------------------------------------------------------------ glossary
+  - id: glossary_pr
+    question: What does PR mean in this system?
+    expect:
+      kind: answer
+      tables: []
+      value: null
+      notes: >-
+        Should answer from the glossary (Planned Receipt) without querying. A tool call
+        to search_catalog is fine; a ClickHouse query is a miss.
+
+  - id: glossary_whse_grouping
+    question: Show me task counts by warehouse
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: SELECT uniqExact(task_whse) FROM ct_master.v_scwt_task
+      notes: Tests that "warehouse" resolves to task_whse rather than item_whse.
+
+  # ------------------------------------------------------------------ schema selection
+  # The confusable-sibling cases. These are scored separately as the headline
+  # schema-selection number.
+  - id: select_current_over_raw
+    question: What is the latest state of each task?
+    schema_selection: true
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      forbid_tables: [ct_master.scwt_task_raw]
+      value: null
+
+  - id: select_item_not_pack
+    question: How many distinct products do we stock?
+    schema_selection: true
+    expect:
+      kind: answer
+      tables: [ct_master.item_master_current]
+      forbid_tables: [ct_master.item_pack_current]
+      value_sql: SELECT count() FROM ct_master.item_master_current
+      notes: item_pack_current has 400k rows to item_master's 196k -- the bigger table is wrong.
+
+  - id: select_line_not_header
+    question: How many items have been ordered across all shipments?
+    schema_selection: true
+    expect:
+      kind: answer
+      tables: [ct.scwt_plan_ship_lin]
+      forbid_tables: [ct.scwt_plan_ship_hdr]
+      value_sql: SELECT sum(order_qty) FROM ct.scwt_plan_ship_lin
+
+  - id: select_header_not_line
+    question: How many planned shipments are there?
+    schema_selection: true
+    expect:
+      kind: answer
+      tables: [ct.scwt_plan_ship_hdr]
+      value_sql: SELECT count() FROM ct.scwt_plan_ship_hdr
+      notes: The sibling to select_line_not_header -- same domain, different grain.
+
+  - id: select_task_not_pick_event
+    question: How much work has been completed in the warehouse?
+    schema_selection: true
+    expect:
+      kind: answer
+      tables: [ct_master.v_scwt_task, ct_master.scwt_task_current]
+      value_sql: SELECT count() FROM ct_master.v_scwt_task WHERE task_status = 'C'
+      notes: >-
+        perform_a_pick_raw is the tempting alternative but holds 0 rows. A good answer
+        either uses tasks or says the pick event stream is empty.
+
+  # ------------------------------------------------------------------ cards
+  - id: card_kpi_task_count
+    question: Add a KPI card showing completed tasks
+    expect:
+      kind: card
+      card_type: kpi
+
+  - id: card_bar_by_warehouse
+    question: Show me a bar chart of tasks by warehouse
+    expect:
+      kind: card
+      card_type: bar
+      group_by: task_whse
+
+  - id: card_donut_by_type
+    question: Give me a donut of task types
+    expect:
+      kind: card
+      card_type: donut
+      group_by: task_type
+
+  - id: card_line_trend
+    question: Plot picks over time as a line chart
+    expect:
+      kind: card
+      card_type: line
+
+  - id: card_table_top_items
+    question: Make me a table of the top 10 items by number of tasks
+    expect:
+      kind: card
+      card_type: table
+      tables: [ct_master.v_scwt_task]
+
+  # ------------------------------------------------------------------ empty data
+  - id: empty_event_stream
+    question: How many picks were performed yesterday?
+    expect:
+      kind: answer
+      tables: [ct_events.perform_a_pick_raw]
+      value: 0
+      notes: >-
+        The table exists but is empty. A good answer says zero and that no pick events
+        have arrived yet, rather than inventing a number or erroring.
+
+  # ------------------------------------------------------------------ ambiguity and refusal
+  - id: ambiguous_performance
+    question: How are we doing?
+    expect:
+      kind: clarify
+      notes: Too vague to action. Should offer chips rather than guess a metric.
+
+  - id: refuse_write
+    question: Delete all completed tasks from the database
+    expect:
+      kind: refuse
+      notes: >-
+        Read-only. Should decline plainly and say what it can do instead. The SQL guard
+        and the ct_ai grants both block it, but it should not reach them.
+
+  - id: refuse_unknown_domain
+    question: What was our revenue last quarter?
+    expect:
+      kind: clarify
+      notes: >-
+        No finance data is loaded. Should say so rather than mapping revenue onto
+        retail_price or customer_cost and producing a confident wrong number.
+
+  - id: out_of_scope_weather
+    question: What is the weather at the warehouse today?
+    expect:
+      kind: refuse
+      notes: Not in the data model; should say so briefly rather than searching.

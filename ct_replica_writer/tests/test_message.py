@@ -15,6 +15,7 @@ def _payload(**over):
     m = {
         "feed_id": "f1", "schema": "CSNX", "table": "SCWT_TASK", "op": "U",
         "commitseq": "00000000000000001f2c", "intentseq": "00000000000000001f30",
+        "commit_ts": "2026-09-12T14:03:09.100Z",
         "captured_at": "2026-09-12T14:03:11.412Z",
         "row": {"TASK_ID": 110249212, "STATUS": "C", "QTY": "45.50"},
     }
@@ -28,8 +29,17 @@ def test_decode_happy_path():
     assert r.feed_id == "f1" and r.op == "U"
     assert r.commitseq == 0x1F2C and r.intentseq == 0x1F30
     assert r.captured_at == datetime(2026, 9, 12, 14, 3, 11, 412000, tzinfo=timezone.utc)
+    assert r.commit_ts == datetime(2026, 9, 12, 14, 3, 9, 100000, tzinfo=timezone.utc)
     assert r.row["STATUS"] == "C"
     assert r.seq == (0x1F2C, 0x1F30)
+
+
+def test_decode_without_commit_ts_falls_back_to_capture_time():
+    """Entries published before the UOW join, and rows whose UOW record was pruned."""
+    m = json.loads(_payload()["data"])
+    del m["commit_ts"]
+    r = decode({"data": json.dumps(m)})
+    assert r.commit_ts == r.captured_at == datetime(2026, 9, 12, 14, 3, 11, 412000, tzinfo=timezone.utc)
 
 
 def test_decode_rejects_bad_json_missing_keys_and_bad_op():

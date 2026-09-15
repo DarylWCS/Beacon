@@ -231,15 +231,21 @@ class ClickHouseSink:
         db = feed.target_schema
         table = feed.target_table
         snap_col = feed.snapshot_date_column or "snapshot_date"
-        col_names = [c.target_column for c in feed.columns] + [snap_col]
+        col_names = ["tenant_id"] + [c.target_column for c in feed.columns] + [snap_col]
         snap_date = ctx.snapshot_date
+        tenant = self._config.tenant_id
         coercers = _coercers(feed.columns)
-        tuples = [_row_values(feed.columns, r, coercers) + (snap_date,) for r in rows]
+        tuples = [(tenant,) + _row_values(feed.columns, r, coercers) + (snap_date,) for r in rows]
         self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
         return len(tuples)
 
     def _create_snapshot_table(self, db, table, columns, pk_cols, snap_col):
-        col_defs = [
+        # `tenant_id` is a plain column here, not part of the sorting key as it is on the
+        # replica tables. A snapshot table accumulates a dated copy per day, so reordering
+        # its key means dropping history that cannot be re-read from DB2. Add it to the key
+        # the next time these tables are rebuilt for another reason.
+        col_defs = ["`tenant_id` UInt16 DEFAULT 1"]
+        col_defs += [
             f"{_q(c.target_column)} {_to_clickhouse_type(c.target_type, c.nullable)}"
             for c in columns
         ]
@@ -257,6 +263,9 @@ class ClickHouseSink:
             + f"ORDER BY {order_by}"
         )
         self._client.command(sql)
+        self._client.command(
+            f"ALTER TABLE {_q(db)}.{_q(table)} ADD COLUMN IF NOT EXISTS `tenant_id` UInt16 DEFAULT 1"
+        )
 
     def _begin_full_refresh(self, feed, ctx: RunContext) -> None:
         db = feed.target_schema
@@ -392,15 +401,19 @@ class ClickHouseSink:
         coercers = _coercers(feed.columns)
         values = [_row_values(feed.columns, r, coercers) for r in rows]
 
-        current = [v + (0, 0, seed_at) for v in values]
+        # A seed row has no commit of its own: `_commit_ts` is the seed time, same as
+        # `_captured_at`, so the whole seed lands in one `_raw` partition and ages out
+        # together. Real changes carry the DB2 commit time from the IBMSNAP_UOW join.
+        tenant = self._config.tenant_id
+        current = [(tenant,) + v + (0, 0, seed_at, seed_at) for v in values]
         self._client.insert(
             f"{_q(db)}.{_q(base + '_current')}", current,
-            column_names=cols + ["_commitseq", "is_deleted", "_captured_at"],
+            column_names=["tenant_id"] + cols + ["_commitseq", "is_deleted", "_commit_ts", "_captured_at"],
         )
         if getattr(feed, "keep_history", True):
-            raw = [v + ("R", 0, 0, seed_at) for v in values]
+            raw = [(tenant,) + v + ("R", 0, 0, seed_at, seed_at) for v in values]
             self._client.insert(
                 f"{_q(db)}.{_q(base + '_raw')}", raw,
-                column_names=cols + ["_op", "_commitseq", "_intentseq", "_captured_at"],
+                column_names=["tenant_id"] + cols + ["_op", "_commitseq", "_intentseq", "_commit_ts", "_captured_at"],
             )
         return len(rows)

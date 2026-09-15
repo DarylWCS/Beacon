@@ -74,13 +74,16 @@ def test_write_seeds_current_at_version_zero_and_raw_as_R():
     assert [i["table"] for i in client.inserts] == ["`ct_master`.`scwt_task_current`", "`ct_master`.`scwt_task_raw`"]
 
     cur = client.inserts[0]
-    assert cur["columns"] == ["task_id", "status", "_commitseq", "is_deleted", "_captured_at"]
-    assert cur["rows"][0][:4] == (1, "A", 0, 0)
-    assert cur["rows"][0][4] == ctx.seed_at
+    assert cur["columns"] == ["tenant_id", "task_id", "status", "_commitseq", "is_deleted",
+                              "_commit_ts", "_captured_at"]
+    assert cur["rows"][0] == (1, 1, "A", 0, 0, ctx.seed_at, ctx.seed_at)
 
     raw = client.inserts[1]
-    assert raw["columns"] == ["task_id", "status", "_op", "_commitseq", "_intentseq", "_captured_at"]
-    assert raw["rows"][1] == (2, "B", "R", 0, 0, ctx.seed_at)
+    assert raw["columns"] == ["tenant_id", "task_id", "status", "_op", "_commitseq", "_intentseq",
+                              "_commit_ts", "_captured_at"]
+    # a seed row has no commit of its own: _commit_ts is the seed time, so the whole seed
+    # lands in one _raw partition
+    assert raw["rows"][1] == (1, 2, "B", "R", 0, 0, ctx.seed_at, ctx.seed_at)
 
 
 def test_write_skips_raw_when_history_off():
@@ -125,9 +128,9 @@ def test_time_and_other_non_str_values_are_coerced_for_string_columns():
         {"task_id": 1, "start_tm": time(14, 3, 11), "note": date(2026, 9, 12), "qty": 5},
         {"task_id": 2, "start_tm": None, "note": "plain", "qty": None},
     ])
-    rows = client.inserts[0]["rows"]
-    assert rows[0][:4] == (1, "14:03:11", "2026-09-12", 5)
-    assert rows[1][:4] == (2, None, "plain", None)
+    rows = client.inserts[0]["rows"]   # [0] is tenant_id
+    assert rows[0][1:5] == (1, "14:03:11", "2026-09-12", 5)
+    assert rows[1][1:5] == (2, None, "plain", None)
 
 
 def test_out_of_range_dates_are_clamped_like_clickhouse_saturates():
@@ -151,8 +154,8 @@ def test_out_of_range_dates_are_clamped_like_clickhouse_saturates():
         {"task_id": 3, "complete_date": date(2026, 8, 25), "upd_ts": datetime(2026, 8, 25, 14, 3, 11)},
         {"task_id": 4, "complete_date": None, "upd_ts": None},
     ])
-    rows = client.inserts[0]["rows"]
-    assert rows[0][1:3] == (date(1970, 1, 1), datetime(1900, 1, 1))
-    assert rows[1][1:3] == (date(2149, 6, 6), datetime(2299, 12, 31, 23, 59, 59, 999000))
-    assert rows[2][1:3] == (date(2026, 8, 25), datetime(2026, 8, 25, 14, 3, 11))
-    assert rows[3][1:3] == (None, None)
+    rows = client.inserts[0]["rows"]   # [0] is tenant_id, [1] task_id
+    assert rows[0][2:4] == (date(1970, 1, 1), datetime(1900, 1, 1))
+    assert rows[1][2:4] == (date(2149, 6, 6), datetime(2299, 12, 31, 23, 59, 59, 999000))
+    assert rows[2][2:4] == (date(2026, 8, 25), datetime(2026, 8, 25, 14, 3, 11))
+    assert rows[3][2:4] == (None, None)

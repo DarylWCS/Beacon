@@ -1,5 +1,6 @@
 from urllib.parse import quote_plus
 
+from pydantic import Field
 from pydantic_settings import BaseSettings
 
 
@@ -19,6 +20,8 @@ class Settings(BaseSettings):
     pg_sslmode: str = "disable"  # asyncpg ssl mode: disable | prefer | require | verify-ca | verify-full
 
     echo_sql: bool = False
+    secret_key: str = Field(default="", validation_alias="CT_SECRET_KEY")  # base64 32-byte Fernet key; env CT_SECRET_KEY
+    internal_token: str = Field(default="", validation_alias="CT_INTERNAL_TOKEN")  # gates /resolved endpoints; env CT_INTERNAL_TOKEN
 
     model_config = {"env_file": ".env", "extra": "ignore"}
 

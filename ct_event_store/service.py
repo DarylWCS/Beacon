@@ -53,6 +53,11 @@ def main():
     )
 
     config = Config()
+
+    if config.event_sink.lower().strip() == "clickhouse":
+        from event_conn import resolve_event_clickhouse
+        resolve_event_clickhouse(config)
+
     logger.info(
         "Event Store starting -- sink=%s batch_size=%d flush_interval_s=%.1f",
         config.event_sink, config.batch_size, config.flush_interval_s,

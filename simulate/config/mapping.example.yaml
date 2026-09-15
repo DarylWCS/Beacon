@@ -1,0 +1,44 @@
+# Event Simulator mapping config.
+#
+# Each entry under `tables` declares how rows in one WMS export file become
+# business events on the Redis `ct.events` stream.
+#
+# IMPORTANT: the keys under `fields` (left side) become the event `data` keys.
+# For them to land in TYPED ClickHouse columns, they must match the field names
+# configured for that event type in ct-api. Unmatched keys still survive inside
+# the raw `data` JSON blob, just without their own column.
+#
+# Exports are point-in-time snapshots (state, not transitions). Production CDC
+# `trigger_from/to` transitions are NOT reproducible here; use `row_filter` to
+# emit only rows already in the intended terminal state.
+#
+# Timestamp columns parse best as ISO (YYYY-MM-DD or full ISO8601). Ambiguous
+# formats like MM/DD/YYYY may be misread month-first.
+#
+# Fill in the real column names once you have the customer export. The values
+# below are placeholders based on the monitored tables in CLAUDE.md.
+
+tables:
+  - name: scwt_task
+    file: SCWT_TASK.csv                 # file within --exports dir (.csv or .xlsx)
+    event_type: task_completed          # must exist as an event type in ct-api
+    source: csnx.scwt_task              # 'source' field on each event
+    timestamp_column: COMPLETE_DATE     # source column used as the event timestamp
+    event_id_keys: [TASK_ID]            # columns forming the deterministic event_id
+    row_filter: "STATUS == 'C'"         # optional; omit to emit every row
+    fields:
+      task_id: TASK_ID
+      employee_code: EMPLOYEE_CODE
+      complete_date: COMPLETE_DATE
+
+  - name: scwt_item_movement
+    file: SCWT_ITEM_MOVEMENT.csv
+    event_type: item_moved
+    source: csnx.scwt_item_movement
+    timestamp_column: MOVE_DATE
+    event_id_keys: [MOVEMENT_ID]
+    fields:
+      movement_id: MOVEMENT_ID
+      item_code: ITEM_CODE
+      quantity: QTY
+      move_date: MOVE_DATE

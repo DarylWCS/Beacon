@@ -13,6 +13,10 @@ class Config:
     consumer_group: str = field(default_factory=lambda: os.getenv("CONSUMER_GROUP", "event-store"))
     consumer_name: str = field(default_factory=lambda: os.getenv("CONSUMER_NAME", "worker-1"))
 
+    # --- ct-api (for resolving the UI-designated ClickHouse connection) ---
+    ct_api_url: str = field(default_factory=lambda: os.getenv("CT_API_URL", ""))
+    internal_token: str = field(default_factory=lambda: os.getenv("CT_INTERNAL_TOKEN", ""))
+
     # --- Sink selection + batching ---
     event_sink: str = field(default_factory=lambda: os.getenv("EVENT_SINK", "postgres"))
     batch_size: int = field(default_factory=lambda: int(os.getenv("BATCH_SIZE", "500")))

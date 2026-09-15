@@ -5,6 +5,10 @@ from app.models.metric import Metric
 from app.models.tag import Tag
 from app.models.cdc_mapping import CDCMapping, FieldMapping
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
+from app.models.connection import Connection
+from app.models.app_setting import AppSetting
+from app.models.api_client import ApiClient  # noqa: F401
+from app.models.api_dataset import ApiDataset  # noqa: F401
 from app.models.atlas import Board, Card, Alert, AlertRead, UserPref
 from app.models.ai_catalog import (
     AiCatalogTable, AiCatalogColumn, AiGlossaryTerm, AiQueryExample,
@@ -20,6 +24,8 @@ __all__ = [
     "Tag",
     "CDCMapping", "FieldMapping",
     "BatchFeed", "BatchFeedColumn", "BatchFeedRun",
+    "Connection",
+    "AppSetting",
     "Board", "Card", "Alert", "AlertRead", "UserPref",
     "AiCatalogTable", "AiCatalogColumn", "AiGlossaryTerm", "AiQueryExample",
     "ChatSession", "ChatMessage",

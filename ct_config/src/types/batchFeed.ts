@@ -21,8 +21,10 @@ export interface BatchFeed {
   description: string | null;
   source_type: string;
   source_config: Record<string, unknown>;
+  source_connection_id?: string | null;
   target_type: TargetType;
   target_config: Record<string, unknown>;
+  target_connection_id?: string | null;
   target_schema: string;
   target_table: string;
   load_mode: LoadMode;
@@ -48,8 +50,10 @@ export interface BatchFeedCreate {
   description?: string | null;
   source_type: string;
   source_config: Record<string, unknown>;
+  source_connection_id?: string | null;
   target_type?: TargetType;
   target_config?: Record<string, unknown>;
+  target_connection_id?: string | null;
   target_schema: string;
   target_table: string;
   load_mode: LoadMode;

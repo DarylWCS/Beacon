@@ -72,8 +72,10 @@ class CDCBusinessEventService:
     # -- DB2 connection ---
 
     def _connect_db2(self):
+        from dsn_resolver import resolve_db2_dsn
+        dsn = resolve_db2_dsn(self._config)
         logger.info("Connecting to DB2...")
-        self._db2_conn = ibm_db.connect(self._config.db2_dsn, "", "")
+        self._db2_conn = ibm_db.connect(dsn, "", "")
         ibm_db.exec_immediate(self._db2_conn, "SET CURRENT ISOLATION = UR")
         logger.info("DB2 connected (isolation=UR)")
 
@@ -348,15 +350,20 @@ def main():
 
     config = Config()
 
-    if not config.db2_dsn:
-        logger.error("DB2_DSN environment variable is required")
+    if not config.db2_dsn and not config.source_connection:
+        logger.error("Either DB2_DSN or CDC_SOURCE_CONNECTION is required")
         sys.exit(1)
 
-    # Set up DB lookup executor if DB2 connection is configured
+    # Set up DB lookup executor if DB2 connection is configured. Use the SAME
+    # resolved DSN as the polling path (resolve_db2_dsn honors CDC_SOURCE_CONNECTION);
+    # connecting with the raw env config.db2_dsn would silently disable lookups
+    # whenever CDC is configured via a named connection with an empty DB2_DSN.
     lookup_executor = None
     try:
         import ibm_db_dbi
-        conn = ibm_db_dbi.connect(config.db2_dsn)
+        from dsn_resolver import resolve_db2_dsn
+        lookup_dsn = resolve_db2_dsn(config)
+        conn = ibm_db_dbi.connect(lookup_dsn)
         from lookup_executor import DbLookupExecutor
         lookup_executor = DbLookupExecutor(lambda: conn)
         logger.info("DB2 lookup executor initialized")

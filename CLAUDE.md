@@ -22,8 +22,9 @@ DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct
 - `cdc-service` -- polls DB2, publishes business events to Redis
 - `ct-event-store-clickhouse` -- persists events to ClickHouse `ct_events` (the Postgres/Snowflake sinks exist but are not deployed)
 - `ct-replica-raw` / `ct-replica-current` -- consume `ct.replica` (rows from `load_mode=cdc` batch feeds) and write per-table ClickHouse replicas (`<t>_raw` history, `<t>_current` latest state)
+- `ct-query` (port 8003) -- external read API over ClickHouse event data for BI/simulation clients (API-key auth, scopes, audit)
 
-See `docs/architecture.md` and `docs/docker-services.md` for full details.
+See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md` for full details.
 
 ## Directory Structure
 
@@ -35,7 +36,8 @@ See `docs/architecture.md` and `docs/docker-services.md` for full details.
 | `ct_event_store/` | Persists every business event to Postgres for audit/replay | Python 3.12, redis, Cloud SQL Connector |
 | `clickhouse/views/` | Versioned ClickHouse views (entity lifecycles: task cycle times, planned-receipt milestones); apply with `scripts/ch_apply_views.sh` | SQL |
 | `ct_replica_writer/` | Replica writers -- consume `ct.replica` (rows from batch feeds with `load_mode=cdc`) and land them in ClickHouse, batching per table. One image, two deployments: `SINK_MODE=raw` -> `<t>_raw` MergeTree history, `SINK_MODE=current` -> `<t>_current` ReplacingMergeTree | Python 3.12, redis, clickhouse-connect |
-| `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide |
+| `ct_query/` | External read API over ClickHouse event data for BI/simulation clients; API-key auth, scopes, audit | Python 3.12, FastAPI, clickhouse-connect, sqlglot |
+| `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide, CT Query API guide |
 | `scripts/` | Monitoring scripts for Redis streams |
 
 ## Quick Start
@@ -164,3 +166,4 @@ cd ct_api && .venv/bin/alembic upgrade head
 - **Query cards (any type).** A Beacon card's `query_binding` (stored, guard-validated SELECT run as `ct_ai`) works for kpi/line/bar/donut as well as table: `GET /cards/{id}/query` shapes the result for the card type via `ct_api/app/atlas/query_shapes.py` (convention: first non-numeric column = label, numeric columns = series; kpi = one row or an ordered series; optional `shape` overrides). This is how the replica tables (`ct.*`, `ct_master.*`) reach a chart; metrics stay the path for business events. Beacon tool: `create_query_card`. Design: `docs/superpowers/specs/2026-09-14-sql-backed-chart-cards-design.md`.
 - **Naming for people vs code.** The manager-facing dashboard (`ct-ui`, :5174 -- boards, cards, alerts and its built-in AI assistant) is **Beacon** in everything a user reads. "Atlas" is its old working name and survives only in code identifiers (`atlas_*` routers, models, tables, `seed_atlas`) -- leave those as they are, but write "Beacon" in docs, UI copy and replies. `ct-config` (:5173) is the separate admin UI, not Beacon.
 - Business `event_id` is deterministic (uuid5 of mapping id + CD row identity) so a re-polled batch collapses downstream. Events without a CD identity (simulator) keep a random id.
+- ct-query resolves API clients and its ClickHouse target from ct-api at startup and on a refresh loop; without ct-api it serves 401s for unknown keys and falls back to env ClickHouse config.

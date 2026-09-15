@@ -16,6 +16,8 @@ export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate 
     if (data.snowflake_warehouse?.trim()) targetConfig.warehouse = data.snowflake_warehouse.trim();
     targetConfig.schema = data.target_schema;
     targetConfig.table = data.target_table;
+  } else if (data.destination_type === 'clickhouse') {
+    if (data.clickhouse_database?.trim()) targetConfig.database = data.clickhouse_database.trim();
   }
 
   const primaryKeyColumns = data.columns.filter((c) => c.is_primary_key).map((c) => c.target_column);
@@ -25,8 +27,10 @@ export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate 
     description: data.description || null,
     source_type: data.source_type,
     source_config: sourceConfig,
+    source_connection_id: data.source_connection_id || null,
     target_type: data.destination_type,
     target_config: targetConfig,
+    target_connection_id: data.target_connection_id || null,
     target_schema: data.target_schema,
     target_table: data.target_table,
     load_mode: data.load_mode,

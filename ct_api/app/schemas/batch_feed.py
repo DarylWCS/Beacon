@@ -45,6 +45,8 @@ class BatchFeedBase(BaseModel):
     auto_create_target: bool = True
     keep_history: bool = True
     retention_months: int | None = None
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -55,6 +57,7 @@ class BatchFeedBase(BaseModel):
             watermark_column=self.watermark_column,
             primary_key_columns=self.primary_key_columns,
             schedule_cron=self.schedule_cron,
+            target_connection_id=self.target_connection_id,
         )
         return self
 
@@ -66,17 +69,31 @@ def check_load_mode_rules(
     watermark_column: str | None,
     primary_key_columns: list[str],
     schedule_cron: str | None,
+    target_connection_id: str | None = None,
 ) -> None:
-    """Cross-field rules shared by create (validator) and update (route)."""
+    """Cross-field rules shared by create (validator) and update (route).
+
+    `target_connection_id` suppresses the rules that depend on `target_type`. When a
+    feed names a target connection, the route derives the real target type from that
+    connection at request-handling time, so the literal `target_type` on the payload is
+    not what will be used -- checking it here would both false-reject valid derived
+    types and miss invalid ones. The route re-runs this with the derived value.
+    """
+    derives_target = bool(target_connection_id)
+
     if load_mode == "incremental" and not watermark_column:
         raise ValueError("watermark_column is required when load_mode='incremental'")
-    if load_mode == "snapshot_append" and target_type not in ("snowflake", "clickhouse"):
+    if (
+        load_mode == "snapshot_append"
+        and not derives_target
+        and target_type not in ("snowflake", "clickhouse")
+    ):
         raise ValueError(
             "load_mode='snapshot_append' is only supported with "
             "target_type='snowflake' or target_type='clickhouse'"
         )
     if load_mode == "cdc":
-        if target_type != "clickhouse":
+        if not derives_target and target_type != "clickhouse":
             raise ValueError("load_mode='cdc' requires target_type='clickhouse'")
         if not primary_key_columns:
             raise ValueError("load_mode='cdc' requires at least one primary_key_columns entry")
@@ -85,7 +102,20 @@ def check_load_mode_rules(
 
 
 class BatchFeedCreate(BatchFeedBase):
-    pass
+    @model_validator(mode="after")
+    def _check_watermark_is_mapped(self) -> "BatchFeedCreate":
+        # An incremental watermark must resolve to a mapped column so the feed
+        # runner can translate it to the source (DB2) column name. Otherwise the
+        # generated query references an unknown column (DB2 SQL0206N).
+        if self.load_mode == "incremental" and self.watermark_column:
+            mapped = {c.target_column for c in self.columns}
+            if self.watermark_column not in mapped:
+                raise ValueError(
+                    f"watermark_column {self.watermark_column!r} must match one of the "
+                    f"mapped target columns when load_mode='incremental'. Add a column "
+                    f"mapping with that target (sourced from the DB2 watermark column)."
+                )
+        return self
 
 
 class BatchFeedUpdate(BaseModel):
@@ -107,6 +137,8 @@ class BatchFeedUpdate(BaseModel):
     auto_create_target: bool | None = None
     keep_history: bool | None = None
     retention_months: int | None = None
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] | None = None
 
 

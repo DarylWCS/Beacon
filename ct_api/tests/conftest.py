@@ -17,14 +17,19 @@ async def db_session():
         connect_args={"check_same_thread": False},
         poolclass=StaticPool,
     )
-    # batch_feeds (a pre-existing table) uses postgresql.ARRAY, which cannot
-    # compile on SQLite. The atlas tests only need the atlas_* tables, so we
-    # create exactly those rather than the whole metadata.
+    # batch_feeds.primary_key_columns uses postgresql.ARRAY with a SQLite JSON
+    # variant, so it (and the connections table its FKs reference) can now be
+    # created here too.
     async with engine.begin() as conn:
         wanted = [
             t for name, t in Base.metadata.tables.items()
             if name.startswith("atlas_")
             or name.startswith("ai_")
+            or name.startswith("batch_feed")
+            or name == "connections"
+            or name == "app_settings"
+            or name == "api_clients"
+            or name == "api_datasets"
             or name in ("event_types", "event_fields", "metrics", "accumulators")
         ]
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=wanted))

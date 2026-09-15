@@ -35,7 +35,7 @@ class BatchFeed:
     enabled: bool
     batch_size: int
     auto_create_target: bool
-    target_type: str = "postgres"  # 'postgres' | 'snowflake'
+    target_type: str = "postgres"  # 'postgres' | 'snowflake' | 'clickhouse'
     target_config: dict = field(default_factory=dict)
     primary_key_columns: list[str] = field(default_factory=list)
     watermark_column: str | None = None
@@ -44,6 +44,8 @@ class BatchFeed:
     columns: list[BatchFeedColumn] = field(default_factory=list)
     description: str | None = None
     updated_at: str | None = None
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
 
 
 def _parse_feed(item: dict) -> BatchFeed:
@@ -82,6 +84,8 @@ def _parse_feed(item: dict) -> BatchFeed:
         columns=cols,
         description=item.get("description"),
         updated_at=item.get("updated_at"),
+        source_connection_id=item.get("source_connection_id"),
+        target_connection_id=item.get("target_connection_id"),
     )
 
 

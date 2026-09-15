@@ -4,6 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.db import get_db
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
+from app.models.connection import Connection
 from app.schemas.batch_feed import (
     BatchFeedCreate,
     BatchFeedUpdate,
@@ -12,6 +13,8 @@ from app.schemas.batch_feed import (
 )
 
 router = APIRouter(prefix="/batch-feeds", tags=["batch-feeds"])
+
+VALID_TARGET_TYPES = ("postgres", "snowflake", "clickhouse")
 
 
 def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
@@ -28,6 +31,13 @@ def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
         )
         for c in items
     ]
+
+
+async def _resolve_conn_type(db: AsyncSession, conn_id: str) -> str:
+    conn = (await db.execute(select(Connection).where(Connection.id == conn_id))).scalar_one_or_none()
+    if conn is None:
+        raise HTTPException(400, f"Unknown connection_id {conn_id!r}")
+    return conn.conn_type
 
 
 @router.get("", response_model=list[BatchFeedResponse])
@@ -55,12 +65,27 @@ async def get_batch_feed(feed_id: str, db: AsyncSession = Depends(get_db)):
 
 @router.post("", response_model=BatchFeedResponse, status_code=201)
 async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(get_db)):
+    source_type = data.source_type
+    target_type = data.target_type
+    if data.source_connection_id:
+        source_type = await _resolve_conn_type(db, data.source_connection_id)
+    if data.target_connection_id:
+        target_type = await _resolve_conn_type(db, data.target_connection_id)
+
+    if target_type not in VALID_TARGET_TYPES:
+        raise HTTPException(400, f"target_type {target_type!r} is not a valid batch-feed target type")
+    if data.load_mode == "snapshot_append" and target_type not in ("snowflake", "clickhouse"):
+        raise HTTPException(
+            400,
+            "load_mode='snapshot_append' is only supported with target_type='snowflake' or target_type='clickhouse'",
+        )
+
     feed = BatchFeed(
         name=data.name,
         description=data.description,
-        source_type=data.source_type,
+        source_type=source_type,
         source_config=data.source_config,
-        target_type=data.target_type,
+        target_type=target_type,
         target_config=data.target_config,
         target_schema=data.target_schema,
         target_table=data.target_table,
@@ -72,6 +97,8 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
         enabled=data.enabled,
         batch_size=data.batch_size,
         auto_create_target=data.auto_create_target,
+        source_connection_id=data.source_connection_id,
+        target_connection_id=data.target_connection_id,
     )
     feed.columns = _columns_from_payload([c.model_dump() for c in data.columns])
     db.add(feed)
@@ -92,11 +119,30 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
     update_data = data.model_dump(exclude_unset=True)
     columns_data = update_data.pop("columns", None)
 
+    if update_data.get("source_connection_id"):
+        update_data["source_type"] = await _resolve_conn_type(db, update_data["source_connection_id"])
+    if update_data.get("target_connection_id"):
+        update_data["target_type"] = await _resolve_conn_type(db, update_data["target_connection_id"])
+
     new_load_mode = update_data.get("load_mode", feed.load_mode)
     new_watermark = update_data.get("watermark_column", feed.watermark_column)
     new_target_type = update_data.get("target_type", feed.target_type)
+    if new_target_type not in VALID_TARGET_TYPES:
+        raise HTTPException(400, f"target_type {new_target_type!r} is not a valid batch-feed target type")
     if new_load_mode == "incremental" and not new_watermark:
         raise HTTPException(400, "watermark_column is required when load_mode='incremental'")
+    if new_load_mode == "incremental" and new_watermark:
+        # The watermark must resolve to a mapped column (see BatchFeedCreate).
+        if columns_data is not None:
+            mapped = {c["target_column"] for c in columns_data}
+        else:
+            mapped = {c.target_column for c in feed.columns}
+        if new_watermark not in mapped:
+            raise HTTPException(
+                400,
+                f"watermark_column {new_watermark!r} must match one of the mapped "
+                f"target columns when load_mode='incremental'",
+            )
     if new_load_mode == "snapshot_append" and new_target_type not in ("snowflake", "clickhouse"):
         raise HTTPException(
             400,

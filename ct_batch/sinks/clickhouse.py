@@ -6,14 +6,17 @@ Supports all three load modes:
   - full_refresh:    MergeTree staging swap via EXCHANGE TABLES.
   - incremental:     ReplacingMergeTree(_version), insert-only.
 
-`feed.target_schema` maps to a ClickHouse database; `feed.target_table`
-maps to a ClickHouse table. Identifiers are always backtick-quoted
-because feed names come from user input.
+The target ClickHouse database is resolved from (in priority order)
+`feed.target_config["database"]`, then `feed.target_schema`, then the
+connection-level `CLICKHOUSE_DATABASE` env default -- mirroring how the
+Snowflake sink resolves its database. `feed.target_table` maps to a ClickHouse
+table. Identifiers are always backtick-quoted because feed names come from
+user input.
 """
 
 import logging
 import re
-from datetime import datetime, date, timezone
+from datetime import datetime, date, time, timezone
 
 import clickhouse_connect
 
@@ -65,6 +68,43 @@ def _q(ident: str) -> str:
     return "`" + ident.replace("`", "``") + "`"
 
 
+# ClickHouse temporal ranges. Date is UInt16 days from epoch; DateTime64 is
+# wider. DB2 uses out-of-range sentinels (e.g. 1001-01-01 for "no date") that
+# clickhouse-connect cannot encode ("Unable to create native array"). Clamp any
+# out-of-range value to the 1970-01-01 epoch rather than failing the whole load.
+_CH_DATE_MIN = date(1970, 1, 1)
+_CH_DATE_MAX = date(2149, 6, 6)
+_CH_DATETIME_MIN = date(1900, 1, 1)
+_CH_DATETIME_MAX = date(2299, 12, 31)
+_CH_EPOCH_DATETIME = datetime(1970, 1, 1)
+
+
+def _coerce_temporal(v):
+    """Coerce temporal values for ClickHouse insertion:
+      - date/datetime outside ClickHouse's representable range -> 1970-01-01 epoch
+      - datetime.time -> ISO string (ClickHouse has no time-of-day type; TIME
+        columns map to String, and clickhouse-connect cannot encode a time object)
+    Non-temporal values (and None) pass through unchanged.
+
+    datetime is a subclass of date, so it is checked first. The range check uses
+    the date component to stay agnostic to tz-aware vs naive datetimes.
+    """
+    if isinstance(v, datetime):
+        d = v.date()
+        if d < _CH_DATETIME_MIN or d > _CH_DATETIME_MAX:
+            return _CH_EPOCH_DATETIME
+        return v
+    if isinstance(v, date):
+        if v < _CH_DATE_MIN or v > _CH_DATE_MAX:
+            return _CH_DATE_MIN
+        return v
+    if isinstance(v, time):
+        # ClickHouse has no time-of-day type (TIME maps to String); render to
+        # an ISO string so clickhouse-connect can encode it.
+        return v.isoformat()
+    return v
+
+
 class ClickHouseSink:
     """ClickHouse sink supporting snapshot_append, full_refresh, incremental.
 
@@ -109,6 +149,17 @@ class ClickHouseSink:
                 pass
             self._client = None
 
+    # ---- target resolution -------------------------------------------
+
+    def _database(self, feed) -> str:
+        """Resolve the ClickHouse database for a feed.
+
+        target_config.database (per-feed override) wins, then feed.target_schema,
+        then the connection-level CLICKHOUSE_DATABASE default.
+        """
+        cfg = feed.target_config or {}
+        return cfg.get("database") or feed.target_schema or self._config.clickhouse_database
+
     # ---- run lifecycle ------------------------------------------------
 
     def begin_run(self, feed, ctx: RunContext) -> None:
@@ -146,7 +197,7 @@ class ClickHouseSink:
     def _begin_snapshot_append(self, feed, ctx: RunContext) -> None:
         if ctx.snapshot_date is None:
             raise ValueError("snapshot_append requires ctx.snapshot_date to be set")
-        db = feed.target_schema
+        db = self._database(feed)
         table = feed.target_table
         snap_col = feed.snapshot_date_column or "snapshot_date"
         if feed.auto_create_target:
@@ -161,13 +212,13 @@ class ClickHouseSink:
         )
 
     def _write_snapshot_append(self, feed, ctx: RunContext, rows: list[dict]) -> int:
-        db = feed.target_schema
+        db = self._database(feed)
         table = feed.target_table
         snap_col = feed.snapshot_date_column or "snapshot_date"
         col_names = [c.target_column for c in feed.columns] + [snap_col]
         snap_date = ctx.snapshot_date
         tuples = [
-            tuple(r.get(c.target_column) for c in feed.columns) + (snap_date,)
+            tuple(_coerce_temporal(r.get(c.target_column)) for c in feed.columns) + (snap_date,)
             for r in rows
         ]
         self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)
@@ -194,7 +245,7 @@ class ClickHouseSink:
         self._client.command(sql)
 
     def _begin_full_refresh(self, feed, ctx: RunContext) -> None:
-        db = feed.target_schema
+        db = self._database(feed)
         stg = f"{feed.target_table}__stg"
         if feed.auto_create_target:
             self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(db)}")
@@ -218,15 +269,15 @@ class ClickHouseSink:
         logger.info("ClickHouse full_refresh: staging %s.%s ready", db, stg)
 
     def _write_full_refresh(self, feed, ctx: RunContext, rows: list[dict]) -> int:
-        db = feed.target_schema
+        db = self._database(feed)
         stg = f"{feed.target_table}__stg"
         col_names = [c.target_column for c in feed.columns]
-        tuples = [tuple(r.get(c.target_column) for c in feed.columns) for r in rows]
+        tuples = [tuple(_coerce_temporal(r.get(c.target_column)) for c in feed.columns) for r in rows]
         self._client.insert(f"{_q(db)}.{_q(stg)}", tuples, column_names=col_names)
         return len(tuples)
 
     def _commit_full_refresh(self, feed, ctx: RunContext) -> None:
-        db = feed.target_schema
+        db = self._database(feed)
         table = feed.target_table
         stg = f"{table}__stg"
         if self._table_exists(db, table):
@@ -242,7 +293,7 @@ class ClickHouseSink:
             logger.info("ClickHouse full_refresh: promoted staging to %s.%s", db, table)
 
     def _rollback_full_refresh(self, feed, ctx: RunContext) -> None:
-        db = feed.target_schema
+        db = self._database(feed)
         stg = f"{feed.target_table}__stg"
         try:
             self._client.command(f"DROP TABLE IF EXISTS {_q(db)}.{_q(stg)}")
@@ -264,7 +315,7 @@ class ClickHouseSink:
             raise ValueError(
                 f"Feed {feed.name} load_mode=incremental requires primary_key_columns"
             )
-        db = feed.target_schema
+        db = self._database(feed)
         table = feed.target_table
         if feed.auto_create_target:
             self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(db)}")
@@ -285,12 +336,12 @@ class ClickHouseSink:
             logger.info("ClickHouse incremental: %s.%s ready", db, table)
 
     def _write_incremental(self, feed, ctx: RunContext, rows: list[dict]) -> int:
-        db = feed.target_schema
+        db = self._database(feed)
         table = feed.target_table
         col_names = [c.target_column for c in feed.columns] + ["_version"]
         version = datetime.now(tz=timezone.utc)
         tuples = [
-            tuple(r.get(c.target_column) for c in feed.columns) + (version,)
+            tuple(_coerce_temporal(r.get(c.target_column)) for c in feed.columns) + (version,)
             for r in rows
         ]
         self._client.insert(f"{_q(db)}.{_q(table)}", tuples, column_names=col_names)

@@ -43,13 +43,25 @@ class BatchFeedBase(BaseModel):
     enabled: bool = True
     batch_size: int = 5000
     auto_create_target: bool = True
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_load_mode_requirements(self) -> "BatchFeedBase":
         if self.load_mode == "incremental" and not self.watermark_column:
             raise ValueError("watermark_column is required when load_mode='incremental'")
-        if self.load_mode == "snapshot_append" and self.target_type not in ("snowflake", "clickhouse"):
+        # When a target_connection_id is set, the route derives target_type from
+        # the referenced connection's conn_type at request-handling time -- the
+        # literal target_type on the payload is not what will actually be used,
+        # so checking it here would both false-reject valid derived types and
+        # miss invalid derived types. Defer this check to the route, which
+        # validates the derived value instead.
+        if (
+            self.load_mode == "snapshot_append"
+            and not self.target_connection_id
+            and self.target_type not in ("snowflake", "clickhouse")
+        ):
             raise ValueError(
                 "load_mode='snapshot_append' is only supported with "
                 "target_type='snowflake' or target_type='clickhouse'"
@@ -58,7 +70,20 @@ class BatchFeedBase(BaseModel):
 
 
 class BatchFeedCreate(BatchFeedBase):
-    pass
+    @model_validator(mode="after")
+    def _check_watermark_is_mapped(self) -> "BatchFeedCreate":
+        # An incremental watermark must resolve to a mapped column so the feed
+        # runner can translate it to the source (DB2) column name. Otherwise the
+        # generated query references an unknown column (DB2 SQL0206N).
+        if self.load_mode == "incremental" and self.watermark_column:
+            mapped = {c.target_column for c in self.columns}
+            if self.watermark_column not in mapped:
+                raise ValueError(
+                    f"watermark_column {self.watermark_column!r} must match one of the "
+                    f"mapped target columns when load_mode='incremental'. Add a column "
+                    f"mapping with that target (sourced from the DB2 watermark column)."
+                )
+        return self
 
 
 class BatchFeedUpdate(BaseModel):
@@ -78,6 +103,8 @@ class BatchFeedUpdate(BaseModel):
     enabled: bool | None = None
     batch_size: int | None = None
     auto_create_target: bool | None = None
+    source_connection_id: str | None = None
+    target_connection_id: str | None = None
     columns: list[BatchFeedColumnSchema] | None = None
 
 

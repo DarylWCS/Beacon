@@ -1,0 +1,159 @@
+from fastapi import APIRouter, Depends, HTTPException, Query, Header
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_db
+from app.crypto import encrypt_secrets, decrypt_secrets
+from app.connections_spec import split_fields, secret_field_names, CONN_TYPES
+from app.models.connection import Connection
+from app.models.batch_feed import BatchFeed
+from app.schemas.connection import ConnectionCreate, ConnectionUpdate, ConnectionResponse
+# NOTE: intentionally `import app.config` (not `from app.config import settings`).
+# app.main -- and therefore this module -- is imported exactly once, at test
+# collection time. Several test fixtures in this suite do
+# `importlib.reload(app.config)` or even `del sys.modules['app.config']` +
+# re-import to rotate CT_SECRET_KEY between tests, which replaces the
+# Settings singleton (and, for the del+reimport case, the app.config
+# submodule object itself). A name captured via `from app.config import
+# settings` at collection time would go stale the moment any later test file
+# does that swap. Referencing `app.config.settings` as a fully-qualified
+# attribute chain performs a live lookup on the (never-replaced) `app`
+# package at call time, so it always sees whichever Settings instance is
+# currently installed.
+import app.config
+
+router = APIRouter(prefix="/connections", tags=["connections"])
+
+
+def _to_response(conn: Connection) -> ConnectionResponse:
+    secrets = decrypt_secrets(conn.secrets_encrypted or "")
+    has_secret = {name: bool(secrets.get(name)) for name in secret_field_names(conn.conn_type)}
+    return ConnectionResponse(
+        id=conn.id, name=conn.name, description=conn.description,
+        conn_type=conn.conn_type, enabled=conn.enabled, params=conn.params,
+        has_secret=has_secret, created_at=conn.created_at, updated_at=conn.updated_at,
+    )
+
+
+@router.get("", response_model=list[ConnectionResponse])
+async def list_connections(
+    enabled: bool | None = Query(None),
+    conn_type: str | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(Connection).order_by(Connection.name)
+    if enabled is not None:
+        stmt = stmt.where(Connection.enabled == enabled)
+    if conn_type is not None:
+        stmt = stmt.where(Connection.conn_type == conn_type)
+    rows = (await db.execute(stmt)).scalars().all()
+    return [_to_response(c) for c in rows]
+
+
+@router.get("/{conn_id}", response_model=ConnectionResponse)
+async def get_connection(conn_id: str, db: AsyncSession = Depends(get_db)):
+    conn = (await db.execute(select(Connection).where(Connection.id == conn_id))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+    return _to_response(conn)
+
+
+@router.post("", response_model=ConnectionResponse, status_code=201)
+async def create_connection(data: ConnectionCreate, db: AsyncSession = Depends(get_db)):
+    if data.conn_type not in CONN_TYPES:
+        raise HTTPException(400, f"Unknown conn_type {data.conn_type!r}")
+    params, secrets = split_fields(data.conn_type, data.fields)
+    conn = Connection(
+        name=data.name, description=data.description, conn_type=data.conn_type,
+        enabled=data.enabled, params=params, secrets_encrypted=encrypt_secrets(secrets),
+    )
+    db.add(conn)
+    await db.commit()
+    await db.refresh(conn)
+    return _to_response(conn)
+
+
+@router.patch("/{conn_id}", response_model=ConnectionResponse)
+async def update_connection(conn_id: str, data: ConnectionUpdate, db: AsyncSession = Depends(get_db)):
+    conn = (await db.execute(select(Connection).where(Connection.id == conn_id))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+
+    if data.name is not None:
+        conn.name = data.name
+    if data.description is not None:
+        conn.description = data.description
+    if data.enabled is not None:
+        conn.enabled = data.enabled
+
+    if data.fields is not None:
+        new_params, new_secrets = split_fields(conn.conn_type, data.fields)
+        # merge params (only provided keys change)
+        merged_params = dict(conn.params)
+        merged_params.update(new_params)
+        conn.params = merged_params
+        # merge secrets: a provided non-empty value replaces; blank/absent preserves
+        stored = decrypt_secrets(conn.secrets_encrypted or "")
+        for k, v in new_secrets.items():
+            if v:
+                stored[k] = v
+        conn.secrets_encrypted = encrypt_secrets(stored)
+
+    await db.commit()
+    await db.refresh(conn)
+    return _to_response(conn)
+
+
+@router.delete("/{conn_id}", status_code=204)
+async def delete_connection(conn_id: str, db: AsyncSession = Depends(get_db)):
+    conn = (await db.execute(select(Connection).where(Connection.id == conn_id))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+    ref = (await db.execute(
+        select(BatchFeed.id).where(
+            (BatchFeed.source_connection_id == conn_id) | (BatchFeed.target_connection_id == conn_id)
+        ).limit(1)
+    )).scalar_one_or_none()
+    if ref is not None:
+        raise HTTPException(409, "Connection is referenced by a batch feed")
+    await db.delete(conn)
+    await db.commit()
+
+
+def _resolved_payload(conn: Connection) -> dict:
+    return {
+        "id": conn.id, "name": conn.name, "conn_type": conn.conn_type,
+        "params": conn.params, "secrets": decrypt_secrets(conn.secrets_encrypted or ""),
+    }
+
+
+def _check_internal(token: str | None) -> None:
+    internal_token = app.config.settings.internal_token
+    if not internal_token or token != internal_token:
+        raise HTTPException(401, "invalid internal token")
+
+
+@router.get("/{conn_id}/resolved", include_in_schema=False)
+async def resolve_connection(
+    conn_id: str,
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    _check_internal(x_internal_token)
+    conn = (await db.execute(select(Connection).where(Connection.id == conn_id))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+    return _resolved_payload(conn)
+
+
+@router.get("/by-name/{name}/resolved", include_in_schema=False)
+async def resolve_connection_by_name(
+    name: str,
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    _check_internal(x_internal_token)
+    conn = (await db.execute(select(Connection).where(Connection.name == name))).scalar_one_or_none()
+    if not conn:
+        raise HTTPException(404, "Connection not found")
+    return _resolved_payload(conn)

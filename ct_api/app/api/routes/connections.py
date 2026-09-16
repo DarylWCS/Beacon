@@ -30,12 +30,29 @@ router = APIRouter(prefix="/connections", tags=["connections"])
 
 
 def _to_response(conn: Connection) -> ConnectionResponse:
-    secrets = decrypt_secrets(conn.secrets_encrypted or "")
+    """One connection as the UI sees it.
+
+    A secret that will not decrypt must not fail the request. This endpoint builds the
+    Connections page, and raising here took the whole page down over a single bad row --
+    which meant the one screen that could fix the connection was the screen you could not
+    open. The row is returned with secrets_readable=false so the UI can prompt for a new
+    password instead.
+    """
+    try:
+        secrets = decrypt_secrets(conn.secrets_encrypted or "")
+        readable = True
+    except Exception:
+        logger.warning(
+            "Connection %s (%s): stored secret does not decrypt with the current "
+            "CT_SECRET_KEY; re-enter its password to repair it", conn.name, conn.id,
+        )
+        secrets, readable = {}, False
     has_secret = {name: bool(secrets.get(name)) for name in secret_field_names(conn.conn_type)}
     return ConnectionResponse(
         id=conn.id, name=conn.name, description=conn.description,
         conn_type=conn.conn_type, enabled=conn.enabled, params=conn.params,
-        has_secret=has_secret, created_at=conn.created_at, updated_at=conn.updated_at,
+        has_secret=has_secret, secrets_readable=readable,
+        created_at=conn.created_at, updated_at=conn.updated_at,
     )
 
 
@@ -104,8 +121,16 @@ async def update_connection(conn_id: str, data: ConnectionUpdate, db: AsyncSessi
         merged_params = dict(conn.params)
         merged_params.update(new_params)
         conn.params = merged_params
-        # merge secrets: a provided non-empty value replaces; blank/absent preserves
-        stored = decrypt_secrets(conn.secrets_encrypted or "")
+        # merge secrets: a provided non-empty value replaces; blank/absent preserves.
+        # An unreadable stored secret starts from empty rather than raising, so entering
+        # a new password repairs the connection instead of hitting the same wall.
+        try:
+            stored = decrypt_secrets(conn.secrets_encrypted or "")
+        except Exception:
+            logger.warning(
+                "Connection %s: replacing a secret that no longer decrypts", conn.name
+            )
+            stored = {}
         for k, v in new_secrets.items():
             if v:
                 stored[k] = v

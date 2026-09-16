@@ -144,7 +144,15 @@ export function ConnectionListPage() {
         <tbody>
           {connections.map((c) => (
             <tr key={c.id} className="border-b hover:bg-gray-50">
-              <td className="py-2"><Link className="text-blue-600" to={`/connections/${c.id}`}>{c.name}</Link></td>
+              <td className="py-2">
+                <Link className="text-blue-600" to={`/connections/${c.id}`}>{c.name}</Link>
+                {c.secrets_readable === false && (
+                  <span
+                    className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs"
+                    title="The stored password can no longer be read. Open this connection and enter it again."
+                  >password unreadable</span>
+                )}
+              </td>
               <td><span className="px-2 py-0.5 rounded bg-gray-100 text-xs">{c.conn_type}</span></td>
               <td className="text-gray-500">{String(c.params.host ?? c.params.instance ?? c.params.account ?? '')}</td>
               <td>{c.enabled ? 'Yes' : 'No'}</td>

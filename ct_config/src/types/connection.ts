@@ -8,6 +8,9 @@ export interface Connection {
   enabled: boolean;
   params: Record<string, unknown>;
   has_secret: Record<string, boolean>;
+  /** False when the stored password no longer decrypts (usually after CT_SECRET_KEY
+   *  was regenerated). Re-entering it on the edit page repairs the connection. */
+  secrets_readable: boolean;
   created_at: string;
   updated_at?: string | null;
 }

@@ -30,6 +30,10 @@ class ConnectionResponse(BaseModel):
     enabled: bool
     params: dict = Field(default_factory=dict)
     has_secret: dict[str, bool] = Field(default_factory=dict)
+    # False when the stored secret cannot be decrypted with the current CT_SECRET_KEY --
+    # typically after the key was rotated or regenerated. The connection is still listed
+    # and editable; re-entering the password fixes it.
+    secrets_readable: bool = True
     created_at: datetime
     updated_at: datetime | None = None
 

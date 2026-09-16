@@ -27,6 +27,9 @@ class Feed:
     primary_key_columns: tuple[str, ...]
     keep_history: bool
     retention_months: int | None
+    # Set in the Config UI on the feed's edit page. None means "use the writer's own
+    # CLICKHOUSE_* environment", which is how every feed behaved before this existed.
+    target_connection_id: str | None = None
     columns: tuple[Column, ...] = field(default_factory=tuple)
 
 
@@ -42,6 +45,7 @@ def parse_feeds(items: list[dict]) -> dict[str, Feed]:
             primary_key_columns=tuple(item.get("primary_key_columns") or []),
             keep_history=bool(item.get("keep_history", True)),
             retention_months=item.get("retention_months"),
+            target_connection_id=item.get("target_connection_id") or None,
             columns=tuple(
                 Column(
                     source_column=c["source_column"],

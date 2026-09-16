@@ -30,15 +30,40 @@ class ChResult:
         return len(self.rows)
 
 
+# Where to connect, when the Connections screen has chosen a server. Only the
+# location is taken from it -- host, port, database, TLS. The credentials below are
+# never overridden: `ct_ai` is a deliberately capped read-only login (see
+# clickhouse/access/ct_ai_user.sql) and model-authored SQL must keep running as it,
+# whatever a connection record happens to hold.
+_location: dict | None = None
+
+_LOCATION_KEYS = ("host", "port", "database", "secure")
+
+
+def set_ch_ai_location(params: dict | None) -> None:
+    """Point Beacon's SQL at the server chosen in the UI (or back to env, with None).
+
+    Called alongside the /values client so the two cannot drift apart: before this,
+    changing the event-storage connection moved /values but left Beacon querying
+    whatever CLICKHOUSE_HOST said, and nothing surfaced the split.
+    """
+    global _location
+    _location = {k: params[k] for k in _LOCATION_KEYS if k in params} if params else None
+    _get_client.cache_clear()
+
+
 @lru_cache(maxsize=1)
 def _get_client():
+    where = _location or {
+        "host": os.getenv("CLICKHOUSE_HOST", "clickhouse"),
+        "port": int(os.getenv("CLICKHOUSE_PORT", "8123")),
+        "database": os.getenv("CLICKHOUSE_DATABASE", "ct_events"),
+        "secure": os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true",
+    }
     return clickhouse_connect.get_client(
-        host=os.getenv("CLICKHOUSE_HOST", "clickhouse"),
-        port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
         username=os.getenv("CLICKHOUSE_AI_USER", "ct_ai"),
         password=os.getenv("CLICKHOUSE_AI_PASSWORD", ""),
-        database=os.getenv("CLICKHOUSE_DATABASE", "ct_events"),
-        secure=os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true",
+        **where,
     )
 
 

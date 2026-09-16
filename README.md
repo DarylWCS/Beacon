@@ -37,16 +37,51 @@ Full container map: docs/architecture-containers.html
 ### Prerequisites
 
 - Docker and Docker Compose
-- A `.env` with `DB_PASSWORD` and `PG_SUPERUSER_PASSWORD` (Postgres runs as the `postgres` compose service; see `postgres/README.md`). The Google service-account key is only needed to regenerate the seeds from the old Cloud SQL instance.
+- A `.env` with the four values below (Postgres runs as the `postgres` compose service; see `postgres/README.md`). The Google service-account key is only needed to regenerate the seeds from the old Cloud SQL instance.
 - Access to the DB2 source database
 
 ### 1. Configure credentials
 
-Place your GCP service account key JSON file in the project root. Create a `.env` file:
+Create a `.env` file in the project root:
 
 ```
-DB_PASSWORD=<your_cloud_sql_password>
+DB_PASSWORD=<password for the csnx Postgres role>
+PG_SUPERUSER_PASSWORD=<password for the postgres superuser>
+CT_SECRET_KEY=<generate, see below>
+CT_INTERNAL_TOKEN=<generate, see below>
 ```
+
+Generate the last two — they have no default and nothing works properly without them:
+
+```bash
+python -c "import base64,os; print('CT_SECRET_KEY=' + base64.urlsafe_b64encode(os.urandom(32)).decode())"
+```
+
+```bash
+python -c "import secrets; print('CT_INTERNAL_TOKEN=' + secrets.token_urlsafe(32))"
+```
+
+**`CT_SECRET_KEY`** encrypts the passwords stored against each connection (see *Connections* below). It must be a base64-encoded 32-byte Fernet key, which is exactly what the command above produces; any other string is rejected. It is held by `ct-api` alone — worker services never see it, they ask ct-api to resolve a connection for them.
+
+> **Losing or changing this key makes every stored password unreadable.** They cannot be recovered, only re-entered. The Connections page still loads and marks each affected connection **password unreadable**; open it and type the password again to repair it.
+
+**`CT_INTERNAL_TOKEN`** is a shared secret gating ct-api's internal endpoints, where a worker asks for a decrypted connection. Any long random string works, but it must be *identical* everywhere — one `.env` line covers it, since compose passes the same variable to every service. Without it, `ct-query` cannot load its API clients and the replica writers skip any feed that names a connection.
+
+### 1a. Connections
+
+Database connections are configured in the admin UI at **http://localhost:5173/connections**, not in `docker-compose.yml`. Adding a connection and choosing what uses it are two steps:
+
+| Panel on that page | What it controls |
+|---|---|
+| **Event storage (ClickHouse)** | Where business events are written and read — the event store, `ct-writer`, `/values` and the Beacon assistant's SQL |
+| **Query API (ClickHouse)** | What `ct-query` serves to external BI clients. Unset means it follows Event storage |
+| **CDC source (DB2)** | The database `cdc-service` polls — the source of every replica table |
+
+Each batch feed picks its own source and target connection on the feed's own edit page, and the replica writers follow the same choice.
+
+The `CLICKHOUSE_*` and `DB2_DSN` values in `docker-compose.yml` are fallbacks only, used when nothing is chosen or the Config API is unreachable at startup. The one connection that is *not* configurable here is ct-api's own Postgres: the connections live inside that database, so it has to be reachable before anything configured can be read.
+
+On a fresh database you will need to create the connections and pick them in those three panels before the pipeline runs.
 
 ### 2. Start all services
 
@@ -77,7 +112,7 @@ docker compose logs -f ct-event-store
 ```
 ct/
 +-- docker-compose.yml          # All 6 services
-+-- .env                        # DB_PASSWORD (gitignored)
++-- .env                        # DB_PASSWORD, PG_SUPERUSER_PASSWORD, CT_SECRET_KEY, CT_INTERNAL_TOKEN (gitignored)
 |
 +-- ct_api/                     # Config API (FastAPI + SQLAlchemy)
 |   +-- app/

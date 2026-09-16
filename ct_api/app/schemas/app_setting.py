@@ -19,3 +19,13 @@ class QueryClickhouseConnectionResponse(BaseModel):
 
 class QueryClickhouseConnectionUpdate(BaseModel):
     connection_id: str | None = None
+
+
+class CdcSourceConnectionResponse(BaseModel):
+    connection_id: str | None = None
+    connection_name: str | None = None
+    conn_type: str | None = None
+
+
+class CdcSourceConnectionUpdate(BaseModel):
+    connection_id: str | None = None

@@ -16,6 +16,7 @@ from typing import Callable
 
 import clickhouse_connect
 
+from connections import ClickHouseTarget, target_for
 from loader import Feed
 from message import ReplicaRow, ch_datetime, map_row
 from schema import (
@@ -38,25 +39,27 @@ from schema import (
 logger = logging.getLogger(__name__)
 
 
-def connect(cfg):
-    if not cfg.clickhouse_host:
+def connect(cfg, target: ClickHouseTarget | None = None):
+    """Open a client for `target`, defaulting to the writer's own environment."""
+    t = target or ClickHouseTarget.from_config(cfg)
+    if not t.host:
         raise RuntimeError("CLICKHOUSE_HOST is not set")
-    if not cfg.clickhouse_user:
+    if not t.user:
         raise RuntimeError("CLICKHOUSE_USER is not set")
-    if not cfg.clickhouse_password:
+    if not t.password:
         raise RuntimeError("CLICKHOUSE_PASSWORD is not set")
     logger.info(
         "Connecting to ClickHouse host=%s port=%s user=%s secure=%s",
-        cfg.clickhouse_host, cfg.clickhouse_port, cfg.clickhouse_user, cfg.clickhouse_secure,
+        t.host, t.port, t.user, t.secure,
     )
     # No database= here: the target database may not exist yet, and connecting into a
     # missing one fails before CREATE DATABASE can run (the ct_event_store bug).
     return clickhouse_connect.get_client(
-        host=cfg.clickhouse_host,
-        port=cfg.clickhouse_port,
-        username=cfg.clickhouse_user,
-        password=cfg.clickhouse_password,
-        secure=cfg.clickhouse_secure,
+        host=t.host,
+        port=t.port,
+        username=t.user,
+        password=t.password,
+        secure=t.secure,
     )
 
 
@@ -84,22 +87,41 @@ def collapse_latest(rows: list[ReplicaRow], pk_cols: tuple[str, ...], mapped: Ca
 
 
 class _Sink:
-    def __init__(self, cfg, client):
+    def __init__(self, cfg, client, connection_client=None):
         self._cfg = cfg
-        self._client = client
+        self._client = client                 # the environment default
+        self._connections = connection_client
         self._group = cfg.consumer_group
+        # One client per distinct destination, keyed by value: editing a connection in
+        # the UI changes the key, so the next flush opens a client for the new server
+        # instead of quietly reusing the old one.
+        self._clients: dict[tuple, object] = {}
+
+    def client_for(self, feed: Feed):
+        """The client this feed's rows belong on, or None if it cannot be determined."""
+        target = target_for(feed, self._connections, self._cfg)
+        if target is None:
+            return None
+        if target == ClickHouseTarget.from_config(self._cfg):
+            return self._client
+        cached = self._clients.get(target.key)
+        if cached is None:
+            cached = connect(self._cfg, target)
+            self._clients[target.key] = cached
+            logger.info("Feed '%s' uses its own connection: %r", feed.name, target)
+        return cached
 
     # -- schema ---
 
-    def _table_exists(self, db: str, table: str) -> bool:
-        res = self._client.query(
+    def _table_exists(self, client, db: str, table: str) -> bool:
+        res = client.query(
             "SELECT 1 FROM system.tables WHERE database = %(db)s AND name = %(t)s",
             parameters={"db": db, "t": table},
         )
         return len(res.result_rows) > 0
 
-    def _existing_columns(self, db: str, table: str) -> set[str]:
-        res = self._client.query(
+    def _existing_columns(self, client, db: str, table: str) -> set[str]:
+        res = client.query(
             "SELECT name FROM system.columns WHERE database = %(db)s AND table = %(t)s",
             parameters={"db": db, "t": table},
         )
@@ -110,20 +132,26 @@ class _Sink:
         then any drift ALTERs, then the views -- ClickHouse fixes a view's column list at
         creation, so views must be (re)built after the table has all its columns."""
         create_table, *views = ddl
-        self._client.command(f"CREATE DATABASE IF NOT EXISTS {_q(feed.target_schema)}")
-        self._client.command(create_table)
+        client = self.client_for(feed)
+        if client is None:
+            raise RuntimeError(
+                f"feed {feed.name!r} names target connection {feed.target_connection_id} "
+                f"which could not be resolved from the Config API"
+            )
+        client.command(f"CREATE DATABASE IF NOT EXISTS {_q(feed.target_schema)}")
+        client.command(create_table)
         # schema drift: a column added to the feed mapping after the table was created
-        existing = self._existing_columns(feed.target_schema, table)
+        existing = self._existing_columns(client, feed.target_schema, table)
         for col in feed.columns:
             if col.target_column not in existing:
-                self._client.command(build_add_column(feed, table, col))
+                client.command(build_add_column(feed, table, col))
                 logger.info("Added column %s to %s.%s", col.target_column, feed.target_schema, table)
         # plumbing drift: a table built by an older writer, missing tenant_id or _commit_ts.
         # The ALTER keeps inserts working; only a rebuild can change the sorting key or the
         # engine, so say so rather than letting the table look up to date.
         stale = [(n, t) for n, t in meta_defs(feed, meta_ddl) if n not in existing]
         for name, col_ddl in stale:
-            self._client.command(build_add_meta_column(feed, table, name, col_ddl))
+            client.command(build_add_meta_column(feed, table, name, col_ddl))
         if stale:
             # `existing` is read after CREATE ... IF NOT EXISTS, so a missing plumbing
             # column can only mean the table was already there and predates this writer.
@@ -133,13 +161,21 @@ class _Sink:
                 feed.target_schema, table, ", ".join(n for n, _ in stale),
             )
         for sql in views:
-            self._client.command(sql)
+            client.command(sql)
 
     # -- insert ---
 
     def _insert(self, feed: Feed, table: str, columns: list[str], rows: list[dict], msg_ids: list[str]) -> None:
+        client = self.client_for(feed)
+        if client is None:
+            # Raising leaves the batch unacked, so it retries once the connection
+            # resolves again rather than landing in the wrong server.
+            raise RuntimeError(
+                f"feed {feed.name!r} names target connection {feed.target_connection_id} "
+                f"which could not be resolved from the Config API"
+            )
         body = "\n".join(json.dumps(r, default=str) for r in rows).encode("utf-8")
-        self._client.raw_insert(
+        client.raw_insert(
             f"{_q(feed.target_schema)}.{_q(table)}",
             column_names=columns,
             insert_block=body,
@@ -219,5 +255,6 @@ class CurrentSink(_Sink):
         return len(rows)
 
 
-def make_sink(cfg, client):
-    return RawSink(cfg, client) if cfg.sink_mode == "raw" else CurrentSink(cfg, client)
+def make_sink(cfg, client, connection_client=None):
+    kind = RawSink if cfg.sink_mode == "raw" else CurrentSink
+    return kind(cfg, client, connection_client)

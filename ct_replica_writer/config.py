@@ -34,6 +34,9 @@ class Config:
 
     # Config API (cdc feeds)
     ct_api_url: str = field(default_factory=lambda: os.getenv("CT_API_URL", "http://localhost:8001/api/v1"))
+    # Required to resolve a feed's target connection. Without it a feed that names one
+    # is skipped rather than written to the environment default.
+    internal_token: str = field(default_factory=lambda: os.getenv("CT_INTERNAL_TOKEN", ""))
     refresh_interval_s: int = field(default_factory=lambda: int(os.getenv("REFRESH_INTERVAL_S", "30")))
     status_key: str = field(default_factory=lambda: os.getenv("STATUS_KEY", ""))
 

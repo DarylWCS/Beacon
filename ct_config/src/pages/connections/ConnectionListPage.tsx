@@ -4,6 +4,83 @@ import {
   useEventClickhouseConnection,
   useSetEventClickhouseConnection,
 } from '../../hooks/useEventClickhouseConnection';
+import {
+  useCdcSourceConnection,
+  useQueryClickhouseConnection,
+  useSetCdcSourceConnection,
+  useSetQueryClickhouseConnection,
+} from '../../hooks/useConnectionRoles';
+
+/** One "which connection does this job use?" row. */
+function RolePanel({
+  title, help, connType, value, onChange, restartHint, saved,
+}: {
+  title: string;
+  help: string;
+  connType: 'clickhouse' | 'db2';
+  value: string;
+  onChange: (id: string | null) => void;
+  restartHint: string;
+  saved: boolean;
+}) {
+  const { data: connections = [] } = useConnections();
+  const options = connections.filter((c) => c.conn_type === connType && c.enabled);
+
+  return (
+    <div className="mb-4 p-4 rounded border bg-gray-50">
+      <div className="font-medium mb-1">{title}</div>
+      <div className="text-sm text-gray-600 mb-2">{help}</div>
+      <select
+        className="border rounded px-2 py-1 text-sm"
+        value={value}
+        onChange={(e) => onChange(e.target.value || null)}
+      >
+        <option value="">Not set — using the value in docker-compose</option>
+        {options.map((c) => (
+          <option key={c.id} value={c.id}>{c.name}</option>
+        ))}
+      </select>
+      {options.length === 0 && (
+        <div className="text-xs text-gray-500 mt-2">
+          No enabled {connType} connections yet — add one below first.
+        </div>
+      )}
+      {saved && <div className="text-xs text-amber-700 mt-2">{restartHint}</div>}
+    </div>
+  );
+}
+
+function QueryApiPanel() {
+  const { data: current } = useQueryClickhouseConnection();
+  const set = useSetQueryClickhouseConnection();
+  return (
+    <RolePanel
+      title="Query API (ClickHouse)"
+      help="The connection ct-query reads for external BI and simulation clients. When not set it follows Event storage above."
+      connType="clickhouse"
+      value={current?.connection_id ?? ''}
+      onChange={(id) => set.mutate(id, { onError: (err) => alert(String(err)) })}
+      restartHint="Restart the query API for this to take effect (docker compose restart ct-query)."
+      saved={set.isSuccess}
+    />
+  );
+}
+
+function CdcSourcePanel() {
+  const { data: current } = useCdcSourceConnection();
+  const set = useSetCdcSourceConnection();
+  return (
+    <RolePanel
+      title="CDC source (DB2)"
+      help="The DB2 database the CDC service polls for changes. This is the source of every replica table."
+      connType="db2"
+      value={current?.connection_id ?? ''}
+      onChange={(id) => set.mutate(id, { onError: (err) => alert(String(err)) })}
+      restartHint="Restart the CDC service for this to take effect (docker compose restart cdc-service)."
+      saved={set.isSuccess}
+    />
+  );
+}
 
 function EventStoragePanel() {
   const { data: connections = [] } = useConnections();
@@ -56,6 +133,8 @@ export function ConnectionListPage() {
         </Link>
       </div>
       <EventStoragePanel />
+      <QueryApiPanel />
+      <CdcSourcePanel />
       <table className="w-full text-sm border-collapse">
         <thead>
           <tr className="text-left border-b">
@@ -65,7 +144,15 @@ export function ConnectionListPage() {
         <tbody>
           {connections.map((c) => (
             <tr key={c.id} className="border-b hover:bg-gray-50">
-              <td className="py-2"><Link className="text-blue-600" to={`/connections/${c.id}`}>{c.name}</Link></td>
+              <td className="py-2">
+                <Link className="text-blue-600" to={`/connections/${c.id}`}>{c.name}</Link>
+                {c.secrets_readable === false && (
+                  <span
+                    className="ml-2 px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-xs"
+                    title="The stored password can no longer be read. Open this connection and enter it again."
+                  >password unreadable</span>
+                )}
+              </td>
               <td><span className="px-2 py-0.5 rounded bg-gray-100 text-xs">{c.conn_type}</span></td>
               <td className="text-gray-500">{String(c.params.host ?? c.params.instance ?? c.params.account ?? '')}</td>
               <td>{c.enabled ? 'Yes' : 'No'}</td>

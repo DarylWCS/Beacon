@@ -19,6 +19,7 @@ import redis
 
 from buffer import TableBuffer
 from config import Config
+from connections import ConnectionClient
 from loader import Feed, FeedLoader
 from message import decode
 from sinks import connect, make_sink
@@ -295,7 +296,19 @@ def main():
     r = redis.from_url(cfg.redis_url, decode_responses=True)
     ensure_group(r, cfg.input_stream, cfg.consumer_group)
     client = connect(cfg)
-    writer = Writer(cfg, r, make_sink(cfg, client), FeedLoader(cfg.ct_api_url))
+    # Only built when a token is configured: without one, ct-api refuses the internal
+    # resolve endpoint, and a feed naming a connection is skipped rather than written
+    # to this writer's own environment, which may be a different server.
+    connections = (
+        ConnectionClient(cfg.ct_api_url, cfg.internal_token, cfg.refresh_interval_s)
+        if cfg.internal_token else None
+    )
+    if connections is None:
+        logger.warning(
+            "CT_INTERNAL_TOKEN is not set: feeds that name a target connection will be "
+            "skipped. Feeds without one use CLICKHOUSE_HOST=%s as before.", cfg.clickhouse_host,
+        )
+    writer = Writer(cfg, r, make_sink(cfg, client, connections), FeedLoader(cfg.ct_api_url))
 
     def handle_signal(sig, frame):
         logger.info("Received signal %s, stopping...", sig)

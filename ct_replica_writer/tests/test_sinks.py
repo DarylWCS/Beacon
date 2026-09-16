@@ -19,6 +19,13 @@ from sinks import CurrentSink, RawSink, collapse_latest, dedup_token  # noqa: E4
 class _Cfg:
     consumer_group = "replica-test"
     tenant_id = 1
+    # The sinks now resolve a destination per feed; a feed with no target_connection_id
+    # resolves to exactly these, i.e. the writer's own environment.
+    clickhouse_host = "clickhouse"
+    clickhouse_port = 8123
+    clickhouse_user = "ct"
+    clickhouse_password = "pw"
+    clickhouse_secure = False
 
 
 class _Res:
@@ -168,3 +175,84 @@ def test_feed_mapping_its_own_tenant_column_wins():
     assert ins["columns"] == ["task_id", "status", "tenant_id", "_commitseq", "is_deleted",
                               "_commit_ts", "_captured_at"]
     assert ins["rows"][0]["tenant_id"] is None   # the source row carried no TENANT value
+
+
+# --- per-feed target connection -------------------------------------------
+#
+# The Config UI lets a feed name its target connection, and ct-batch has always
+# honoured it when seeding. These cover the writers doing the same for live rows,
+# so a table's seed and its change rows cannot land in different servers.
+
+
+class _FakeConnections:
+    """Stands in for ct-api's /connections/{id}/resolved."""
+
+    def __init__(self, resolved=None):
+        self._resolved = resolved or {}
+        self.asked: list[str] = []
+
+    def resolve(self, conn_id):
+        self.asked.append(conn_id)
+        return self._resolved.get(conn_id)
+
+
+def _feed_with_conn(conn_id):
+    return Feed(**{**FEED.__dict__, "target_connection_id": conn_id})
+
+
+def test_feed_without_a_connection_uses_the_writers_own_environment():
+    client = _FakeClient()
+    sink = RawSink(_Cfg(), client, _FakeConnections())
+    assert sink.client_for(FEED) is client
+
+
+def test_a_connection_matching_the_environment_reuses_the_same_client():
+    """Pointing a feed at the local ClickHouse must not open a second client."""
+    client = _FakeClient()
+    conns = _FakeConnections({"c1": {"conn_type": "clickhouse", "params": {
+        "host": "clickhouse", "port": "8123", "user": "ct", "secure": False},
+        "secrets": {"password": "pw"}}})
+    sink = RawSink(_Cfg(), client, conns)
+    assert sink.client_for(_feed_with_conn("c1")) is client
+
+
+def test_an_unresolvable_connection_is_not_silently_written_to_the_default():
+    """The environment default may be a different server, so a wrong destination is
+    worse than a stalled feed: insert raises and the batch stays unacked."""
+    sink = RawSink(_Cfg(), _FakeClient(), _FakeConnections())   # resolves to nothing
+    feed = _feed_with_conn("missing")
+    assert sink.client_for(feed) is None
+    try:
+        sink.insert(feed, [("1-0", _rr("I", 10, 1, 1, "A"))])
+    except RuntimeError as e:
+        assert "could not be resolved" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
+def test_without_a_token_a_feed_naming_a_connection_is_skipped():
+    sink = RawSink(_Cfg(), _FakeClient(), None)   # no CT_INTERNAL_TOKEN configured
+    assert sink.client_for(_feed_with_conn("c1")) is None
+    assert sink.client_for(FEED) is not None      # feeds without one still work
+
+
+def test_loader_reads_the_connection_id_the_api_sends():
+    from loader import parse_feeds
+    feeds = parse_feeds([{
+        "id": "f1", "name": "n", "target_schema": "ct_master", "target_table": "t",
+        "primary_key_columns": ["k"], "keep_history": True, "retention_months": None,
+        "target_connection_id": "abc-123",
+        "columns": [{"source_column": "K", "target_column": "k", "target_type": "bigint"}],
+    }])
+    assert feeds["f1"].target_connection_id == "abc-123"
+
+
+def test_a_blank_connection_id_counts_as_none():
+    from loader import parse_feeds
+    feeds = parse_feeds([{
+        "id": "f1", "name": "n", "target_schema": "ct_master", "target_table": "t",
+        "primary_key_columns": ["k"], "keep_history": True, "retention_months": None,
+        "target_connection_id": "",
+        "columns": [{"source_column": "K", "target_column": "k", "target_type": "bigint"}],
+    }])
+    assert feeds["f1"].target_connection_id is None

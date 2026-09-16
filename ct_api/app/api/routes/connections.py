@@ -8,7 +8,7 @@ from app.db import get_db
 from app.crypto import encrypt_secrets, decrypt_secrets
 from app.connections_spec import split_fields, secret_field_names, CONN_TYPES
 from app.models.connection import Connection
-from app.models.app_setting import AppSetting, EVENT_CH_KEY, QUERY_CH_KEY
+from app.models.app_setting import AppSetting, CDC_SOURCE_KEY, EVENT_CH_KEY, QUERY_CH_KEY
 from app.models.batch_feed import BatchFeed
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate, ConnectionResponse
 # NOTE: intentionally `import app.config` (not `from app.config import settings`).
@@ -208,6 +208,33 @@ async def resolve_query_connection(
         if conn and conn.enabled and conn.conn_type == "clickhouse":
             return _resolved_payload(conn)
     raise HTTPException(404, "No query or event storage connection designated")
+
+
+@router.get("/for-cdc-source/resolved", include_in_schema=False)
+async def resolve_cdc_source_connection(
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """The DB2 connection cdc-service polls.
+
+    404 when nothing is chosen: the caller then falls back to its DB2_DSN env, which
+    is how the service behaved before this setting existed. 409 when a choice exists
+    but is unusable, so a misconfiguration is not silently mistaken for "unset".
+    """
+    _check_internal(x_internal_token)
+    row = (await db.execute(
+        select(AppSetting).where(AppSetting.key == CDC_SOURCE_KEY)
+    )).scalar_one_or_none()
+    if not row or not row.value:
+        raise HTTPException(404, "No cdc source connection chosen")
+    conn = (await db.execute(
+        select(Connection).where(Connection.id == row.value)
+    )).scalar_one_or_none()
+    if not conn or not conn.enabled or conn.conn_type != "db2":
+        raise HTTPException(
+            409, "Chosen cdc source connection is missing, disabled, or not db2"
+        )
+    return _resolved_payload(conn)
 
 
 @router.get("/{conn_id}/resolved", include_in_schema=False)

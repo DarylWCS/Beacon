@@ -1,0 +1,189 @@
+# Building the ct_reporting database
+
+These are the scripts that build `ct_reporting`, the only database a consumer
+ever reads. Run them in number order.
+
+Nothing here creates or changes `ct_master`. Those tables are built by
+`ct_replica_writer` from the feed definitions in `ct_config`.
+
+---
+
+## Before you start
+
+You need:
+
+1. ClickHouse running, with `ct_master` populated.
+2. The Config API running, because step 10 asks it which feeds exist.
+3. Python with `clickhouse_connect` and `requests`, for step 10 only.
+
+Check ClickHouse is ready. Run this in DbVisualizer:
+
+```sql
+SELECT multiIf(endsWith(name,'_raw'),'raw',
+               endsWith(name,'_current'),'current',
+               startsWith(name,'vh_'),'vh_view',
+               startsWith(name,'v_'),'v_view','other') AS kind,
+       count() AS n
+FROM system.tables WHERE database = 'ct_master' GROUP BY kind ORDER BY kind;
+```
+
+You want four roughly equal counts: `raw`, `current`, `v_view`, `vh_view`. If
+`v_view` and `vh_view` are missing or short, the writers have not created them
+yet. Start them and wait:
+
+```
+docker compose up -d ct-replica-raw ct-replica-current
+```
+
+---
+
+## The build
+
+| Step | File | Creates |
+|---|---|---|
+| 00 | `reporting_00_database.sql` | the `ct_reporting` database |
+| 10 | `reporting_10_generate_views.py` | every `rv_` and `rh_` view |
+| 20 | `reporting_20_dictionaries.sql` | 9 label dictionaries |
+| 30 | `reporting_30_calendar.sql` | `dv_calendar` |
+| 40 | `reporting_40_curated_views.sql` | 14 `dv_` business views |
+| 50 | `reporting_50_roles_grants.sql` | 2 roles, granted on `ct_reporting` |
+| 90 | `reporting_90_smoke_tests.sql` | nothing — checks the result |
+
+Order matters in one place: step 40 calls `dictGet`, so step 20 must run first.
+
+### Step 00
+
+Run `reporting_00_database.sql` in DbVisualizer.
+
+### Step 10
+
+This is the only step that is not SQL. Run it from a shell, in this folder.
+
+Generate the file and read it before running anything:
+
+```
+python reporting_10_generate_views.py generate
+```
+
+It writes `generated/ct_reporting_views.sql` and changes nothing in the
+database. It prints how many views it made and warns about any feed whose
+`ct_master` source view is missing.
+
+When the file looks right:
+
+```
+python reporting_10_generate_views.py generate --apply
+```
+
+If the defaults do not match your setup, override them by environment variable:
+`CT_API_URL`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT`, `CLICKHOUSE_USER`,
+`CLICKHOUSE_PASSWORD`, `CLICKHOUSE_SECURE`.
+
+### Steps 20, 30, 40, 50
+
+Run each file in DbVisualizer, in order.
+
+### Step 90
+
+Run `reporting_90_smoke_tests.sql`. Every statement is labelled:
+
+- `COUNT` should return a number.
+- `ASSERT` should return **zero rows**. A row means something is wrong, and the
+  row tells you what.
+
+---
+
+## The three layers
+
+Worth knowing before you change anything.
+
+**Layer 1 — base tables.** `ct_master.<table>_raw` holds every change.
+`ct_master.<table>_current` holds the latest version of each row. Both are
+written by `ct_replica_writer`.
+
+**Layer 2 — physical views.** `ct_master.v_<table>` and `ct_master.vh_<table>`.
+**These are created by the writer, not by any file here.** `v_` applies `FINAL`
+so you get one row per key, hides deleted rows, and hides the bookkeeping
+columns. It still returns `tenant_id`.
+
+**Layer 3 — the consumer contract.** `ct_reporting.rv_<table>` and
+`ct_reporting.rh_<table>`, built by step 10. Named column list, `tenant_id`
+dropped, definer rights, tenant filter written in but commented out.
+
+### Do not edit layer 2
+
+`ct_replica_writer` runs `CREATE OR REPLACE VIEW` on those every time it starts
+a feed, so a hand-edit to `ct_master.v_<table>` is overwritten. No data is lost
+— the tables use `CREATE TABLE IF NOT EXISTS` and the Docker volume persists —
+but your view definition goes.
+
+Business logic belongs in step 40, which the writer never touches.
+
+### Why `rv_` and not `v_`
+
+Because `ct_master` already has views called `v_<table>`. Two views with the
+same name in two databases is unreadable in a query log or an error message.
+Decided 16 Sep 2026.
+
+---
+
+## Supporting script
+
+`reporting_95_source_check.sql` is not part of the build. It is a read-only
+health check on `ct_master` — ten assertions covering table pairs, engines,
+partition keys, sorting keys, the `tenant_id` type, and whether the writer's
+`v_`/`vh_` views exist. Run it when something looks wrong, or nightly.
+
+Its last section lists pre-CDC leftover tables sorted by size. Worth running
+once to see what the rebuild left behind.
+
+---
+
+## When something changes
+
+**A column is added to a source table.** ClickHouse fixes a view's column list
+when the view is created, so the new column stays invisible until you re-run
+step 10. Re-run it in the same step that restarts the writers.
+
+**A new feed is added.** Re-run step 10. It picks up whatever the Config API
+reports as enabled.
+
+**A view points at a source that has gone.** Find them with:
+
+```
+python reporting_10_generate_views.py check
+```
+
+---
+
+## Not covered here
+
+**`snapshot_pallet_detail`.** Loaded by the daily batch job, not by CDC, so it
+has no `v_` view and step 10 skips it. `dv_inventory_position` in step 40 still
+reads the table directly with `FINAL`. The `vs_pallet_detail` series view from
+the August build does not exist yet. Still to settle: which of
+`snapshot_pallet_detail` and `snapshot_pallet_detail_new` is live.
+
+**Testing the grants.** Step 50 creates roles but no user. To test properly,
+create a real account, grant it `ct_powerbi_reader`, and confirm it can read
+`ct_reporting` and cannot read `ct_master`.
+
+**Multi-tenancy.** Every generated view carries the tenant filter as a comment.
+Switch it on when `ct_admin` and the tenant registry exist.
+
+---
+
+## Superseded files in the parent folder
+
+Do not run these. They were written for the pre-CDC single-table layout.
+
+- `10_replica_views.sql` — 120 views over tables that no longer exist
+- `06_engine_remediation.sql` — writes to `ct_master`; section 7 withdrawn 15 Sep
+- `00_databases.sql`, `20_dictionaries*.sql`, `30_calendar.sql`,
+  `40_curated_views*.sql`, `50_roles_grants.sql`, `90_smoke_tests*.sql`,
+  `05_base_tables_capture*.sql` — all replaced by the numbered files here
+
+`control-tower-poc/scripts/generate_ct_reporting.py` is the same script as step
+10. Keeping two copies invites them to drift. Either delete the repo copy, or
+move this whole folder into the repo so it is under git — that is the better
+option if you want the build history.

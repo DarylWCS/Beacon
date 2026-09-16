@@ -1,0 +1,196 @@
+-- ============================================================================
+-- Control Tower for Clicks -- smoke tests, v2
+--
+-- Supersedes 90_smoke_tests.sql (2026-08-20). Rewritten for the CDC feed model
+-- and the rv_ / rh_ naming.
+--
+-- Run every statement top to bottom after a build. Two kinds appear:
+--   COUNT  -- should return without error; non-zero where the source has rows
+--   ASSERT -- should return ZERO ROWS. Any row is a defect, and the row names it.
+--
+-- No FORMAT clause anywhere: DbVisualizer over JDBC controls the output format
+-- and rejects one.
+-- ============================================================================
+
+
+-- ---------------------------------------------------------------------------
+-- 1. The layer answers at all
+-- ---------------------------------------------------------------------------
+
+-- COUNT: current-state views, one per feed pattern
+SELECT count() AS tasks       FROM ct_reporting.rv_scwt_task;
+SELECT count() AS customers   FROM ct_reporting.rv_scwt_customer;
+SELECT count() AS movements   FROM ct_reporting.rv_scwt_item_movement;
+SELECT count() AS items       FROM ct_reporting.rv_item_master;
+
+-- COUNT: history views. Always >= the current count for the same table,
+-- because every row is one change and a row can change many times.
+SELECT count() AS task_changes FROM ct_reporting.rh_scwt_task;
+
+-- COUNT: history carries the change type. Expect I, U and D once capture has
+-- been running; a seeded-only database returns I alone.
+SELECT _op AS change_type, count() AS changes
+FROM ct_reporting.rh_scwt_task
+GROUP BY _op ORDER BY changes DESC;
+
+
+-- ---------------------------------------------------------------------------
+-- 2. The build is complete
+-- ---------------------------------------------------------------------------
+
+-- COUNT: how many of each kind exist. Compare against the enabled feed count
+-- printed by `python reporting_10_generate_views.py generate`.
+SELECT multiIf(startsWith(name, 'rv_'), 'rv_ current',
+               startsWith(name, 'rh_'), 'rh_ history',
+               startsWith(name, 'dv_'), 'dv_ curated',
+               'other') AS kind,
+       count() AS n
+FROM system.tables
+WHERE database = 'ct_reporting' AND engine = 'View'
+GROUP BY kind ORDER BY kind;
+
+-- ASSERT: every rv_ view has its ct_master source view.
+SELECT name AS orphan_view, concat('ct_master.v_', substring(name, 4)) AS missing_source
+FROM system.tables
+WHERE database = 'ct_reporting' AND startsWith(name, 'rv_')
+  AND concat('v_', substring(name, 4)) NOT IN
+      (SELECT name FROM system.tables WHERE database = 'ct_master')
+ORDER BY name;
+
+-- ASSERT: every rh_ view has its ct_master source view.
+SELECT name AS orphan_view, concat('ct_master.vh_', substring(name, 4)) AS missing_source
+FROM system.tables
+WHERE database = 'ct_reporting' AND startsWith(name, 'rh_')
+  AND concat('vh_', substring(name, 4)) NOT IN
+      (SELECT name FROM system.tables WHERE database = 'ct_master')
+ORDER BY name;
+
+-- ASSERT: no ct_master current view has been left unexposed.
+SELECT name AS unexposed_source
+FROM system.tables
+WHERE database = 'ct_master' AND startsWith(name, 'v_')
+  AND concat('rv_', substring(name, 3)) NOT IN
+      (SELECT name FROM system.tables WHERE database = 'ct_reporting')
+ORDER BY name;
+
+-- COUNT: the 9 dictionaries loaded, and how many keys each holds.
+SELECT name, status, element_count, last_exception
+FROM system.dictionaries
+WHERE database = 'ct_reporting' ORDER BY name;
+
+-- ASSERT: no dictionary failed to load.
+SELECT name, last_exception
+FROM system.dictionaries
+WHERE database = 'ct_reporting' AND status != 'LOADED'
+ORDER BY name;
+
+
+-- ---------------------------------------------------------------------------
+-- 3. The consumer contract holds
+-- ---------------------------------------------------------------------------
+
+-- ASSERT: tenant_id is never exposed. It is how the platform separates
+-- customers and is not part of the contract.
+SELECT table AS view_name, name AS leaked_column
+FROM system.columns
+WHERE database = 'ct_reporting' AND name = 'tenant_id'
+ORDER BY table;
+
+-- ASSERT: no bookkeeping column is exposed on a current-state view.
+SELECT table AS view_name, name AS leaked_column
+FROM system.columns
+WHERE database = 'ct_reporting'
+  AND startsWith(table, 'rv_')
+  AND name IN ('_op', '_commitseq', '_intentseq', '_commit_ts',
+               '_captured_at', '_ingested_at', 'is_deleted')
+ORDER BY table, name;
+
+-- ASSERT: rh_ views expose the three change columns and nothing more.
+SELECT table AS view_name, name AS leaked_column
+FROM system.columns
+WHERE database = 'ct_reporting'
+  AND startsWith(table, 'rh_')
+  AND name IN ('_intentseq', '_captured_at', '_ingested_at', 'is_deleted')
+ORDER BY table, name;
+
+-- ASSERT: tenant_id is UInt16 everywhere in ct_master. The dictionaries in
+-- reporting_20_dictionaries.sql declare UInt16 keys; anything else here and the
+-- dictGet() calls in the curated views are passing the wrong type.
+SELECT DISTINCT type AS tenant_id_type
+FROM system.columns
+WHERE database = 'ct_master' AND name = 'tenant_id' AND type != 'UInt16';
+
+-- ASSERT: the exposed view returns exactly what its source returns -- no rows
+-- lost or added by the second layer. One table, cheap to run; widen if a
+-- mismatch is ever seen.
+SELECT view_name, exposed_rows, source_rows
+FROM
+(
+    SELECT 'rv_scwt_task'                                AS view_name,
+           (SELECT count() FROM ct_reporting.rv_scwt_task) AS exposed_rows,
+           (SELECT count() FROM ct_master.v_scwt_task)     AS source_rows
+)
+WHERE exposed_rows != source_rows;
+
+
+-- ---------------------------------------------------------------------------
+-- 4. Dictionaries resolve through the new source
+-- ---------------------------------------------------------------------------
+
+-- COUNT: task type labels come back. A blank task_desc on every row means the
+-- dictionary loaded empty or the key tuple does not match.
+SELECT dictGet('ct_reporting.task_type_dict', 'task_desc',
+               tuple(t.tenant_id, t.cpy_cd, t.task_facl, t.task_whse, t.task_type)) AS task_desc,
+       count() AS tasks
+FROM ct_master.v_scwt_task AS t
+GROUP BY task_desc ORDER BY tasks DESC LIMIT 10;
+
+-- COUNT: how much of the task volume gets no label at all.
+SELECT countIf(task_type_description = '') AS unlabelled,
+       count()                             AS total
+FROM ct_reporting.dv_task;
+
+
+-- ---------------------------------------------------------------------------
+-- 5. Calendar
+-- ---------------------------------------------------------------------------
+
+SELECT count() AS days, min(calendar_date) AS first_day, max(calendar_date) AS last_day
+FROM ct_reporting.dv_calendar;
+
+
+-- ---------------------------------------------------------------------------
+-- 6. Curated views
+-- ---------------------------------------------------------------------------
+
+SELECT count() AS tasks, sum(is_complete) AS completed FROM ct_reporting.dv_task;
+SELECT count() AS ship_lines, sum(shipped_qty) AS shipped FROM ct_reporting.dv_shipment_line;
+SELECT count() AS receipt_lines FROM ct_reporting.dv_receipt_line;
+SELECT count() AS adjustments FROM ct_reporting.dv_adjustment;
+SELECT count() AS movements FROM ct_reporting.dv_movement;
+SELECT count() AS sessions FROM ct_reporting.dv_labour_session;
+SELECT count() AS bookings FROM ct_reporting.dv_booking;
+SELECT count() AS items FROM ct_reporting.dv_item;
+SELECT count() AS locations FROM ct_reporting.dv_location;
+SELECT count() AS employees FROM ct_reporting.dv_employee;
+SELECT count() AS customers FROM ct_reporting.dv_customer;
+SELECT count() AS vendors FROM ct_reporting.dv_vendor;
+SELECT count() AS traders FROM ct_reporting.dv_trader;
+
+-- dv_inventory_position reads the batch-loaded snapshot table, not a CDC feed.
+-- It returns rows only after the daily snapshot job has run, and it must always
+-- be grouped by snapshot_date -- summing across dates counts each pallet once
+-- per day.
+SELECT snapshot_date, count() AS pallet_lines, sum(on_hand_qty) AS on_hand
+FROM ct_reporting.dv_inventory_position
+GROUP BY snapshot_date ORDER BY snapshot_date DESC LIMIT 5;
+
+
+-- ---------------------------------------------------------------------------
+-- 7. Not tested here
+-- ---------------------------------------------------------------------------
+-- vs_pallet_detail -- the snapshot series view. Still to be written; it was in
+-- the 2026-08-20 test file but no such view exists under the CDC build.
+-- Grants  -- 50_roles_grants.sql creates roles but no user. Test the grant by
+-- creating a real account and confirming it can read ct_reporting and cannot
+-- read ct_master.

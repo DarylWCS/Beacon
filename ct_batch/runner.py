@@ -319,8 +319,16 @@ def _config_for_connection(connection_client, conn_id, fallback):
 def _map_row(row: dict, feed: BatchFeed) -> dict:
     out: dict = {}
     for c in feed.columns:
-        raw = row.get(c.source_column)
-        out[c.target_column] = apply_transform(raw, c.transform)
+        if c.source_column not in row:
+            # A mapped column the source doesn't have -- the feed's column list has
+            # drifted from the table. Say so here: a plain .get() would hand the sink
+            # a None that surfaces much later as an unreadable encoder error
+            # ("int() argument must be ... not 'NoneType'") with no column name in it.
+            raise RuntimeError(
+                f"feed {feed.name!r}: source column {c.source_column!r} is not in the "
+                f"source result; re-discover the columns for this feed"
+            )
+        out[c.target_column] = apply_transform(row[c.source_column], c.transform)
     return out
 
 

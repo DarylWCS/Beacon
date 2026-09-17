@@ -1,6 +1,8 @@
 """Adapter mapping a resolved connection (from ct-api /resolved) onto the
 attribute names the existing sinks/source read off the global Config."""
 
+import os
+
 
 def _as_int(value, default: int) -> int:
     """Coerce a param to int, tolerating empty strings / None (a cleared UI
@@ -25,6 +27,13 @@ class ConnConfig:
         self.conn_type = resolved["conn_type"]
         p = resolved.get("params", {}) or {}
         s = resolved.get("secrets", {}) or {}
+
+        # Deployment-level, not a property of the connection: the sinks stamp every
+        # row with it, so it has to be here too or a feed that targets a *connection*
+        # (rather than the env defaults) fails with AttributeError. Same env var and
+        # default as Config.tenant_id, and it must agree with the replica writers'
+        # TENANT_ID.
+        self.tenant_id = _as_int(os.getenv("TENANT_ID"), 1)
 
         if self.conn_type == "db2":
             self.db2_dsn = (

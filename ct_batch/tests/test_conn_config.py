@@ -60,3 +60,16 @@ def test_clickhouse_secure_true_enables_tls():
                         "params": {"host": "ch", "port": "8123", "user": "ct", "database": "d", "secure": val},
                         "secrets": {}})
         assert c.clickhouse_secure is True
+
+
+def test_tenant_id_present_for_every_conn_type(monkeypatch):
+    """The ClickHouse sink stamps tenant_id on every snapshot_append and cdc-seed
+    row, so a feed pointed at a *connection* needs it here too."""
+    monkeypatch.delenv("TENANT_ID", raising=False)
+    for conn_type in ("db2", "postgres", "clickhouse", "snowflake"):
+        assert ConnConfig({"conn_type": conn_type, "params": {}, "secrets": {}}).tenant_id == 1
+
+
+def test_tenant_id_honors_env(monkeypatch):
+    monkeypatch.setenv("TENANT_ID", "7")
+    assert ConnConfig({"conn_type": "clickhouse", "params": {}, "secrets": {}}).tenant_id == 7

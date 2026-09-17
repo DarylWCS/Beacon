@@ -27,8 +27,8 @@ GRANT SELECT ON ct_reporting.* TO ct_app_reader;
 GRANT dictGet ON ct_reporting.* TO ct_powerbi_reader, ct_app_reader;
 
 -- Example named account (uncomment and set a real password):
--- CREATE USER IF NOT EXISTS clicks_analyst IDENTIFIED BY '<password>';
--- GRANT ct_powerbi_reader TO clicks_analyst;
+ CREATE USER IF NOT EXISTS test_analyst IDENTIFIED BY 'WC55pwd1';
+ GRANT ct_powerbi_reader TO test_analyst;
 
 -- Deliberately NOT granted to anybody: ct_master.*, ct_event.*.
 -- The hardening checklist (readonly profile, revoked table functions, no

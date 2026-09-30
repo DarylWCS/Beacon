@@ -22,6 +22,9 @@ DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct
 - `cdc-service` -- polls DB2, publishes business events to Redis
 - `ct-event-store-clickhouse` -- persists events to ClickHouse `ct_events` (the Postgres/Snowflake sinks exist but are not deployed)
 - `ct-replica-raw` / `ct-replica-current` -- consume `ct.replica` (rows from `load_mode=cdc` batch feeds) and write per-table ClickHouse replicas (`<t>_raw` history, `<t>_current` latest state)
+- `ct-csv-feed` -- watches `data/csv/` for daily customer snapshot CSVs, diffs each drop
+  against the previous one and publishes only the changes to `ct.replica`, so they land in
+  the same `<t>_raw`/`<t>_current` tables as the DB2 CDC feeds
 - `ct-query` (port 8003) -- external read API over ClickHouse event data for BI/simulation clients (API-key auth, scopes, audit)
 
 See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md` for full details.
@@ -36,6 +39,7 @@ See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md
 | `ct_event_store/` | Persists every business event to Postgres for audit/replay | Python 3.12, redis, Cloud SQL Connector |
 | `clickhouse/views/` | Versioned ClickHouse views (entity lifecycles: task cycle times, planned-receipt milestones); apply with `scripts/ch_apply_views.sh` | SQL |
 | `ct_replica_writer/` | Replica writers -- consume `ct.replica` (rows from batch feeds with `load_mode=cdc`) and land them in ClickHouse, batching per table. One image, two deployments: `SINK_MODE=raw` -> `<t>_raw` MergeTree history, `SINK_MODE=current` -> `<t>_current` ReplacingMergeTree | Python 3.12, redis, clickhouse-connect |
+| `ct_csv_feed/` | CSV snapshot feeds -- sorts each daily drop by primary key, merge-joins it against the previous snapshot, publishes I/U/D to `ct.replica`. The *initial* load of a csv feed goes through ct-batch's cdc seed instead | Python 3.12, redis |
 | `ct_query/` | External read API over ClickHouse event data for BI/simulation clients; API-key auth, scopes, audit | Python 3.12, FastAPI, clickhouse-connect, sqlglot |
 | `docs/` | Architecture docs, DB2 CDC setup, Docker services guide, UI style guide, CT Query API guide |
 | `scripts/` | Monitoring scripts for Redis streams |
@@ -165,5 +169,20 @@ cd ct_api && .venv/bin/alembic upgrade head
 - **Almost every batch feed is a cdc replica now** (converted 2026-09-14): 114 enabled `load_mode=cdc` feeds, all landing in ClickHouse `ct_master` as `<t>_raw`/`<t>_current` with `v_`/`vh_` views. (Consolidated 2026-09-15: 107 of them used to target `ct`, but the split was never a rule -- `SCWT_TASK` was in `ct_master` while `SCWT_ITEM_BARCODES` was in `ct` -- so every new table needed a judgement call nothing downstream used. `scripts/move_replicas_to_ct_master.py` did it as cross-database `RENAME TABLE`, metadata-only on Atomic databases. `ct` now holds only the `scwt_pallet` daily snapshot.) Only `scwt_pallet_detail` and `csnx-scwt_pallet` stay `snapshot_append`. Six legacy duplicates (`SCWT_EMPLOYEE`, `SCWT_CUSTOMER`, `SCCT_VALIDVALDSC`, `SCWT_ITEM_PICKSLOT`, `SCWT_ITEM_VENDOR`, `csnx-scwt_task`) are disabled, not deleted -- one cdc feed per source table. Column mappings and primary keys were regenerated from the CLICKS catalog (exact `DECIMAL(p,s)`, DB2 PK). The superseded full-refresh tables were dropped the same day (`clickhouse/drop_superseded_full_refresh_tables.sql`).
 - **Query cards (any type).** A Beacon card's `query_binding` (stored, guard-validated SELECT run as `ct_ai`) works for kpi/line/bar/donut as well as table: `GET /cards/{id}/query` shapes the result for the card type via `ct_api/app/atlas/query_shapes.py` (convention: first non-numeric column = label, numeric columns = series; kpi = one row or an ordered series; optional `shape` overrides). This is how the replica tables (`ct.*`, `ct_master.*`) reach a chart; metrics stay the path for business events. Beacon tool: `create_query_card`. Design: `docs/superpowers/specs/2026-09-14-sql-backed-chart-cards-design.md`.
 - **Naming for people vs code.** The manager-facing dashboard (`ct-ui`, :5174 -- boards, cards, alerts and its built-in AI assistant) is **Beacon** in everything a user reads. "Atlas" is its old working name and survives only in code identifiers (`atlas_*` routers, models, tables, `seed_atlas`) -- leave those as they are, but write "Beacon" in docs, UI copy and replies. `ct-config` (:5173) is the separate admin UI, not Beacon.
+- **CSV snapshot feeds** (added 2026-09-29). A `cdc` feed's source can be `csv` instead of
+  `db2`: daily complete-snapshot files in `data/csv/`, landing in the *same* `ct_master`
+  replica tables through the same column mapping and the same replica writers. Two halves:
+  the **initial load** is the existing **Seed Now** (`ct-batch`, `CSVSource`) straight into
+  ClickHouse -- never through `ct.replica`, which a full snapshot of every table would
+  overrun -- and every **later drop** is diffed by `ct-csv-feed` and published as changes.
+  CSV rows carry `_commitseq = (1 << 100) | epoch_micros`, a reserved band well above any
+  DB2 log sequence number, so **a CSV row always wins over a DB2 row on the same key** --
+  which is why converting a table to CSV must take its DB2 feed out of service, and why
+  `scripts/convert_feeds_to_csv.py` edits the feed in place (with a backup) rather than
+  adding a second one. `_commitseq >= pow(2,100)` identifies CSV-sourced rows. After
+  seeding, run `docker compose exec ct-csv-feed python service.py adopt <FEED>` once to
+  record the first diff baseline; baselines live in `data/csv/.state/` and must survive
+  restarts. Design:
+  `docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md`.
 - Business `event_id` is deterministic (uuid5 of mapping id + CD row identity) so a re-polled batch collapses downstream. Events without a CD identity (simulator) keep a random id.
 - ct-query resolves API clients and its ClickHouse target from ct-api at startup and on a refresh loop; without ct-api it serves 401s for unknown keys and falls back to env ClickHouse config.

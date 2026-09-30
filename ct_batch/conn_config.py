@@ -56,6 +56,8 @@ class ConnConfig:
             # Default to non-TLS (matches an unchecked "Secure" box); only a
             # truthy 'secure' param turns on TLS.
             self.clickhouse_secure = _as_bool(p.get("secure"), False)
+        elif self.conn_type == "csv":
+            self.csv_root = p.get("root", "")
         elif self.conn_type == "snowflake":
             self.snowflake_account = p.get("account", "")
             self.snowflake_user = p.get("user", "")

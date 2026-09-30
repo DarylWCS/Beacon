@@ -30,6 +30,7 @@ export const CONNECTION_SPEC: Record<ConnType, FieldDef[]> = {
     { name: 'secure', label: 'Secure (TLS)', type: 'checkbox' },
     { name: 'password', label: 'Password', secret: true },
   ],
+  csv: [{ name: 'root', label: 'Drop folder (mounted path)' }],
   snowflake: [
     { name: 'account', label: 'Account' },
     { name: 'user', label: 'User' },

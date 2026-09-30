@@ -32,9 +32,9 @@ export function BatchFeedEditPage() {
     if (!id) return;
     try {
       await updateMutation.mutateAsync({ id, data: formToCreatePayload(data) });
-      addNotification({ type: 'success', message: `Feed "${data.name}" updated.` });
+      addNotification({ type: 'success', message: `Replication "${data.name}" updated.` });
     } catch (err) {
-      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update feed.' });
+      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update replication.' });
     }
   }
 
@@ -62,10 +62,10 @@ export function BatchFeedEditPage() {
     if (!id) return;
     try {
       await deleteMutation.mutateAsync(id);
-      addNotification({ type: 'success', message: 'Feed deleted.' });
+      addNotification({ type: 'success', message: 'Replication deleted.' });
       navigate('/batch-feeds');
     } catch (err) {
-      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to delete feed.' });
+      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to delete replication.' });
     }
   }
 
@@ -94,7 +94,7 @@ export function BatchFeedEditPage() {
               loading={runMutation.isPending}
               title={
                 feed.load_mode === 'cdc'
-                  ? "Loads the table's current rows into ClickHouse once. Enable the feed first so CDC is already capturing."
+                  ? "Loads the table's current rows into ClickHouse once. Enable the replication first so CDC is already capturing."
                   : undefined
               }
             >
@@ -127,7 +127,7 @@ export function BatchFeedEditPage() {
       <ConfirmDialog
         open={confirmDelete}
         onClose={() => setConfirmDelete(false)}
-        title="Delete batch feed?"
+        title="Delete replication?"
         message={`This will permanently delete "${feed.name}" and its run history. The target table in ct_data is left in place.`}
         confirmLabel="Delete"
         variant="danger"

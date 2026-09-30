@@ -14,6 +14,12 @@ CONN_SPECS: dict[str, dict] = {
         "params": ["host", "port", "user", "database", "secure"],
         "secrets": ["password"],
     },
+    "csv": {
+        # A drop folder, not a server: `root` is the mounted directory a feed's
+        # source_config.file is resolved against. Nothing secret to hold.
+        "params": ["root"],
+        "secrets": [],
+    },
     "snowflake": {
         # private key stays a mounted file path (not stored); only passphrase is secret
         "params": ["account", "user", "warehouse", "role", "database", "private_key_path"],

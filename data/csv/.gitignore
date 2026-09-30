@@ -1,0 +1,4 @@
+# Customer snapshots and the diff baselines are data, not source.
+*
+!.gitignore
+!README.md

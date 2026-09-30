@@ -16,21 +16,21 @@ export function BatchFeedCreatePage() {
   async function handleSubmit(data: BatchFeedFormValues) {
     try {
       const created = await createMutation.mutateAsync(formToCreatePayload(data));
-      addNotification({ type: 'success', message: `Feed "${data.name}" created.` });
+      addNotification({ type: 'success', message: `Replication "${data.name}" created.` });
       navigate(`/batch-feeds/${created.id}`);
     } catch (err) {
-      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to create feed.' });
+      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to create replication.' });
     }
   }
 
   return (
     <div>
       <PageHeader
-        title="Create Batch Feed"
+        title="Create Replication"
         actions={
           <Button variant="ghost" onClick={() => navigate('/batch-feeds')}>
             <ArrowLeft style={{ width: 15, height: 15 }} />
-            Back to Feeds
+            Back to Replication
           </Button>
         }
       />

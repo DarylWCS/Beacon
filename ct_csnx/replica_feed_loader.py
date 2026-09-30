@@ -1,7 +1,8 @@
 """Loads batch feeds with load_mode=cdc from the CT Config API.
 
 The poller only needs to know which source tables are replica feeds and which feed
-id to stamp on each message; the subscribers own the column mapping.
+id to stamp on each message; the subscribers own the column mapping. Only db2-sourced
+feeds are relevant here -- a csv feed is a cdc feed the poller has no part in.
 """
 
 import logging
@@ -24,6 +25,13 @@ class ReplicaFeed:
 def _parse(items: list[dict]) -> dict[tuple[str, str], ReplicaFeed]:
     out: dict[tuple[str, str], ReplicaFeed] = {}
     for item in items:
+        # A cdc feed is not necessarily a DB2 feed any more: a csv feed replicates the
+        # same <t>_raw / <t>_current tables from daily snapshot files (see
+        # docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md). It has no CD
+        # table and nothing here to poll, so skip it silently -- without this guard every
+        # such feed logs a "no source schema/table" warning on every refresh.
+        if str(item.get("source_type") or "").lower() != "db2":
+            continue
         cfg = item.get("source_config") or {}
         schema = str(cfg.get("schema", "")).upper()
         table = str(cfg.get("table", "")).upper()

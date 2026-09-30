@@ -18,7 +18,10 @@ interface BatchFeedFormProps {
   loading?: boolean;
 }
 
-const SOURCE_TYPES = [{ value: 'db2', label: 'DB2' }];
+const SOURCE_TYPES = [
+  { value: 'db2', label: 'DB2' },
+  { value: 'csv', label: 'CSV snapshots' },
+];
 
 const DESTINATION_TYPES = [
   { value: 'postgres', label: 'Postgres (ct_data)' },
@@ -30,7 +33,7 @@ const LOAD_MODES: { value: 'full_refresh' | 'incremental' | 'snapshot_append' | 
   { value: 'full_refresh', label: 'Full refresh', hint: 'Truncate target and reload everything each run.' },
   { value: 'incremental', label: 'Incremental', hint: 'Upsert rows where watermark > last seen value.' },
   { value: 'snapshot_append', label: 'Snapshot append', hint: 'Append a daily snapshot — keeps full history per date.', allowedTargets: ['snowflake', 'clickhouse'] },
-  { value: 'cdc', label: 'CDC replication (ASN)', hint: 'Stream every committed change from the DB2 log via SQL Replication. No schedule.', allowedTargets: ['clickhouse'] },
+  { value: 'cdc', label: 'CDC replication', hint: 'Replicate a table into ClickHouse as current state plus history. Fed by the DB2 log (SQL Replication) or by daily CSV snapshots, depending on the source. No schedule.', allowedTargets: ['clickhouse'] },
 ];
 
 const TARGET_TYPE_PRESETS = ['text', 'integer', 'bigint', 'numeric(18,4)', 'boolean', 'timestamptz', 'date'];
@@ -54,7 +57,7 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
   const addNotification = useNotificationStore((s) => s.addNotification);
   const discover = useDiscoverColumnsByConnection();
   const { data: connections = [] } = useConnections();
-  const sourceConns = connections.filter((c) => c.conn_type === 'db2');
+  const sourceConns = connections.filter((c) => ['db2', 'csv'].includes(c.conn_type));
   const targetConns = connections.filter((c) => ['postgres', 'snowflake', 'clickhouse'].includes(c.conn_type));
 
   const initial: BatchFeedFormValues = defaultValues
@@ -66,6 +69,12 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         source_schema: (defaultValues.source_config?.schema as string) ?? '',
         source_table: (defaultValues.source_config?.table as string) ?? '',
         source_where: (defaultValues.source_config?.where as string) ?? '',
+        source_file: (defaultValues.source_config?.file as string) ?? '',
+        source_delimiter: (defaultValues.source_config?.delimiter as string) ?? ',',
+        source_encoding: (defaultValues.source_config?.encoding as string) ?? 'utf-8-sig',
+        source_null_token: (defaultValues.source_config?.null_token as string) ?? '',
+        source_business_date_from:
+          (defaultValues.source_config?.business_date_from as string) === 'mtime' ? 'mtime' : 'filename',
         destination_type: defaultValues.target_type ?? 'postgres',
         target_connection_id: defaultValues.target_connection_id ?? '',
         target_schema: defaultValues.target_schema,
@@ -100,6 +109,11 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         source_schema: 'CSNX',
         source_table: '',
         source_where: '',
+        source_file: '',
+        source_delimiter: ',',
+        source_encoding: 'utf-8-sig',
+        source_null_token: '',
+        source_business_date_from: 'filename',
         destination_type: 'postgres',
         target_connection_id: '',
         target_schema: 'public',
@@ -165,19 +179,31 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
   async function handleDiscover() {
     const schema = watch('source_schema');
     const table = watch('source_table');
+    const file = watch('source_file');
+    const isCsv = watch('source_type') === 'csv';
     const connectionId = watch('source_connection_id');
     if (!connectionId) {
       addNotification({ type: 'error', message: 'Select a source connection before introspecting.' });
       return;
     }
-    if (!schema || !table) {
-      addNotification({ type: 'error', message: 'Set source schema and table before introspecting.' });
+    if (isCsv ? !file : !schema || !table) {
+      addNotification({
+        type: 'error',
+        message: isCsv
+          ? 'Set the snapshot file before introspecting.'
+          : 'Set source schema and table before introspecting.',
+      });
       return;
     }
+    // A CSV carries no types, so discover reports every column as VARCHAR. It is for
+    // building a new feed's column list, not for re-typing a converted one -- those keep
+    // the exact DECIMAL(p,s) they already have from the DB2 catalog.
     try {
       const { columns } = await discover.mutateAsync({
         connectionId,
-        sourceConfig: { schema, table },
+        sourceConfig: isCsv
+          ? { file, delimiter: watch('source_delimiter'), encoding: watch('source_encoding') }
+          : { schema, table },
       });
       if (columns.length === 0) {
         addNotification({ type: 'info', message: 'Source returned no columns.' });
@@ -194,7 +220,10 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
           is_primary_key: false,
         })),
       );
-      addNotification({ type: 'success', message: `Loaded ${columns.length} columns from ${schema}.${table}.` });
+      addNotification({
+        type: 'success',
+        message: `Loaded ${columns.length} columns from ${isCsv ? file : schema + '.' + table}.`,
+      });
     } catch (err) {
       addNotification({
         type: 'error',
@@ -205,10 +234,10 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
 
   return (
     <form onSubmit={handleSubmit(onSubmit, handleInvalid)}>
-      {/* Feed Details */}
-      <Card title="Feed Details">
+      {/* Replication Details */}
+      <Card title="Replication Details">
         <Input label="Name" error={errors.name?.message} {...register('name')} placeholder="e.g., scwt_item_master" />
-        <TextArea label="Description" {...register('description')} placeholder="What does this feed load?" />
+        <TextArea label="Description" {...register('description')} placeholder="What does this replication load?" />
         <div className="flex items-center" style={{ gap: 10 }}>
           <Controller
             control={control}
@@ -257,6 +286,39 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
               placeholder="STATUS = 'A'"
               style={{ fontFamily: 'monospace', fontSize: 12 }}
             />
+          </>
+        )}
+        {sourceType === 'csv' && (
+          <>
+            <Input
+              label="Snapshot file"
+              {...register('source_file')}
+              error={errors.source_file?.message}
+              placeholder="SCWT_TASK_*.csv"
+            />
+            <p style={hintStyle}>
+              Relative to the connection&rsquo;s drop folder. A glob takes the newest matching
+              file, so dated daily drops work. The first load is a <strong>Seed Now</strong>
+              &nbsp;straight into ClickHouse; every later drop is diffed against the previous
+              one and published as changes.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+              <Input label="Delimiter" {...register('source_delimiter')} placeholder="," />
+              <Input label="Encoding" {...register('source_encoding')} placeholder="utf-8-sig" />
+              <Input label="Null token" {...register('source_null_token')} placeholder="(empty cell)" />
+            </div>
+            <Select
+              label="Business date from"
+              options={[
+                { value: 'filename', label: 'File name (e.g. SCWT_TASK_2026-09-29.csv)' },
+                { value: 'mtime', label: 'File modification time' },
+              ]}
+              {...register('source_business_date_from')}
+            />
+            <p style={hintStyle}>
+              The date the snapshot describes. History is partitioned and expired by it, so a
+              wrong value ages rows out early.
+            </p>
           </>
         )}
       </Card>
@@ -422,7 +484,7 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
               />
             )}
             <p style={hintStyle}>
-              The table's current rows are loaded once with <strong>Seed Now</strong> on the edit page. Enable the feed first so
+              The table's current rows are loaded once with <strong>Seed Now</strong> on the edit page. Enable the replication first so
               capture is already running; the seed can never overwrite a newer change.
             </p>
           </>
@@ -553,7 +615,7 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
 
       <div style={{ position: 'sticky', bottom: 0, background: 'var(--c-bg)', paddingTop: 16, marginTop: 16 }}>
         <Button type="submit" loading={loading} style={{ width: '100%' }}>
-          {isEditing ? 'Update Feed' : 'Create Feed'}
+          {isEditing ? 'Update Replication' : 'Create Replication'}
         </Button>
       </div>
     </form>

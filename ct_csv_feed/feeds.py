@@ -1,0 +1,130 @@
+"""Loads csv-sourced cdc batch feeds from the CT Config API.
+
+A csv feed is an ordinary cdc feed whose source happens to be a file rather than a DB2
+CD table -- same target tables, same column mapping, same writers. This service needs
+the source side (which file, how to read it) and the key columns; the replica writers
+own everything target-side and read it themselves.
+"""
+
+import logging
+import threading
+from dataclasses import dataclass, field
+
+import requests
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_ENCODING = "utf-8-sig"
+DEFAULT_DELIMITER = ","
+
+
+@dataclass(frozen=True)
+class CsvFeed:
+    id: str
+    name: str
+    source_schema: str          # stamped on the envelope; cosmetic downstream
+    source_table: str
+    file: str                   # relative to the csv root
+    delimiter: str
+    encoding: str
+    null_token: str
+    business_date_from: str     # "filename" | "mtime"
+    primary_key_columns: tuple[str, ...]
+    # Source column names, in feed order. The writers map these to target columns; this
+    # service only has to project the CSV down to them and compare them.
+    source_columns: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def slug(self) -> str:
+        """Filesystem-safe name for this feed's baseline. Keyed on the feed id, not the
+        table name, so renaming a feed cannot orphan its baseline and silently turn the
+        next run into a full re-insert."""
+        return self.id
+
+
+def parse_feeds(items: list[dict]) -> dict[str, CsvFeed]:
+    """Keep the csv-sourced feeds; skip anything unusable, loudly."""
+    out: dict[str, CsvFeed] = {}
+    for item in items:
+        if str(item.get("source_type") or "").lower() != "csv":
+            continue
+        cfg = item.get("source_config") or {}
+        name = item.get("name", item.get("id"))
+
+        file_name = str(cfg.get("file") or "").strip()
+        if not file_name:
+            logger.warning("csv feed %s has no source_config.file; skipping", name)
+            continue
+
+        pk = tuple(item.get("primary_key_columns") or [])
+        if not pk:
+            logger.warning("csv feed %s has no primary key columns; skipping", name)
+            continue
+
+        cols = sorted(item.get("columns") or [], key=lambda c: c.get("ordinal", 0))
+        source_columns = tuple(c["source_column"] for c in cols)
+        if not source_columns:
+            logger.warning("csv feed %s has no columns; skipping", name)
+            continue
+
+        # primary_key_columns are *target* names (they are the ClickHouse sorting key).
+        # The diff runs on source-named rows, so translate once here rather than at
+        # every comparison -- and fail the feed if a key column is not mapped at all,
+        # which would otherwise surface as a null-key error on the first row.
+        target_to_source = {c["target_column"]: c["source_column"] for c in cols}
+        unmapped = [c for c in pk if c not in target_to_source]
+        if unmapped:
+            logger.warning(
+                "csv feed %s: primary key column(s) %s are not mapped to a source column; skipping",
+                name, unmapped,
+            )
+            continue
+
+        out[item["id"]] = CsvFeed(
+            id=item["id"],
+            name=name,
+            source_schema=str(cfg.get("schema") or "CSV"),
+            source_table=str(cfg.get("table") or item.get("target_table") or name),
+            file=file_name,
+            delimiter=cfg.get("delimiter") or DEFAULT_DELIMITER,
+            encoding=cfg.get("encoding") or DEFAULT_ENCODING,
+            null_token=cfg.get("null_token", ""),
+            business_date_from=str(cfg.get("business_date_from") or "filename").lower(),
+            primary_key_columns=tuple(target_to_source[c] for c in pk),
+            source_columns=source_columns,
+        )
+    return out
+
+
+class FeedLoader:
+    def __init__(self, api_url: str, internal_token: str = ""):
+        self._api_url = api_url.rstrip("/")
+        self._headers = {"X-Internal-Token": internal_token} if internal_token else {}
+        self._feeds: dict[str, CsvFeed] = {}
+        self._lock = threading.Lock()
+
+    def fetch(self) -> dict[str, CsvFeed]:
+        resp = requests.get(
+            f"{self._api_url}/batch-feeds",
+            params={"enabled": "true", "load_mode": "cdc"},
+            headers=self._headers,
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return parse_feeds(resp.json())
+
+    def refresh(self) -> bool:
+        """True if the fetch succeeded, even if nothing changed."""
+        try:
+            feeds = self.fetch()
+        except Exception:
+            logger.exception("Failed to refresh csv feeds from %s", self._api_url)
+            return False
+        with self._lock:
+            self._feeds = feeds
+        logger.info("Loaded %d enabled csv feeds", len(feeds))
+        return True
+
+    def snapshot(self) -> dict[str, CsvFeed]:
+        with self._lock:
+            return dict(self._feeds)

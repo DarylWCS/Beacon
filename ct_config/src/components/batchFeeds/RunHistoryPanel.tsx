@@ -146,7 +146,7 @@ function RunDetails({ run, snap }: { run: BatchFeedRun; snap: BatchFeedRunConfig
     ['Schedule', snap.schedule_cron ?? '—'],
     ['Batch size', snap.batch_size ?? '—'],
     ['Columns mapped', snap.column_count ?? '—'],
-    ['Feed last updated', snap.feed_updated_at ?? '—'],
+    ['Replication last updated', snap.feed_updated_at ?? '—'],
   );
 
   return (

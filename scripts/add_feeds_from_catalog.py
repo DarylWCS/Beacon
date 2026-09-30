@@ -4,8 +4,7 @@ WHY THIS EXISTS
 
 The 114 cdc feeds were built on 14 Sep 2026 from the CLICKS catalog, with exact
 DECIMAL(p,s), DB2 nullability and the DB2 primary key. Four FRD tables were missed:
-SCWT_ASSIGN_HEADER, SCWT_ASSIGN_DETAIL, SCCT_CAL_EXCEPT (listed as SCWT_CAL_EXCEPT in
-check_frd_tables.sql) and SCWT_AISLE_SUBS. This script builds their feeds the same way,
+SCWT_ASSIGN_HEADER, SCWT_ASSIGN_DETAIL, SCWT_CAL_EXCEPT and SCWT_AISLE_SUBS. This script builds their feeds the same way,
 from the catalog rather than from a CSV header (which would make every column text).
 
 INPUT
@@ -16,8 +15,8 @@ the result grid as CSV with a header row):
     SELECT TABNAME, COLNAME, COLNO, TYPENAME, LENGTH, SCALE, NULLS, KEYSEQ
     FROM SYSCAT.COLUMNS
     WHERE TABSCHEMA = 'CSNX'
-      AND TABNAME IN ('SCWT_ASSIGN_HEADER','SCWT_ASSIGN_DETAIL','SCCT_CAL_EXCEPT',
-                      'SCWT_CAL_EXCEPT','SCWT_AISLE_SUBS')
+      AND TABNAME IN ('SCWT_ASSIGN_HEADER','SCWT_ASSIGN_DETAIL','SCWT_CAL_EXCEPT',
+                      'SCWT_AISLE_SUBS')
     ORDER BY TABNAME, COLNO;
 
 USAGE
@@ -79,7 +78,12 @@ def map_type(typename: str, length: int, scale: int) -> tuple[str, str]:
 def read_catalog(path: str) -> dict[str, list[dict]]:
     """Catalog rows grouped by table, in column order. Header names are case-insensitive."""
     with open(path, newline="", encoding="utf-8-sig") as fh:
-        rows = [{k.strip().upper(): (v or "").strip() for k, v in r.items()} for r in csv.DictReader(fh)]
+        text = fh.read()
+    # DbVisualizer exports tab-separated by default; accept comma and semicolon too.
+    header = text.split("\n", 1)[0]
+    delimiter = max(("\t", ",", ";"), key=header.count)
+    rows = [{k.strip().upper(): (v or "").strip() for k, v in r.items()}
+            for r in csv.DictReader(text.splitlines(), delimiter=delimiter)]
     need = {"TABNAME", "COLNAME", "COLNO", "TYPENAME", "LENGTH", "SCALE", "NULLS", "KEYSEQ"}
     if rows and not need <= set(rows[0]):
         raise SystemExit(f"{path}: needs columns {sorted(need)}; has {sorted(rows[0])}")

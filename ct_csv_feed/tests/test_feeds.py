@@ -100,3 +100,12 @@ def test_baseline_slug_is_the_feed_id_not_the_name():
     """Renaming a feed must not orphan its baseline; an orphaned baseline would make
     the next run fail as un-seeded, and re-adopting it would skip a day of changes."""
     assert parse_feeds([feed(name="renamed")])["f1"].slug == "f1"
+
+
+def test_missing_rows_defaults_to_keep():
+    assert parse_feeds([feed()])["f1"].keep_missing is True
+
+
+def test_missing_rows_delete_is_honoured():
+    f = feed(source_config={"file": "SCWT_TASK.csv", "missing_rows": "delete"})
+    assert parse_feeds([f])["f1"].keep_missing is False

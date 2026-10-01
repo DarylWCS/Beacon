@@ -75,6 +75,7 @@ def env(tmp_path, monkeypatch):
         file="T_2026-09-29.csv", delimiter=",", encoding="utf-8-sig",
         null_token="", business_date_from="filename",
         primary_key_columns=("K",), source_columns=COLUMNS,
+        keep_missing=False,   # these tests cover the original full-snapshot behaviour
     )
     r = FakeRedis()
     svc = CsvFeedService(cfg, r, FakeLoader({"f1": feed}))
@@ -302,3 +303,48 @@ def test_nothing_dropped_yet_is_not_an_error(glob_env):
     svc, feed, r, root = glob_env
     assert svc.scan() == 0
     assert "ct.csv.status" not in r.hashes
+
+
+# -- missing_rows = keep (the default for converted feeds) ---
+
+
+def _keep(env):
+    import dataclasses
+    svc, feed, r, root, state = env
+    feed = dataclasses.replace(feed, keep_missing=True)
+    svc._loader = FakeLoader({"f1": feed})
+    return svc, feed, r, root, state
+
+
+def test_keep_mode_publishes_no_deletes(env):
+    svc, feed, r, root, _ = _keep(env)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n4,d\n")
+    svc.adopt(feed)
+
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,B\n3,c\n")
+    svc.process(feed)
+
+    assert published_ops(r) == ["U", "I"]          # key 4 is missing but not deleted
+    status = json.loads(r.hashes[svc._cfg.status_key][feed.name])
+    assert status["deletes"] == 0 and status["missing_kept"] == 1
+
+
+def test_keep_mode_baseline_is_everything_seen(env):
+    """A file of only new and changed rows must not shrink the baseline, or a row left
+    out today would come back as an insert tomorrow."""
+    svc, feed, r, root, _ = _keep(env)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+
+    drop(root, "T_2026-09-29.csv", "K,NAME\n3,c\n")          # only a new row
+    svc.process(feed)
+    assert published_ops(r) == ["I"]
+
+    from reader import read_baseline
+    assert [row["K"] for row in read_baseline(svc._baseline_path(feed))] == ["1", "2", "3"]
+
+    r.entries.clear()
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n3,c\n")  # full file, nothing new
+    svc.process(feed)
+    assert published_ops(r) == []
+    assert not os.path.exists(svc._staging_path(feed))

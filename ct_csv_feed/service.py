@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 import redis
 
 from config import BUSINESS_DATE_RE, Config
-from diff import DiffStats, diff_changes
+from diff import DiffStats, diff_changes, merge_baseline
 from feeds import CsvFeed, FeedLoader
 from publisher import LoadStamp, Publisher, messages
 from reader import (
@@ -175,6 +175,10 @@ class CsvFeedService:
                 feed.primary_key_columns,
                 stats,
             )
+            if feed.keep_missing:
+                # Rows absent from this drop stay in ClickHouse: no D is published.
+                # stats.deletes still counts them, reported below as missing_kept.
+                changes = (c for c in changes if c.op != "D")
             msgs = messages(feed.id, feed.source_schema, feed.source_table, changes, stamp)
             published = self._publisher.publish(msgs, should_continue=lambda: self.running)
 
@@ -188,7 +192,19 @@ class CsvFeedService:
                 self._write_status(feed, action="interrupted", published=published)
                 return {"status": "interrupted", "published": published}
 
-            promote_baseline(staging, baseline)
+            if feed.keep_missing:
+                # The next baseline is everything seen so far, not just this drop, so a
+                # file of only new and changed rows works as well as a full snapshot.
+                merged = staging + ".merged"
+                stage_snapshot(
+                    merge_baseline(read_baseline(baseline), read_baseline(staging),
+                                   feed.primary_key_columns),
+                    merged,
+                )
+                promote_baseline(merged, baseline)
+                os.remove(staging)
+            else:
+                promote_baseline(staging, baseline)
 
         elapsed = time.monotonic() - started
         logger.info(
@@ -198,7 +214,9 @@ class CsvFeedService:
         self._write_status(
             feed, action="publish", file=os.path.basename(src),
             rows=today_rows, published=published,
-            inserts=stats.inserts, updates=stats.updates, deletes=stats.deletes,
+            inserts=stats.inserts, updates=stats.updates,
+            deletes=0 if feed.keep_missing else stats.deletes,
+            missing_kept=stats.deletes if feed.keep_missing else 0,
             unchanged=stats.unchanged, seconds=round(elapsed, 1),
             commit_ts=stamp.commit_ts.date().isoformat(),
         )

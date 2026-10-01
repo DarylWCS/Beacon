@@ -122,3 +122,12 @@ def test_null_value_change_is_detected():
     coerces both sides with the same null token, so only a genuine difference reaches here."""
     out, _ = run([{"k": "1", "v": ""}], [{"k": "1", "v": None}])
     assert [o[0] for o in out] == ["U"]
+
+
+def test_merge_baseline_keeps_every_key_and_prefers_today():
+    from diff import merge_baseline
+    base = [{"K": "1", "V": "a"}, {"K": "2", "V": "b"}, {"K": "4", "V": "d"}]
+    today = [{"K": "2", "V": "B"}, {"K": "3", "V": "c"}]
+    assert list(merge_baseline(base, today, ["K"])) == [
+        {"K": "1", "V": "a"}, {"K": "2", "V": "B"}, {"K": "3", "V": "c"}, {"K": "4", "V": "d"},
+    ]

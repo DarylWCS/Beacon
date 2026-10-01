@@ -33,6 +33,10 @@ class CsvFeed:
     # Source column names, in feed order. The writers map these to target columns; this
     # service only has to project the CSV down to them and compare them.
     source_columns: tuple[str, ...] = field(default_factory=tuple)
+    # source_config.missing_rows: "keep" (default) leaves a row that a drop no longer
+    # contains in ClickHouse -- it was most likely purged from the customer's DB2, and
+    # its history is still worth having. "delete" retracts it, the original behaviour.
+    keep_missing: bool = True
 
     @property
     def slug(self) -> str:
@@ -92,6 +96,7 @@ def parse_feeds(items: list[dict]) -> dict[str, CsvFeed]:
             business_date_from=str(cfg.get("business_date_from") or "filename").lower(),
             primary_key_columns=tuple(target_to_source[c] for c in pk),
             source_columns=source_columns,
+            keep_missing=str(cfg.get("missing_rows") or "keep").lower() != "delete",
         )
     return out
 

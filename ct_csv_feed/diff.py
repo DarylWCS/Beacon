@@ -149,6 +149,36 @@ def diff(
             t_row, t_key = _advance(t_it, pk_columns, "today", t_key)
 
 
+def merge_baseline(
+    baseline: Iterable[dict],
+    today: Iterable[dict],
+    pk_columns: Iterable[str],
+) -> Iterator[dict]:
+    """The baseline to keep when rows missing from a drop are kept: every key seen so
+    far, with today's row winning where both sides have it. Key order, so it can be
+    the "baseline" side of tomorrow's diff.
+
+    Without this, a drop that leaves a row out would make tomorrow's diff see that row
+    as new again if it reappeared -- and a file of only new and changed rows would
+    shrink the baseline to itself.
+    """
+    pk_columns = list(pk_columns)
+    b_it, t_it = iter(baseline), iter(today)
+    b_row, b_key = _advance(b_it, pk_columns, "baseline", None)
+    t_row, t_key = _advance(t_it, pk_columns, "today", None)
+    while b_row is not None or t_row is not None:
+        if t_row is None or (b_row is not None and b_key < t_key):
+            yield b_row
+            b_row, b_key = _advance(b_it, pk_columns, "baseline", b_key)
+        elif b_row is None or t_key < b_key:
+            yield t_row
+            t_row, t_key = _advance(t_it, pk_columns, "today", t_key)
+        else:
+            yield t_row
+            b_row, b_key = _advance(b_it, pk_columns, "baseline", b_key)
+            t_row, t_key = _advance(t_it, pk_columns, "today", t_key)
+
+
 def diff_changes(
     baseline: Iterable[dict],
     today: Iterable[dict],

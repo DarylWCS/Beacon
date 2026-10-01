@@ -184,5 +184,10 @@ cd ct_api && .venv/bin/alembic upgrade head
   record the first diff baseline; baselines live in `data/csv/.state/` and must survive
   restarts. Design:
   `docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md`.
+  **Rows missing from a later drop are kept by default** (`source_config.missing_rows`,
+  `keep` | `delete`, added 2026-10-01): no `D` is published, and the baseline becomes every
+  row seen so far, so a drop may be a full snapshot or only new and changed rows. Rows
+  the customer purged from DB2 stay in ClickHouse. `delete` restores the original
+  full-snapshot behaviour for a table where a missing row really means deleted.
 - Business `event_id` is deterministic (uuid5 of mapping id + CD row identity) so a re-polled batch collapses downstream. Events without a CD identity (simulator) keep a random id.
 - ct-query resolves API clients and its ClickHouse target from ct-api at startup and on a refresh loop; without ct-api it serves 401s for unknown keys and falls back to env ClickHouse config.

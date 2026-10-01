@@ -108,6 +108,7 @@ def csv_source_config(feed: dict, args) -> dict:
         "encoding": args.encoding,
         "null_token": args.null_token,
         "business_date_from": args.business_date_from,
+        "missing_rows": args.missing_rows,
         "table": table,                     # cosmetic: stamped on the ct.replica envelope
         "schema": args.label_schema,
         "converted_from_db2": {"schema": old.get("schema"), "table": old.get("table"),
@@ -249,6 +250,8 @@ def main() -> int:
     c.add_argument("--encoding", default="utf-8-sig")
     c.add_argument("--null-token", default="")
     c.add_argument("--business-date-from", default="filename", choices=["filename", "mtime"])
+    c.add_argument("--missing-rows", default="keep", choices=["keep", "delete"],
+                   help="rows a later file leaves out: keep them in ClickHouse (default) or delete them")
     c.add_argument("--label-schema", default="CSV", help="schema label on the ct.replica envelope")
     c.add_argument("--backup", help="backup file path (default: feed_backup_<timestamp>.json)")
     c.add_argument("--yes", action="store_true", help="actually apply the changes")

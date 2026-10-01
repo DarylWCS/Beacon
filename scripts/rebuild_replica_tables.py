@@ -21,7 +21,10 @@ their `_ensured` cache skips tables they have already created this process):
     python scripts/rebuild_replica_tables.py seed
     python scripts/rebuild_replica_tables.py verify
 
-Defaults point at the compose stack on localhost; every one is overridable by env var.
+ClickHouse is the one the enabled cdc feeds write to, read from their target connection
+in ct-api (needs CT_INTERNAL_TOKEN, taken from .env). Every command prints which one.
+CLICKHOUSE_HOST/PORT/USER/PASSWORD/SECURE override it; with no target connection on any
+feed it is the local compose ClickHouse.
 """
 
 import argparse
@@ -65,8 +68,72 @@ def tables_of(feed: dict) -> list[tuple[str, str]]:
     return out
 
 
+def _internal_token() -> str:
+    """CT_INTERNAL_TOKEN from the environment, else from the repo's .env file."""
+    tok = os.getenv("CT_INTERNAL_TOKEN", "")
+    if tok:
+        return tok
+    env = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".env")
+    try:
+        with open(env, encoding="utf-8") as fh:
+            for line in fh:
+                k, _, v = line.strip().partition("=")
+                if k == "CT_INTERNAL_TOKEN":
+                    return v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def _target_clickhouse() -> tuple[dict, str]:
+    """Connection settings for the ClickHouse the enabled cdc feeds write to.
+
+    CLICKHOUSE_HOST in the environment wins. Otherwise the feeds' target connection is
+    read from ct-api (with its password), so the script works on the same database the
+    replica writers do. No target connection on any feed means the local Docker ClickHouse.
+    """
+    if os.getenv("CLICKHOUSE_HOST"):
+        return CH, f"{CH['host']}:{CH['port']} (from CLICKHOUSE_* environment variables)"
+    ids = {f.get("target_connection_id") for f in feeds()}
+    if ids == {None}:
+        return CH, f"{CH['host']}:{CH['port']} (local default; no feed names a target connection)"
+    if len(ids) > 1:
+        raise SystemExit(
+            f"The enabled cdc feeds write to {len(ids)} different ClickHouse connections "
+            f"({sorted(str(i) for i in ids)}). Set CLICKHOUSE_HOST/PORT/USER/PASSWORD/SECURE "
+            "for the one to rebuild."
+        )
+    conn_id = ids.pop()
+    token = _internal_token()
+    if not token:
+        raise SystemExit("CT_INTERNAL_TOKEN not found in the environment or .env; cannot read the "
+                         "feeds' ClickHouse connection. Set CLICKHOUSE_* instead.")
+    r = requests.get(f"{CT_API}/connections/{conn_id}/resolved",
+                     headers={"X-Internal-Token": token}, timeout=30)
+    r.raise_for_status()
+    c = r.json()
+    p, sec = c.get("params") or {}, c.get("secrets") or {}
+    secure = str(p.get("secure", False)).lower() in ("true", "1", "yes")
+    cfg = dict(
+        host=p.get("host", "localhost"),
+        port=int(p.get("port") or (8443 if secure else 8123)),
+        username=p.get("user", "default"),
+        password=sec.get("password", ""),
+        secure=secure,
+    )
+    return cfg, f"{cfg['host']}:{cfg['port']} (connection '{c.get('name')}', used by the feeds)"
+
+
+_CLIENT = None
+
+
 def client():
-    return clickhouse_connect.get_client(**CH)
+    global _CLIENT
+    if _CLIENT is None:
+        cfg, label = _target_clickhouse()
+        print(f"ClickHouse: {label}")
+        _CLIENT = clickhouse_connect.get_client(**cfg)
+    return _CLIENT
 
 
 def existing(ch, wanted: set[tuple[str, str]]) -> dict[tuple[str, str], str]:

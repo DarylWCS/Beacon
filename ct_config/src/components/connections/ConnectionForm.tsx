@@ -9,7 +9,7 @@ interface Props {
   submitting?: boolean;
 }
 
-const TYPES: ConnType[] = ['db2', 'postgres', 'clickhouse', 'snowflake'];
+const TYPES: ConnType[] = ['db2', 'postgres', 'clickhouse', 'snowflake', 'csv'];
 
 export function ConnectionForm({ initial, onSubmit, submitting }: Props) {
   const [name, setName] = useState(initial?.name ?? '');

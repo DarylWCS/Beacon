@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal
 from pydantic import BaseModel, Field
 
-ConnType = Literal["db2", "postgres", "snowflake", "clickhouse"]
+ConnType = Literal["db2", "postgres", "snowflake", "clickhouse", "csv"]
 
 
 class ConnectionCreate(BaseModel):

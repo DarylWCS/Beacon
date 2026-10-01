@@ -54,6 +54,11 @@ async def lifespan(app: FastAPI):
         # Each statement is idempotent or tolerates re-run; ADD CONSTRAINT after a
         # DROP IF EXISTS raises on a concurrent second boot, which the except swallows.
         for sql in (
+            # connections: allow the csv type (CSV snapshot feeds, 2026-09-29). create_all
+            # does not change the check on an existing table.
+            "ALTER TABLE connections DROP CONSTRAINT IF EXISTS connections_conn_type_check",
+            "ALTER TABLE connections ADD CONSTRAINT connections_conn_type_check "
+            "CHECK (conn_type IN ('db2','postgres','snowflake','clickhouse','csv'))",
             "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS keep_history BOOLEAN NOT NULL DEFAULT TRUE",
             "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS retention_months INTEGER",
             "ALTER TABLE batch_feeds ALTER COLUMN schedule_cron DROP NOT NULL",

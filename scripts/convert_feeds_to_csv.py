@@ -152,8 +152,9 @@ def cmd_convert(args) -> int:
     targets = [
         f for f in all_feeds
         if f.get("source_type") == "db2" and (args.all or f["name"] in wanted)
+        and f["name"] not in set(args.exclude)
     ]
-    missing = wanted - {f["name"] for f in all_feeds}
+    missing = (wanted | set(args.exclude)) - {f["name"] for f in all_feeds}
     if missing:
         print(f"no cdc feed named: {', '.join(sorted(missing))}", file=sys.stderr)
         return 2
@@ -239,6 +240,8 @@ def main() -> int:
     c = sub.add_parser("convert", help="point db2 cdc feeds at csv snapshots")
     c.add_argument("names", nargs="*", help="feed names to convert")
     c.add_argument("--all", action="store_true", help="convert every db2 cdc feed")
+    c.add_argument("--exclude", nargs="+", default=[], metavar="NAME",
+                   help="feed names to leave on DB2, e.g. a table with no CSV file yet")
     c.add_argument("--connection", required=True, help="name of the csv connection")
     c.add_argument("--file-pattern", default="{table}_*.csv",
                    help="file name or glob; {table} and {name} are substituted (default: %(default)s)")

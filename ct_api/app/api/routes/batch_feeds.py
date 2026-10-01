@@ -17,7 +17,10 @@ from app.schemas.batch_feed import (
 router = APIRouter(prefix="/batch-feeds", tags=["batch-feeds"])
 
 VALID_TARGET_TYPES = ("postgres", "snowflake", "clickhouse")
-VALID_SOURCE_TYPES = ("db2",)
+VALID_SOURCE_TYPES = ("db2", "csv")
+# A csv source is a daily snapshot file; it only makes sense as the source of a cdc replica
+# (docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md).
+CSV_LOAD_MODES = ("cdc",)
 
 
 def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
@@ -80,6 +83,8 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
 
     if source_type not in VALID_SOURCE_TYPES:
         raise HTTPException(400, f"source_type {source_type!r} is not a valid batch-feed source type")
+    if source_type == "csv" and data.load_mode not in CSV_LOAD_MODES:
+        raise HTTPException(400, "a csv source is only supported with load_mode='cdc'")
     if target_type not in VALID_TARGET_TYPES:
         raise HTTPException(400, f"target_type {target_type!r} is not a valid batch-feed target type")
     if data.load_mode == "snapshot_append" and target_type not in ("snowflake", "clickhouse"):
@@ -140,6 +145,8 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
     new_target_type = update_data.get("target_type", feed.target_type)
     if new_source_type not in VALID_SOURCE_TYPES:
         raise HTTPException(400, f"source_type {new_source_type!r} is not a valid batch-feed source type")
+    if new_source_type == "csv" and new_load_mode not in CSV_LOAD_MODES:
+        raise HTTPException(400, "a csv source is only supported with load_mode='cdc'")
     if new_target_type not in VALID_TARGET_TYPES:
         raise HTTPException(400, f"target_type {new_target_type!r} is not a valid batch-feed target type")
     if new_load_mode == "incremental" and new_watermark:

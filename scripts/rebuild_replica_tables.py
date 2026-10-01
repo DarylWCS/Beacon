@@ -146,6 +146,46 @@ def existing(ch, wanted: set[tuple[str, str]]) -> dict[tuple[str, str], str]:
     return {(d, n): e for d, n, e in res.result_rows if (d, n) in wanted}
 
 
+def dependents(ch, objs: set[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Objects outside `objs` that ClickHouse records as loading from one of them --
+    in practice the ct_reporting dictionaries whose source query reads a v_ view.
+
+    Read from the dependent's side (its loading_dependencies), which survives the views
+    being dropped and re-created; the views' own loading_dependent lists do not.
+    """
+    res = ch.query(
+        "SELECT database, name, loading_dependencies_database, loading_dependencies_table "
+        "FROM system.tables "
+        "WHERE database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA') "
+        "AND notEmpty(loading_dependencies_table)"
+    )
+    out = set()
+    for d, n, dep_dbs, dep_names in res.result_rows:
+        if (d, n) not in objs and any(t in objs for t in zip(dep_dbs, dep_names)):
+            out.add((d, n))
+    return sorted(out)
+
+
+def reload_dictionaries(ch, fs) -> int:
+    """Reload the dictionaries that read the feeds' views, so they pick up the new rows
+    now rather than at the end of their LIFETIME. Returns the number that failed."""
+    objs = {t for f in fs for t in tables_of(f)}
+    deps = dependents(ch, objs)
+    dicts = {(d, n) for d, n in ch.query(
+        "SELECT database, name FROM system.dictionaries").result_rows}
+    failed = 0
+    for db, name in deps:
+        if (db, name) not in dicts:
+            continue
+        try:
+            ch.command(f"SYSTEM RELOAD DICTIONARY {db}.`{name}`")
+            print(f"  reloaded {db}.{name}")
+        except Exception as e:  # report and carry on; one bad dictionary must not hide the rest
+            failed += 1
+            print(f"  FAILED to reload {db}.{name}: {str(e).splitlines()[0][:200]}")
+    return failed
+
+
 # --- commands ----------------------------------------------------------------
 
 
@@ -179,11 +219,22 @@ def cmd_drop(args) -> int:
         return 1
     fs = feeds()
     ch = client()
+    objs = {t for f in fs for t in tables_of(f)}
+    deps = dependents(ch, objs)
+    if deps:
+        # ClickHouse refuses to drop a view a dictionary loads from (code 630). The
+        # dictionaries keep their last loaded data while the views are gone; `seed`
+        # reloads them at the end, and `reload` does it on its own.
+        print(f"{len(deps)} object(s) outside the replicas read these views and keep their "
+              "last loaded data until reloaded:")
+        for db, name in deps:
+            print(f"  {db}.{name}")
     dropped = 0
     for f in fs:
         for db, name in tables_of(f):
             kind = "VIEW" if name.startswith(("v_", "vh_")) else "TABLE"
-            ch.command(f"DROP {kind} IF EXISTS {db}.`{name}`")
+            ch.command(f"DROP {kind} IF EXISTS {db}.`{name}`",
+                       settings={"check_table_dependencies": 0})
             dropped += 1
     print(f"Dropped {dropped} objects across {len(fs)} feeds.")
     print("Now restart the writers so they re-create them:")
@@ -262,6 +313,9 @@ def cmd_seed(args) -> int:
                     print(f"  ??   {name}: still running after {args.timeout}s, not waiting")
                 break
 
+    print("\nReloading the dictionaries that read these views:")
+    reload_dictionaries(client(), fs)
+
     if failed:
         print(f"\n{len(failed)} feeds failed to seed:")
         for name, err in failed:
@@ -317,6 +371,11 @@ def cmd_verify(args) -> int:
     return 0
 
 
+def cmd_reload(args) -> int:
+    failed = reload_dictionaries(client(), feeds())
+    return 1 if failed else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -337,11 +396,12 @@ def main() -> int:
     p.add_argument("--only", nargs="+", help="feed names, for a single-table retry")
 
     sub.add_parser("verify", help="check engine, partition key, sorting key and tenant")
+    sub.add_parser("reload", help="reload the dictionaries that read the replica views")
 
     args = ap.parse_args()
     return {
         "plan": cmd_plan, "drop": cmd_drop, "wait": cmd_wait,
-        "seed": cmd_seed, "verify": cmd_verify,
+        "seed": cmd_seed, "verify": cmd_verify, "reload": cmd_reload,
     }[args.cmd](args)
 
 

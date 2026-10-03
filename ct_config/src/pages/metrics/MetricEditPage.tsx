@@ -24,7 +24,7 @@ export function MetricEditPage() {
     if (!id) return;
     try {
       const hasThresholds = data.thresholds_red || data.thresholds_amber || data.thresholds_green;
-      await updateMutation.mutateAsync({
+      const saved = await updateMutation.mutateAsync({
         id,
         data: {
           display_name: data.display_name,
@@ -36,9 +36,15 @@ export function MetricEditPage() {
             : null,
           tags: data.tags,
           benchmarks: data.benchmarks,
+          compare_last_year: data.compare_last_year,
+          owner: data.owner || null,
+          standard_ref: data.standard_ref || null,
         },
       });
       addNotification({ type: 'success', message: `Metric "${id}" updated.` });
+      if (saved.rebuilt_measures?.length) {
+        addNotification({ type: 'info', message: `Pre-aggregation switched for: ${saved.rebuilt_measures.join(', ')}.` });
+      }
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update metric.' });
     }

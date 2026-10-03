@@ -1,41 +1,56 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Copy, Trash2 } from 'lucide-react';
+import { ArrowLeft, Code2, Copy, RefreshCw, Trash2 } from 'lucide-react';
 import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { AccumulatorForm } from '../../components/accumulators/AccumulatorForm';
-import { useAccumulator, useUpdateAccumulator, useDeleteAccumulator } from '../../hooks/useAccumulators';
+import { BuildStatusChip } from '../../components/accumulators/BuildStatusChip';
+import {
+  useAccumulator, useBuildAccumulator, useDeleteAccumulator, useMeasureDdl, useUpdateAccumulator,
+} from '../../hooks/useAccumulators';
 import { useNotificationStore } from '../../store/notifications';
-import type { AccumulatorFormValues } from '../../lib/schemas/accumulator';
+import { toPayload, type AccumulatorFormValues } from '../../lib/schemas/accumulator';
 
 export function AccumulatorEditPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const addNotification = useNotificationStore((s) => s.addNotification);
 
-  const { data: accumulator, isLoading } = useAccumulator(id);
+  const { data: measure, isLoading } = useAccumulator(id);
   const updateMutation = useUpdateAccumulator();
   const deleteMutation = useDeleteAccumulator();
+  const buildMutation = useBuildAccumulator();
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showDdl, setShowDdl] = useState(false);
+  const ddl = useMeasureDdl(id, showDdl);
+
+  function report(saved: { build_status: string; build_error: string | null; view_name: string }, verb: string) {
+    if (saved.build_status === 'live') {
+      addNotification({ type: 'success', message: `Measure "${id}" ${verb}. ${saved.view_name} is live.` });
+    } else {
+      addNotification({ type: 'warning', message: `Measure "${id}" ${verb}, but its view did not build: ${saved.build_error}` });
+    }
+  }
 
   async function handleSubmit(data: AccumulatorFormValues) {
     if (!id) return;
+    const payload: Partial<ReturnType<typeof toPayload>> = toPayload(data);
+    delete payload.id;                                     // the id never changes
     try {
-      await updateMutation.mutateAsync({
-        id,
-        data: {
-          display_name: data.display_name,
-          type: data.type,
-          event_sources: data.event_sources || [],
-          filter: data.filter || undefined,
-          group_by: data.group_by?.filter(Boolean),
-        },
-      });
-      addNotification({ type: 'success', message: `Measure "${id}" updated.` });
+      report(await updateMutation.mutateAsync({ id, data: payload }), 'saved');
     } catch (err) {
-      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update accumulator.' });
+      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Could not save the measure.' });
+    }
+  }
+
+  async function handleRebuild() {
+    if (!id) return;
+    try {
+      report(await buildMutation.mutateAsync(id), 'rebuilt');
+    } catch (err) {
+      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Could not rebuild the measure.' });
     }
   }
 
@@ -46,7 +61,7 @@ export function AccumulatorEditPage() {
       addNotification({ type: 'success', message: 'Measure deleted.' });
       navigate('/accumulators');
     } catch (err) {
-      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to delete accumulator.' });
+      addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Could not delete the measure.' });
     }
     setShowDeleteDialog(false);
   }
@@ -59,7 +74,7 @@ export function AccumulatorEditPage() {
     );
   }
 
-  if (!accumulator) {
+  if (!measure) {
     return (
       <div className="text-center" style={{ padding: '64px 0' }}>
         <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>Measure not found</h2>
@@ -70,17 +85,38 @@ export function AccumulatorEditPage() {
     );
   }
 
+  const status = (
+    <div className="flex items-start" style={{ gap: 12, justifyContent: 'space-between', flexWrap: 'wrap' }}>
+      <BuildStatusChip measure={measure} showError />
+      <div className="flex" style={{ gap: 8 }}>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setShowDdl((v) => !v)}>
+          <Code2 style={{ width: 14, height: 14 }} /> {showDdl ? 'Hide SQL' : 'Show SQL'}
+        </Button>
+        <Button type="button" variant="secondary" size="sm" onClick={handleRebuild} loading={buildMutation.isPending}>
+          <RefreshCw style={{ width: 14, height: 14 }} /> Rebuild
+        </Button>
+      </div>
+      {showDdl && (
+        <pre style={{ width: '100%', marginTop: 4, padding: 12, background: 'var(--c-bg-subtle)', borderRadius: 8,
+                      fontSize: 11, overflowX: 'auto', whiteSpace: 'pre' }}>
+          {ddl.isLoading ? 'Loading…' : ddl.isError ? (ddl.error as Error).message : ddl.data}
+        </pre>
+      )}
+    </div>
+  );
+
   return (
     <div>
       <PageHeader
-        title={`Edit: ${accumulator.display_name}`}
+        title={`Edit: ${measure.display_name}`}
+        description={measure.view_name}
         actions={
           <div className="flex items-center" style={{ gap: 8 }}>
             <Button variant="ghost" onClick={() => navigate('/accumulators')}>
               <ArrowLeft style={{ width: 15, height: 15 }} />
               Back
             </Button>
-            <Button variant="secondary" onClick={() => navigate('/accumulators/new', { state: { copyFrom: accumulator } })}>
+            <Button variant="secondary" onClick={() => navigate('/accumulators/new', { state: { copyFrom: measure } })}>
               <Copy style={{ width: 15, height: 15 }} />
               Copy
             </Button>
@@ -92,14 +128,15 @@ export function AccumulatorEditPage() {
         }
       />
       <div style={{ maxWidth: 800, margin: '0 auto' }}>
-        <AccumulatorForm key={accumulator.id} defaultValues={accumulator} isEditing onSubmit={handleSubmit} loading={updateMutation.isPending} />
+        <AccumulatorForm key={`${measure.id}-${measure.definition_version}-${measure.updated_at}`} defaultValues={measure}
+                         isEditing onSubmit={handleSubmit} loading={updateMutation.isPending} status={status} />
       </div>
       <ConfirmDialog
         open={showDeleteDialog}
         onClose={() => setShowDeleteDialog(false)}
         onConfirm={handleDelete}
-        title="Delete Accumulator"
-        message={`Are you sure you want to delete "${accumulator.id}"? Metrics that depend on it may break.`}
+        title="Delete measure"
+        message={`Delete "${measure.id}" and its view ${measure.view_name}? Power BI reports that read it will stop working. A measure a metric uses cannot be deleted.`}
         confirmLabel="Delete"
         variant="danger"
         loading={deleteMutation.isPending}

@@ -193,8 +193,11 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
     await append_message(db, session.id, "user", [{"type": "text", "text": user_content}])
 
     messages = history + [{"role": "user", "content": user_content}]
+    from app.clickhouse import ch_query
+    from app.metrics.ch_builder import Builder
     ctx = ToolContext(db=db, ch_ai=ch_ai, owner=owner, board_id=board_id,
-                      row_limit=row_limit, max_sql_retries=max_sql_retries)
+                      row_limit=row_limit, max_sql_retries=max_sql_retries,
+                      builder=Builder(), ch_query=ch_query)
     definitions = tool_registry.definitions()
     usage_total: dict[str, int] = {}
 

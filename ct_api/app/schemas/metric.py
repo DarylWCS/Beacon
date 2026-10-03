@@ -84,3 +84,5 @@ class MetricResponse(MetricBase):
     # Filled by the route from the measures the formula uses.
     breakdowns: list[str] = []
     detail_level: str | None = None
+    # Measures whose automatic pre-aggregation this save switched on or off, and rebuilt.
+    rebuilt_measures: list[str] = []

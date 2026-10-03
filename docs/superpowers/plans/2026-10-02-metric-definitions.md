@@ -39,7 +39,7 @@ The design is sound and the plan follows it. These are the places where the code
 | **A7** | **The AI `create_measure` tool bypasses the build.** | The tool calls the same builder and returns `build_status`; it learns the view-source parameters. |
 | **A8** | **`whse_demand` will not build.** Its breakdown `Ship Date` is not a column of `ct_events.shipment_line_raw`. It feeds the `total_demand` card. | Test-then-replace records the error; Task 10 fixes the breakdown. |
 | **A9** | **The `pick_qty` pilot has no data locally.** | The event-path pilot runs where pick events exist, or after a simulator run. |
-| **A10** | **Display names become DAX measure names.** | Unique across measures and metrics, no `[` or `]`; 422 / 409 on save. |
+| **A10** | **Display names become DAX measure names.** | Unique among measures and among metrics, no `[` or `]`; 422 / 409 on save. A metric may share a measure's name, because a metric that is one measure naturally takes its name; the DAX export then suffixes the base measure ` (base)`. *Relaxed while building, 3 Oct 2026: requiring names to differ across both kinds refused that common case.* |
 | **A11** | **Pre-aggregation does not need `AggregatingMergeTree`.** A refreshable view without `APPEND` recomputes and swaps the whole target, and the stored parts are already re-aggregable. | Plain `MergeTree` targets with `allow_nullable_key = 1`. Refreshable only, never insert-triggered; sources via `FINAL`. |
 | **A12** | **`preaggregate` already exists** on `accumulators`. | Reused as an override; the default now comes from R1. |
 | **A13** | **Nothing stores the tenant time zone.** | `app_settings` key `tenant_timezone`, default `CT_TENANT_TZ` (`Africa/Johannesburg`). A change rebuilds every view. |
@@ -58,7 +58,7 @@ The review (`2026-10-03-metric-definitions-review.md`) keeps the approach and ad
 
 | # | Recommendation | Where in the plan |
 |---|---|---|
-| **R1** | Pre-aggregate by default for any measure a card or Power BI uses. `refresh_minutes` 2 for sub-daily measures, 60 for a Date source. Split hot and cold when a refresh takes over half its interval. | D4; `preaggregate` becomes auto / on / off (Task 1); pre-aggregation DDL moves into Task 2 and the builder (Task 4); hot/cold split is Phase 7 (Task 20) |
+| **R1** | Pre-aggregate by default for any measure a card or Power BI uses. `refresh_minutes` 2 for sub-daily measures, 60 for daily measures. Split hot and cold when a refresh takes over half its interval. | D4; `preaggregate` becomes auto / on / off (Task 1); pre-aggregation DDL moves into Task 2 and the builder (Task 4); hot/cold split is Phase 7 (Task 20) |
 | **R2** | Freshness signal: `kv__status` view, `as_of` and `age_seconds` from `/values`, "as of" on each tile and grey when stale, step 60 `check` fails on a refresh exception and runs nightly. | Task 5, Task 8, Task 13, Task 15 |
 | **R3** | Include the in-progress bucket, flag it partial, and compare to the same elapsed point of the previous window. | D8, Task 6, Task 8, Task 13 |
 | **R4** | Power BI-safe types in the views (`Int64`, `Float64`); DirectQuery. | Task 2 (`pbi_safe`), Task 17 |
@@ -141,7 +141,7 @@ Defaults are the design's unless noted. Tick when confirmed.
 - [x] **D1 — View prefix.** *Decided 3 Oct 2026: `kv_` (KPI view), changed from the design's `rm_`, which read too close to `rv_` and `rh_`. `mv_` was considered and rejected: `_mv` already marks materialized views here (`ct_events.perform_a_pick_current_mv`, and this plan's `agg_<id>_mv`). Checked on 3 Oct: no ClickHouse object or repo file uses `kv_`.* Measure views are `ct_reporting.kv_<id>`; generated support views use `kv__` (double underscore). Each `kv_` view holds one measure; the KPI a user sees is the metric formula over one or more of them. Build checks match prefixes with `startsWith`, never a substring, because `kv_` ends in `v_`.
 - [x] **D2 — Default detail level.** *Decided 3 Oct 2026: default accepted.* Hour. `1m` for event sources only. A Date time column forces `1d`.
 - [x] **D3 — When views are built.** *Decided 3 Oct 2026: default accepted.* On save, plus step 60 for rebuilds. Build failures never lose the definition: the row is saved with `build_status = error`.
-- [x] **D4 — When to pre-aggregate.** *Decided 3 Oct 2026: default accepted.* *Changed by R1.* On automatically for every measure that at least one metric references (cards and the DAX export only ever read measures through metrics). Plain view for measures no metric uses. A per-measure override forces on or off. `refresh_minutes` defaults to 2, or 60 when the time column is a Date.
+- [x] **D4 — When to pre-aggregate.** *Decided 3 Oct 2026: default accepted.* *Changed by R1.* On automatically for every measure that at least one metric references (cards and the DAX export only ever read measures through metrics). Plain view for measures no metric uses. A per-measure override forces on or off. `refresh_minutes` defaults to 2, or 60 for a daily measure (detail level `1d`, which a Date time column always forces).
 - [x] **D5 — Tenant id in pre-aggregated tables.** *Decided 3 Oct 2026: default accepted.* *Now needed in Phase 1, because pre-aggregation is the default.* Stamp the constant `TENANT_ID` (1, the value the writers use) and filter on it in every pre-aggregated `kv_` view (R11). A second tenant then needs a new constant, not a view rewrite.
 - [x] **D6 — Power BI delivery.** *Decided 3 Oct 2026: default accepted.* DAX file first; project template later. Connection mode DirectQuery (R4).
 - [x] **D7 — Time zone.** *Decided 3 Oct 2026: default accepted.* Tenant-local wall-clock buckets (A1), zone from `tenant_timezone`, default `Africa/Johannesburg`. Zones with daylight saving are refused until the rule is settled, which must happen before a second tenant (R9).
@@ -175,7 +175,7 @@ Defaults are the design's unless noted. Tick when confirmed.
   ALTER TABLE accumulators ALTER COLUMN preaggregate DROP NOT NULL;
   ALTER TABLE accumulators ALTER COLUMN preaggregate DROP DEFAULT;
   UPDATE accumulators SET preaggregate = NULL WHERE preaggregate = FALSE AND built_at IS NULL;  -- nobody ever set it: make it auto
-  ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS refresh_minutes INTEGER;               -- NULL = default (2, or 60 for a Date source)
+  ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS refresh_minutes INTEGER;               -- NULL = default (2, or 60 for a daily measure)
   -- metadata (R5)
   ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS owner              VARCHAR(100);
   ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS definition         TEXT;
@@ -382,20 +382,20 @@ Pure string building. Interpolated text is limited to slugged identifiers, valid
   def effective_preaggregate(acc, referenced: set[str]) -> bool:
       return acc.preaggregate if acc.preaggregate is not None else acc.id in referenced
   def effective_refresh_minutes(acc, time_type) -> int:
-      return acc.refresh_minutes or (60 if _is_date(time_type) else 2)
+      return acc.refresh_minutes or (60 if acc.detail_level == "1d" or _is_date(time_type) else 2)
   ```
 - [ ] **Step 4: `build_measure(db, acc, builder, ch_query)`.**
   1. Resolve zone (`tz.py`), tenant, effective mode and refresh; build the spec; read source columns.
   2. Probe with `DESCRIBE (<select>)`. On any exception: `build_status = "error"`, `build_error = str(e)[:2000]`, commit, return. **What is deployed is untouched.** A connection failure takes the same path with `ClickHouse unreachable: …`.
   3. **Plain view:** `CREATE OR REPLACE VIEW kv_<id>`; then, if `built_mode` was `preagg`, drop the old MV and table.
-  4. **Pre-aggregated:** if the table exists with different columns or the MV has a different interval, drop MV and table. Create the table and MV. `SYSTEM REFRESH VIEW ct_metric.agg_<id>_mv`, then `SYSTEM WAIT VIEW` bounded by 120 s. If the refresh failed (`system.view_refreshes.exception` non-empty), set `error` with that message, drop the new MV and table, and leave the deployed `kv_` view alone. Otherwise switch `kv_<id>` to read the table. The `kv_` view only moves once the table has data, so no consumer ever sees an empty measure.
+  4. **Pre-aggregated.** *As built, 3 Oct 2026.* Each refreshable view carries `COMMENT 'ddl:<hash>'`, a hash of its table and view DDL. If the deployed hash matches, the build only re-points `kv_<id>` at the table, so an unchanged measure keeps its data. Otherwise: point `kv_<id>` at the plain SELECT first (always correct, only slower), drop the old MV and table, create them again, then `SYSTEM REFRESH VIEW` and `SYSTEM WAIT VIEW` (which raises if the refresh fails). On success `kv_<id>` is switched to the table. On failure the new MV and table are dropped, `kv_<id>` stays on the plain SELECT, and the row is `error` with "Pre-aggregation failed, so the measure is served from the plain view: …". Consumers never see an error or an empty measure during a rebuild.
   5. `build_status = "live"`, `built_mode`, `built_at`, commit.
   6. Regenerate the catalogue views (Task 5).
   `drop_measure` runs `build_drop_ddl`. `reconcile_measure` compares `sum(total)` / `sum(n)` from `kv_` with the same aggregate on the source over the last `days` whole local days, with a relative tolerance of 1e-9 (C5). For a pre-aggregated measure it reconciles as of the last refresh, so it first runs `SYSTEM REFRESH VIEW` and waits.
 - [ ] **Step 5: routes.**
   | Route | Behaviour |
   |---|---|
-  | `POST /accumulators` | validate → insert → build → 201 with status. Display-name uniqueness across measures and metrics (409). |
+  | `POST /accumulators` | validate → insert → build → 201 with status. Display names unique among measures (409). |
   | `PUT /accumulators/{id}` | same; `id` immutable; version bump per Task 1 Step 4 |
   | `DELETE /accumulators/{id}` | 409 listing metrics that use it; else drop everything, delete the row, regenerate the catalogue, 204 |
   | `GET /accumulators/sources` | the source catalogue (declared before `/{acc_id}`) |
@@ -405,7 +405,7 @@ Pure string building. Interpolated text is limited to slugged identifiers, valid
   | `GET /accumulators/{id}/ddl` | `text/plain`; every statement the builder would run |
   | `GET /accumulators/{id}/reconcile?days=30` | SUM/COUNT only |
 - [ ] **Step 6: metric saves change measure modes.** Creating, updating or deleting a metric recomputes `referenced_measure_ids`. Any measure in auto mode whose effective mode changed is rebuilt after the metric commits. The response lists them under `rebuilt_measures`.
-- [ ] **Step 7: tests.** Fake builder: probe failure leaves the deployed state; refresh failure drops the new table and keeps `kv_`; plain → pre-aggregated → plain round trip issues the right statements; auto mode follows metric references; Date source gives refresh 60; reconcile tolerance. API: create, 422 bad column, 409 delete, `sources`, `preview`, `RATE` refused, metric create flips a measure to pre-aggregated.
+- [ ] **Step 7: tests.** Fake builder: probe failure leaves the deployed state; refresh failure drops the new table and keeps `kv_`; plain → pre-aggregated → plain round trip issues the right statements; auto mode follows metric references; daily measure gives refresh 60; reconcile tolerance. API: create, 422 bad column, 409 delete, `sources`, `preview`, `RATE` refused, metric create flips a measure to pre-aggregated.
 - [ ] **Verify:** `POST /api/v1/accumulators/build` on the stack. `smoke_pick_count` is pre-aggregated (metrics use it); `pick_qty` and `pick_qty_section` are plain views (no metric uses them yet); `whse_demand` is in error naming `ship_date` (A8). `SELECT * FROM system.view_refreshes WHERE database = 'ct_metric'` shows one MV, `Scheduled`.
 
 ### Task 5: catalogue, status and thresholds views
@@ -559,7 +559,7 @@ Regenerated by the builder after every build, delete and metric save, and by `PO
 **Files:** `ct_api/app/api/routes/metrics.py`, `schemas/metric.py`, `ct_api/tests/test_metrics.py`
 
 - [ ] **Step 1:** `breakdowns` (intersection of conformed names) and `detail_level` (coarsest) on list and get.
-- [ ] **Step 2:** Display-name uniqueness; `compare_last_year`, `owner`, `standard_ref`; threshold validation (Task 1); version bump on formula change.
+- [ ] **Step 2:** Display names unique among metrics; `compare_last_year`, `owner`, `standard_ref`; threshold validation (Task 1); version bump on formula change.
 - [ ] **Step 3:** After commit, rebuild measures whose auto mode changed (Task 4 Step 6) and regenerate `kv__thresholds`.
 - [ ] **Step 4:** `GET /metrics/{id}/dax` stub (501) until Task 16.
 - [ ] **Verify:** tests green; creating a metric over `pick_qty` returns `rebuilt_measures: ["pick_qty"]` and `pick_qty` becomes pre-aggregated.
@@ -659,7 +659,7 @@ Regenerated by the builder after every build, delete and metric save, and by `PO
 
 **Files:** `ct_api/app/metrics/dax.py`, `ct_api/app/api/routes/metrics.py`, `ct_api/tests/test_metric_dax.py`
 
-- [ ] **Step 1: names.** `dax_name(display_name)` strips `[` and `]` and collapses whitespace; a collision appends ` (<id>)`. Table name is `kv_<id>`.
+- [ ] **Step 1: names.** `dax_name(display_name)` strips `[` and `]` and collapses whitespace. A base measure whose name a metric also uses becomes `<name> (base)`; any other collision appends ` (<id>)`. Table name is `kv_<id>`.
 - [ ] **Step 2: base measures.**
   | type | DAX |
   |---|---|
@@ -803,7 +803,7 @@ Run: `docker compose run --rm ct-api sh -c "pip install -q pytest pytest-asyncio
 
 ## Risks
 
-- **Refresh load.** Pre-aggregation by default turns every metric-backed measure into a job that reads its whole source every 2 minutes. With the pilot's six that is trivial; with 75 measures over `dv_task` it may not be. `last_success_duration_ms` is watched by step 60 and is the Phase 7 gate. Measures on Date sources refresh hourly.
+- **Refresh load.** Pre-aggregation by default turns every metric-backed measure into a job that reads its whole source every 2 minutes. With the pilot's six that is trivial; with 75 measures over `dv_task` it may not be. `last_success_duration_ms` is watched by step 60 and is the Phase 7 gate. Daily measures refresh hourly.
 - **Restart storm** on the Docker stack (R7), documented in Task 15.
 - **Definer views and the builder's grants.** If the builder loses `SELECT` on `ct_events` or `ct_reporting`, every refresh fails. `kv__status` shows the exception and step 60 fails the same night.
 - **Freshness is refresh time, not source time.** `as_of` says when the measure last recomputed, not how current the replica was. A stalled CDC feed with healthy refreshes still looks fresh. Joining feed lag (`_captured_at` − `_commit_ts`) into `kv__status` is a follow-up.

@@ -57,8 +57,12 @@ async def list_metrics(ctx: ToolContext) -> dict:
 async def list_measures(ctx: ToolContext) -> dict:
     rows = (await ctx.db.execute(select(Accumulator).order_by(Accumulator.id))).scalars().all()
     return {"measures": [{"id": a.id, "display_name": a.display_name, "type": a.type,
-                          "event_sources": a.event_sources, "filter": a.filter or None,
-                          "group_by": a.group_by or []} for a in rows]}
+                          "source": (a.source_view if a.source_kind == "view"
+                                     else [s["event_type"] for s in a.event_sources or []]),
+                          "value_column": a.value_column, "event_sources": a.event_sources,
+                          "filter": a.filter or None, "group_by": a.group_by or [],
+                          "build_status": a.build_status, "build_error": a.build_error}
+                         for a in rows]}
 
 
 # --------------------------------------------------------------------- writing
@@ -66,8 +70,10 @@ async def list_measures(ctx: ToolContext) -> dict:
 @register(
     "create_measure",
     "Define a new measure: an aggregate (COUNT/SUM/AVG/MIN/MAX/LAST/DISTINCT) over a "
-    "field of an event type, with an optional row filter. Only create one if "
-    "list_measures has nothing suitable.",
+    "field of an event type, or over a column of a ct_reporting dv_/rv_ view (pass "
+    "source_view, value_column and time_column instead of event_sources), with an "
+    "optional row filter. Saving builds the view ct_reporting.kv_<id>; the result says "
+    "whether the build succeeded. Only create one if list_measures has nothing suitable.",
     {
         "type": "object",
         "properties": {
@@ -91,22 +97,34 @@ async def list_measures(ctx: ToolContext) -> dict:
             "filter": {"type": "string",
                        "description": "Optional row filter, e.g. \"task_status = 'C'\"."},
             "group_by": {"type": "array", "items": {"type": "string"}},
+            "source_view": {"type": "string",
+                            "description": "A ct_reporting dv_ or rv_ view, e.g. dv_shipment_line. "
+                                           "Use instead of event_sources."},
+            "value_column": {"type": "string",
+                             "description": "Column of source_view to aggregate. Empty for COUNT."},
+            "time_column": {"type": "string",
+                            "description": "Date or DateTime column of source_view that places a row in time."},
         },
-        "required": ["id", "display_name", "type", "event_sources"],
+        "required": ["id", "display_name", "type"],
     },
     needs_write=True,
 )
 async def create_measure(ctx: ToolContext, id: str, display_name: str, type: str,
-                         event_sources: list, filter: str = "",
-                         group_by: list | None = None) -> dict:
+                         event_sources: list | None = None, filter: str = "",
+                         group_by: list | None = None, source_view: str | None = None,
+                         value_column: str | None = None, time_column: str | None = None) -> dict:
     acc_type = (type or "").upper()
     if acc_type == "RATE":
-        return {"error": "RATE is not supported by the query engine yet. Use COUNT or "
-                         "SUM and let the card's window express the rate."}
+        return {"error": "RATE is not a measure type. A rate is a metric over two measures: "
+                         "create a COUNT or SUM measure for each part, then a metric such as "
+                         "'picks / labour_hours'."}
     if acc_type not in SUPPORTED_TYPES:
         return {"error": f"type must be one of {', '.join(SUPPORTED_TYPES)}."}
+    if source_view:
+        return await _create_view_measure(ctx, id, display_name, acc_type, source_view,
+                                          value_column, time_column, filter, group_by)
     if not event_sources:
-        return {"error": "event_sources cannot be empty."}
+        return {"error": "event_sources cannot be empty. For a replica view, pass source_view instead."}
 
     existing = (await ctx.db.execute(
         select(Accumulator).where(Accumulator.id == id))).scalar_one_or_none()
@@ -157,7 +175,52 @@ async def create_measure(ctx: ToolContext, id: str, display_name: str, type: str
                       group_by=group_by or [])
     ctx.db.add(acc)
     await ctx.db.commit()
-    return {"created": "measure", "id": id, "type": acc_type}
+    return await _built(ctx, acc)
+
+
+async def _built(ctx: ToolContext, acc: Accumulator) -> dict:
+    """Build the measure's view and say how it went. Without ClickHouse access (tests,
+    or a context built without a builder) the measure stays a draft."""
+    out = {"created": "measure", "id": acc.id, "type": acc.type}
+    if ctx.builder is None or ctx.ch_query is None:
+        out["build_status"] = acc.build_status
+        return out
+    from app.metrics.builder import build_measure
+    await build_measure(ctx.db, acc, ctx.builder, ctx.ch_query)
+    out["build_status"] = acc.build_status
+    if acc.build_status != "live":
+        out["build_error"] = acc.build_error
+        out["note"] = ("The measure is saved but its view did not build. Fix the definition, "
+                       "or a metric over it will not evaluate.")
+    return out
+
+
+async def _create_view_measure(ctx: ToolContext, id: str, display_name: str, acc_type: str,
+                               source_view: str, value_column: str | None, time_column: str | None,
+                               filter: str, group_by: list | None) -> dict:
+    from pydantic import ValidationError
+    from app.metrics.builder import DefinitionError, validate_definition
+    from app.schemas.accumulator import AccumulatorCreate
+
+    if (await ctx.db.execute(select(Accumulator).where(Accumulator.id == id))).scalar_one_or_none():
+        return {"error": f"A measure with id {id!r} already exists. Reuse it, or pick a different id."}
+    try:
+        data = AccumulatorCreate(id=id, display_name=display_name, type=acc_type, source_kind="view",
+                                 source_view=source_view, value_column=value_column or None,
+                                 time_column=time_column or "", filter=filter or "",
+                                 group_by=group_by or [])
+    except ValidationError as e:
+        return {"error": f"The measure is not valid: {e.errors()[0]['msg']}"}
+    if ctx.ch_query is None:
+        return {"error": "Replica-view measures cannot be checked here. Create it in the Config UI."}
+    acc = Accumulator(**data.model_dump(by_alias=True))
+    try:
+        await validate_definition(ctx.db, ctx.ch_query, acc)
+    except DefinitionError as e:
+        return {"error": f"{e}. Check the column names of {source_view} and try again."}
+    ctx.db.add(acc)
+    await ctx.db.commit()
+    return await _built(ctx, acc)
 
 
 async def _numeric_problem(ctx: ToolContext, event_type, field: str) -> str | None:

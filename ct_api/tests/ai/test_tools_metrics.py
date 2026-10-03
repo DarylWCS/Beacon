@@ -109,7 +109,7 @@ async def test_create_measure_happy_path(seeded):
 async def test_create_measure_rejects_rate_with_an_alternative(seeded):
     out = await create_measure(ctx_for(seeded), id="r", display_name="R", type="RATE",
                                event_sources=[{"event_type": "Perform a Pick", "field": ""}])
-    assert "RATE is not supported" in out["error"]
+    assert "RATE is not a measure type" in out["error"]
 
 
 @pytest.mark.asyncio

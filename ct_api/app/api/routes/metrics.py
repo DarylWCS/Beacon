@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import PlainTextResponse
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -89,6 +90,34 @@ async def list_metrics(db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(select(Metric).order_by(Metric.created_at))).scalars().all()
     measures = await _measures_of(db, rows)
     return [_response(m, measures) for m in rows]
+
+
+async def _dax(db: AsyncSession, metrics: list[Metric]) -> str:
+    from app.metrics.dax import export_dax
+    from app.metrics.tz import ZoneError, tenant_tz
+    try:
+        tz = await tenant_tz(db)
+    except ZoneError as e:
+        raise HTTPException(500, f"Tenant time zone: {e}")
+    measures = list((await _measures_of(db, metrics)).values())
+    return export_dax(metrics, measures, tz)
+
+
+@router.get("/export/powerbi.dax", response_class=PlainTextResponse)
+async def export_powerbi(db: AsyncSession = Depends(get_db)):
+    """Every metric and the measures it uses, as DAX measures for a Power BI model."""
+    metrics = list((await db.execute(select(Metric).order_by(Metric.id))).scalars().all())
+    return PlainTextResponse(await _dax(db, metrics), headers={
+        "Content-Disposition": 'attachment; filename="control-tower-metrics.dax"'})
+
+
+@router.get("/{metric_id}/dax", response_class=PlainTextResponse)
+async def metric_dax(metric_id: str, db: AsyncSession = Depends(get_db)):
+    """One metric and its measures, for the metric form's read-only DAX box."""
+    m = (await db.execute(select(Metric).where(Metric.id == metric_id))).scalar_one_or_none()
+    if not m:
+        raise HTTPException(404, "Metric not found")
+    return await _dax(db, [m])
 
 
 @router.get("/{metric_id}", response_model=MetricResponse)

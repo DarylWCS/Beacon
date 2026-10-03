@@ -342,7 +342,9 @@ def build_preagg_ddl(spec: MeasureSpec, columns, out_cols: list[tuple[str, str]]
         f"REFRESH EVERY {int(spec.refresh_minutes)} MINUTE RANDOMIZE FOR {refresh_jitter(spec.refresh_minutes)}"
         f" SETTINGS refresh_retries = 3\n"
         f"TO {agg_table(spec)} (tenant_id UInt16, {typed})\n"
-        f"AS SELECT {tenant} AS tenant_id, {cols}\nFROM (\n{build_select(spec, columns)}\n)",
+        # The explicit alias matters: the builder appends COMMENT 'ddl:<hash>', and
+        # ClickHouse 26.6 (Cloud) reads a bare COMMENT after a subquery as its alias.
+        f"AS SELECT {tenant} AS tenant_id, {cols}\nFROM (\n{build_select(spec, columns)}\n) AS measure",
 
         f"CREATE OR REPLACE VIEW {view_name(spec)}\n"
         f"DEFINER = CURRENT_USER SQL SECURITY DEFINER AS\n"

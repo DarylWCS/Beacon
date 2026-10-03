@@ -829,21 +829,21 @@ Built on branch `feat/metric-definitions`, cut from `feat/csv-snapshot-feeds` be
 |---|---|---|
 | 1 Data model | Done | Lifespan ALTERs and Alembic 012. `preaggregate` became three-way in a one-shot `DO` block, so a measure later forced off stays off. |
 | 2 Generator | Done | Two-level SELECT: the inner level renames source columns to `_b`, `_k0…`, `_v`, `_t`, so a breakdown alias never shadows a column the filter uses. Placeholder dates at both ends of the ClickHouse range excluded (see findings). |
-| 3 Builder user | Done | Applied locally. Not applied on ClickHouse Cloud (see open items). |
+| 3 Builder user | Done | Applied locally and, on 3 Oct, on ClickHouse Cloud (owner's decision). The builder password is a strong value in `.env`, the same on both servers. |
 | 4 Builder and save path | Done | As built: a hash of the DDL in the refreshable view's COMMENT; a rebuild serves the plain SELECT until the new table has refreshed. Names unique within measures and within metrics (A10 relaxed). |
 | 5 Support views | Done | Read by a Power BI analyst account, including refresh state from `system.view_refreshes` through the definer. |
 | 6 Windows and time zone | Done | Plus `GET/PUT /settings/tenant-timezone`. |
 | 7 `sql.py` | Done | |
 | 8 `/values` | Done | |
 | 9 Metrics route | Done | Breakdowns, detail level, rebuilt measures, DAX routes. |
-| 10 Migrate existing measures | **Blocked** | The running API's event ClickHouse connection is ClickHouse Cloud. See open items. |
+| 10 Migrate existing measures | Partly | Built on Cloud; the four existing measures are event-sourced and stay in error because Cloud has no `ct_events`. |
 | 11, 12 Config UI | Done | `npm run build` clean; two lint warnings are in an untouched page. |
 | 13 Beacon | Done | 240 tests pass; the one lint error is in an untouched chart component. |
 | 14 `dv_warehouse`, step 90 | Done | Applied locally: `CLICK|1|01`, `CLICK|1|02`. |
 | 15 Step 60 | Done | `generate`, `apply`, `check`, `reconcile`. |
 | 16 DAX | Done | |
-| 17 Power BI report | Not started | Manual; needs the views on the server Power BI reads. |
-| 18 Pilot | Partly | Proven end to end on the local ClickHouse (below); the Config UI pilot waits for task 10. |
+| 17 Power BI report | Not started | Manual. The views are now on Cloud, where Power BI reads, and `ct_powerbi_reader` covers them. |
+| 18 Pilot | Done on Cloud | Five measures and three metrics created through the API (the Config UI's path) and verified on Cloud; see *Pilot on ClickHouse Cloud*. Pick units left out: its event data is not on Cloud. |
 | 19 Docs | Done | `CLAUDE.md`, `docs/architecture.md`, `docs/docker-services.md`, reporting README. |
 | 20 Hot/cold split | Not started | Gated. |
 
@@ -859,7 +859,27 @@ Built on branch `feat/metric-definitions`, cut from `feat/csv-snapshot-feeds` be
 - **Read-only users cannot take per-query settings.** The query cache for `ct_ai` lives in its profile; `/values` adds it per query.
 - **Refresh default.** 60 minutes for any daily measure, not only a Date source, so the API can state it without asking ClickHouse.
 
+**Pilot on ClickHouse Cloud (3 Oct 2026).** The owner chose to build on Cloud. `ct_metric` and `ct_metric_builder` were created there with a strong password kept in `.env`; the builder can create views in `ct_reporting`, reads `dv_task` (418,499 rows) through them, and is refused on `ct_master`. The pilot measures `shipped_qty`, `order_qty`, `orders_shipped`, `tasks_completed`, `labour_minutes` and metrics `fill_rate_qty`, `tasks_per_labour_hour`, `orders_shipped_count` were created through the API, with owner, definition and standard reference. Creating the metrics switched all five measures to pre-aggregated, as designed.
+
+| Check on Cloud | Result |
+|---|---|
+| Objects | 5 tables and 5 refreshable views in `ct_metric`; 5 `kv_` and 3 `kv__` views in `ct_reporting`; no UInt64 or Decimal column |
+| `kv__status` | all five pre-aggregated, `Scheduled`, under a minute old, no errors; the four event measures listed without a refresh |
+| Fill rate, 12 months | 95.224728 % from `/values` and from a direct query on `dv_shipment_line`; amber |
+| Fill rate by warehouse | 01: 96.637 %, 02: 92.234 %, both equal to the direct query |
+| Orders shipped, 12 months | 29,456 both ways |
+| Tasks per labour hour | 7.31 over the last 7 days; by warehouse 02: 3.76, 01: 0.57 |
+| Reconcile, 366 days | exact: shipped 17,416,578; ordered 18,289,974; tasks 414,802; paid minutes 11,668,038 |
+| Power BI role | `ct_powerbi_reader` has `SELECT, dictGet ON ct_reporting.*`: it reaches the `kv_`/`kv__` views and not `ct_metric` |
+
+Found on Cloud:
+
+- **ClickHouse 26.6 reads `COMMENT` after a subquery as its alias.** The first pre-aggregation build failed with a syntax error there (26.9 locally accepted it). The measures kept serving their plain views, as designed. Fixed by aliasing the subquery (`) AS measure`); rebuilt cleanly.
+- **Department is not a shared dimension.** `dv_task.department_code` is `**` or blank on nearly every row (325,476 `**`, 79,086 blanks), while labour sessions carry PC, MC, IN, DP. Splitting tasks per labour hour by department gave one meaningless row, so `tasks_completed` no longer offers department; the metric offers company, facility and warehouse.
+- **`test_analyst` has a different password on Cloud** than the one in step 50, so the analyst sign-in was checked through the role's grants instead.
+
 **Open items for the owner.**
 
-1. **Where measure views are built.** Either create `ct_metric` and `ct_metric_builder` on ClickHouse Cloud (`clickhouse/access/ct_metric_builder.sql`, and `GRANT ct_app_reader TO ct_ai` if that user exists there), which builds the replica-view measures where Power BI already reads; or point the event connection back at the local container for development. Event-sourced measures need `ct_events`, which Cloud does not have, whichever is chosen.
-2. **The four existing measures.** All are event-sourced. On Cloud they stay in error until `ct_events` exists there; `whse_demand` also needs its `Ship Date` breakdown fixed (A8).
+1. **The four existing measures** are event-sourced and stay in error on Cloud until `ct_events` exists there; `whse_demand` also needs its `Ship Date` breakdown fixed (A8). Delete them, or wait for event data on Cloud.
+2. **Beacon's assistant on Cloud.** `ct_ai` does not exist on Cloud, so the assistant's SQL and metric previews fail there. This predates this branch. Apply `clickhouse/access/ct_ai_user.sql` on Cloud (with a strong password) if the assistant should work against it.
+3. **Power BI pilot report** (Task 17): connect in DirectQuery as a `ct_powerbi_reader` user and paste `/api/v1/metrics/export/powerbi.dax`.

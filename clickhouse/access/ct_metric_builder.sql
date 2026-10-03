@@ -15,6 +15,11 @@
 CREATE DATABASE IF NOT EXISTS ct_metric
 COMMENT 'Pre-aggregated measures. Read only through ct_reporting.kv_* views; never granted to a consumer.';
 
+-- The password below is only the local default. ct-api uses CLICKHOUSE_BUILDER_PASSWORD
+-- from the repo-root .env when it is set (a strong value since 2026-10-03), and the user
+-- must have that password on every server the builder reaches, local and ClickHouse Cloud:
+--   ALTER USER ct_metric_builder IDENTIFIED WITH sha256_password BY '<value from .env>';
+-- Never put the .env value in this file.
 CREATE USER IF NOT EXISTS ct_metric_builder
     IDENTIFIED WITH sha256_password BY 'ct_metric_builder_local_pw';
 

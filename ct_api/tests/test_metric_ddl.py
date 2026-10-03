@@ -215,6 +215,7 @@ def test_preagg_ddl():
     assert "TO ct_metric.agg_shipped_qty (tenant_id UInt16, bucket DateTime," in mv
     assert "AS SELECT toUInt16(1) AS tenant_id, bucket, bucket_date, company_code" in mv
     assert "*" not in mv.split("FROM (")[0]                  # explicit columns, never *
+    assert mv.rstrip().endswith(") AS measure")                # so an appended COMMENT is not read as an alias
     assert kv.endswith("FROM ct_metric.agg_shipped_qty\nWHERE tenant_id = toUInt16(1)")
     assert "SELECT bucket, bucket_date, company_code" in kv
 

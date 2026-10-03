@@ -100,7 +100,8 @@ services:
       # Measure views: ct_metric_builder (clickhouse/access/ct_metric_builder.sql) builds
       # ct_reporting.kv_<id> and the ct_metric pre-aggregation tables, and is their definer.
       CLICKHOUSE_BUILDER_USER: ct_metric_builder
-      CLICKHOUSE_BUILDER_PASSWORD: ct_metric_builder_local_pw
+      # From .env (a strong value, also used on ClickHouse Cloud); the default matches the local access file.
+      CLICKHOUSE_BUILDER_PASSWORD: ${CLICKHOUSE_BUILDER_PASSWORD:-ct_metric_builder_local_pw}
       CT_REPORTING_DB: ct_reporting
       CT_METRIC_DB: ct_metric
       # Buckets are tenant-local wall-clock; DST zones are refused (decision D7).

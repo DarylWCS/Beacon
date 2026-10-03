@@ -44,3 +44,17 @@ REVOKE ALL ON default.* FROM ct_ai;
 -- Measure views. Beacon's assistant previews metrics through the same /values engine,
 -- which reads ct_reporting.kv_<id>; ct_app_reader (reporting step 50) grants exactly that.
 GRANT ct_app_reader TO ct_ai;
+
+-- Query cache for metric previews: the same card query the dashboards run. ct_ai is
+-- readonly = 1 and may not set these per query, so they live in its profile.
+ALTER SETTINGS PROFILE ct_ai_profile SETTINGS
+    readonly = 1,
+    max_execution_time = 15,
+    max_result_rows = 10000,
+    result_overflow_mode = 'break',
+    max_memory_usage = 2000000000,
+    max_rows_to_read = 500000000,
+    max_bytes_to_read = 20000000000,
+    use_query_cache = 1,
+    query_cache_ttl = 30,
+    query_cache_share_between_users = 1;

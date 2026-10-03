@@ -20,7 +20,10 @@ async def get_values(
     window: str,
     bucket: str,
     group_by: str | None = None,
+    compare: str | None = None,
     db: AsyncSession = Depends(get_db),
     ch=Depends(get_ch_query),
 ):
-    return await compute_values(db, ch, metric, window, bucket, group_by)
+    """`compare=last_year` adds value_ly and delta_yoy; `compare=none` suppresses them
+    for a metric that has Show last year ticked."""
+    return await compute_values(db, ch, metric, window, bucket, group_by, compare)

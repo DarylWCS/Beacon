@@ -323,7 +323,14 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
                          group_by: str | None = None) -> dict:
     from app.metrics.service import compute_values
     try:
-        out = await compute_values(ctx.db, ctx.ch_ai, metric_id, window, bucket, group_by)
+        # ch_ai_query returns a ChResult (columns + rows); the metric engine wants rows.
+        # Before this adapter every preview in the running app failed with an attribute
+        # error reported as "ClickHouse query failed". The ct_ai user is read-only and may
+        # not change settings per query, so the query cache comes from its profile.
+        def rows(sql, params=None):
+            res = ctx.ch_ai(sql, params)
+            return res.rows if hasattr(res, "rows") else res
+        out = await compute_values(ctx.db, rows, metric_id, window, bucket, group_by, cache=False)
     except HTTPException as e:
         return {"error": f"{e.detail}"}
     except Exception as e:

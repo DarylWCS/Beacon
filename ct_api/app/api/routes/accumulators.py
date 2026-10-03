@@ -197,3 +197,5 @@ async def delete_accumulator(acc_id: str, db: AsyncSession = Depends(get_db),
         raise HTTPException(503, f"Could not drop the measure's ClickHouse objects: {e}")
     await db.delete(acc)
     await db.commit()
+    from app.metrics.catalog import regenerate
+    await regenerate(db, builder)

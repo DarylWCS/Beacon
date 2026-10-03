@@ -28,6 +28,7 @@ class FakeClickHouse:
             ("ct_events", "perform_a_pick_raw"): dict(PICK_COLUMNS),
         }
         self.commands: list[str] = []
+        self.support: list[str] = []          # kv__ support views, kept apart
         self.queries: list[str] = []
         self.mv_comments: dict[str, str] = {}     # mv name -> comment
         self.refresh_error = ""
@@ -63,6 +64,9 @@ class _Builder:
 
     def command(self, sql: str) -> None:
         self._check(sql)
+        if sql.startswith("CREATE OR REPLACE VIEW ct_reporting.kv__"):
+            self.fake.support.append(sql)
+            return
         self.fake.commands.append(sql)
         m = re.search(r"CREATE MATERIALIZED VIEW IF NOT EXISTS \w+\.(\w+).*COMMENT '([^']*)'", sql, re.S)
         if m:

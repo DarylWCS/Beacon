@@ -265,8 +265,18 @@ class _PreaggFailed(Exception):
 
 
 async def build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,
-                        referenced: set[str] | None = None) -> Accumulator:
-    """Build or rebuild one measure and record the outcome on the row (committed)."""
+                        referenced: set[str] | None = None, *, regenerate: bool = True) -> Accumulator:
+    """Build or rebuild one measure and record the outcome on the row (committed).
+    Then refresh the kv__ support views, unless the caller will do it once for a batch."""
+    await _build_measure(db, acc, builder, ch_query, referenced)
+    if regenerate:
+        from app.metrics.catalog import regenerate as regenerate_catalog
+        await regenerate_catalog(db, builder)
+    return acc
+
+
+async def _build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,
+                         referenced: set[str] | None) -> Accumulator:
     if referenced is None:
         referenced = await referenced_measure_ids(db)
     try:
@@ -306,24 +316,29 @@ async def build_many(db: AsyncSession, builder, ch_query, ids: list[str] | None 
     referenced = await referenced_measure_ids(db)
     built, errors = [], {}
     for acc in (await db.execute(stmt)).scalars().all():
-        await build_measure(db, acc, builder, ch_query, referenced)
+        await build_measure(db, acc, builder, ch_query, referenced, regenerate=False)
         if acc.build_status == "live":
             built.append(acc.id)
         else:
             errors[acc.id] = acc.build_error
+    from app.metrics.catalog import regenerate as regenerate_catalog
+    await regenerate_catalog(db, builder)
     return {"built": built, "errors": errors}
 
 
 async def rebuild_changed_modes(db: AsyncSession, builder, ch_query, before: set[str]) -> list[str]:
-    """After a metric save: rebuild automatic-mode measures whose pre-aggregation flipped."""
+    """After a metric save: rebuild automatic-mode measures whose pre-aggregation flipped,
+    then refresh the support views (the metric's thresholds may have changed too)."""
     after = await referenced_measure_ids(db)
     flipped = (before ^ after)
-    if not flipped:
-        return []
-    accs = (await db.execute(select(Accumulator).where(
-        Accumulator.id.in_(flipped), Accumulator.preaggregate.is_(None)))).scalars().all()
-    for acc in accs:
-        await build_measure(db, acc, builder, ch_query, after)
+    accs = []
+    if flipped:
+        accs = (await db.execute(select(Accumulator).where(
+            Accumulator.id.in_(flipped), Accumulator.preaggregate.is_(None)))).scalars().all()
+        for acc in accs:
+            await build_measure(db, acc, builder, ch_query, after, regenerate=False)
+    from app.metrics.catalog import regenerate as regenerate_catalog
+    await regenerate_catalog(db, builder)
     return sorted(a.id for a in accs)
 
 

@@ -187,7 +187,53 @@ GROUP BY snapshot_date ORDER BY snapshot_date DESC LIMIT 5;
 
 
 -- ---------------------------------------------------------------------------
--- 7. Not tested here
+-- 7. Measure views (kv_) and their support views (kv__)
+--
+-- Built by the Config API, not by this folder; run step 60 first. The kv__
+-- support views are excluded from the per-measure checks.
+-- ---------------------------------------------------------------------------
+
+-- COUNT: measure views
+SELECT count() AS measure_views
+FROM system.tables
+WHERE database = 'ct_reporting' AND startsWith(name, 'kv_') AND NOT startsWith(name, 'kv__');
+
+-- ASSERT: every measure view has bucket DateTime and bucket_date Date.
+SELECT t.name AS view_name, 'missing or mistyped bucket / bucket_date' AS problem
+FROM system.tables AS t
+WHERE t.database = 'ct_reporting' AND startsWith(t.name, 'kv_') AND NOT startsWith(t.name, 'kv__')
+  AND (SELECT count() FROM system.columns AS c
+       WHERE c.database = 'ct_reporting' AND c.table = t.name
+         AND ((c.name = 'bucket' AND c.type = 'DateTime') OR (c.name = 'bucket_date' AND c.type = 'Date'))) != 2
+ORDER BY view_name;
+
+-- ASSERT: no measure view has a column Power BI cannot load as is.
+SELECT table AS view_name, name AS column_name, type
+FROM system.columns
+WHERE database = 'ct_reporting' AND startsWith(table, 'kv_')
+  AND (type LIKE '%UInt64%' OR type LIKE '%Decimal%' OR type LIKE '%Int128%' OR type LIKE '%Int256%')
+ORDER BY view_name, column_name;
+
+-- ASSERT: the three support views exist.
+SELECT v AS missing_view
+FROM (SELECT arrayJoin(['kv__catalog', 'kv__status', 'kv__thresholds']) AS v)
+WHERE v NOT IN (SELECT name FROM system.tables WHERE database = 'ct_reporting')
+ORDER BY v;
+
+-- ASSERT: dv_warehouse has one row per warehouse_key.
+SELECT warehouse_key, count() AS rows
+FROM ct_reporting.dv_warehouse
+GROUP BY warehouse_key HAVING rows > 1
+ORDER BY warehouse_key;
+
+-- ASSERT: no consumer role reaches ct_metric.
+SELECT role_name, database
+FROM system.grants
+WHERE database = 'ct_metric' AND role_name IN ('ct_powerbi_reader', 'ct_app_reader');
+
+
+-- ---------------------------------------------------------------------------
+-- 8. Not tested here
 -- ---------------------------------------------------------------------------
 -- vs_pallet_detail -- the snapshot series view. Still to be written; it was in
 -- the 2026-08-20 test file but no such view exists under the CDC build.

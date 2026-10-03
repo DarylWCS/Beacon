@@ -14,6 +14,8 @@ from app.schemas.app_setting import (
     EventClickhouseConnectionUpdate,
     QueryClickhouseConnectionResponse,
     QueryClickhouseConnectionUpdate,
+    TenantTimezoneResponse,
+    TenantTimezoneUpdate,
 )
 
 logger = logging.getLogger(__name__)
@@ -151,3 +153,39 @@ async def set_cdc_source_connection(
     # No refresh push: cdc-service re-resolves on its own reconnect cycle.
     current = await _current(db, CDC_SOURCE_KEY)
     return CdcSourceConnectionResponse(**current.model_dump())
+
+
+# --- tenant time zone (metric definitions, decision D7) ------------------------------
+
+def _tz_note(changed: bool) -> str:
+    return ("Every measure view buckets in this zone. Rebuild them all with "
+            "POST /api/v1/accumulators/build." if changed else "")
+
+
+@router.get("/tenant-timezone", response_model=TenantTimezoneResponse)
+async def get_tenant_timezone(db: AsyncSession = Depends(get_db)):
+    import os
+    from app.metrics.tz import DEFAULT_TZ, TENANT_TZ_KEY
+    row = (await db.execute(select(AppSetting).where(AppSetting.key == TENANT_TZ_KEY))).scalar_one_or_none()
+    if row and row.value:
+        return TenantTimezoneResponse(timezone=row.value, source="setting")
+    if os.getenv("CT_TENANT_TZ"):
+        return TenantTimezoneResponse(timezone=os.getenv("CT_TENANT_TZ"), source="environment")
+    return TenantTimezoneResponse(timezone=DEFAULT_TZ, source="default")
+
+
+@router.put("/tenant-timezone", response_model=TenantTimezoneResponse)
+async def set_tenant_timezone(data: TenantTimezoneUpdate, db: AsyncSession = Depends(get_db)):
+    from app.metrics.tz import TENANT_TZ_KEY, ZoneError, tenant_tz, validate_zone
+    try:
+        name = validate_zone(data.timezone.strip())
+    except ZoneError as e:
+        raise HTTPException(422, str(e))
+    before = await tenant_tz(db)
+    row = (await db.execute(select(AppSetting).where(AppSetting.key == TENANT_TZ_KEY))).scalar_one_or_none()
+    if row is None:
+        db.add(AppSetting(key=TENANT_TZ_KEY, value=name))
+    else:
+        row.value = name
+    await db.commit()
+    return TenantTimezoneResponse(timezone=name, source="setting", note=_tz_note(name != before))

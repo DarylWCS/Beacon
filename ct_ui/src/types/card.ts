@@ -1,8 +1,11 @@
 export type CardType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'form'
 
+export type Rag = 'red' | 'amber' | 'green'
 export interface KpiData {
   value: string; unit: string; delta: number; deltaLabel: string
   spark: number[]; good: 'up' | 'down'; foot: string
+  /** Threshold colour for the value, from the metric's thresholds. */
+  rag?: Rag | null
 }
 export interface SeriesItem { name: string; values: number[]; accent?: boolean; dashed?: boolean }
 export interface LineData { labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean }
@@ -30,7 +33,19 @@ export interface MetricValue {
   metric: string; display_name: string; unit: string
   value?: number | null; delta?: number; delta_label?: string; spark?: number[]
   bucket_labels?: string[]
-  groups?: { labels: string[]; values: number[] }
+  groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[] }
+  /** The last bucket is still in progress (the window includes "now"). */
+  partial_last_bucket?: boolean
+  /** When the slowest of the metric's measures last refreshed, warehouse-local time. */
+  as_of?: string | null
+  age_seconds?: number | null
+  /** A measure missed two refreshes in a row. */
+  stale?: boolean
+  rag?: Rag | null
+  window?: { start: string; end: string; timezone: string }
+  latest_bucket?: string | null
+  value_ly?: number | null
+  delta_yoy?: number | null
 }
 
 export interface Card {

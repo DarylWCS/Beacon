@@ -9,12 +9,16 @@ export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up'): K
     spark: (mv.spark ?? []).map((x) => x ?? 0),
     good,
     foot: mv.display_name,
+    rag: mv.rag ?? null,
   }
 }
 
 export function metricValueToLine(mv: MetricValue): LineData {
+  // The window includes the bucket in progress; say so rather than let it read as a drop.
+  const labels = [...(mv.bucket_labels ?? [])]
+  if (mv.partial_last_bucket && labels.length) labels[labels.length - 1] = `${labels[labels.length - 1]} (so far)`
   return {
-    labels: mv.bucket_labels ?? [],
+    labels,
     series: [{ name: mv.display_name, values: mv.spark ?? [], accent: true }],
   }
 }

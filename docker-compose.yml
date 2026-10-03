@@ -97,6 +97,16 @@ services:
       # user, never as `ct` above.
       CLICKHOUSE_AI_USER: ct_ai
       CLICKHOUSE_AI_PASSWORD: ct_ai_local_pw
+      # Measure views: ct_metric_builder (clickhouse/access/ct_metric_builder.sql) builds
+      # ct_reporting.kv_<id> and the ct_metric pre-aggregation tables, and is their definer.
+      CLICKHOUSE_BUILDER_USER: ct_metric_builder
+      CLICKHOUSE_BUILDER_PASSWORD: ct_metric_builder_local_pw
+      CT_REPORTING_DB: ct_reporting
+      CT_METRIC_DB: ct_metric
+      # Buckets are tenant-local wall-clock; DST zones are refused (decision D7).
+      CT_TENANT_TZ: Africa/Johannesburg
+      # Stamped on pre-aggregated rows; must match the replica writers and ct-batch.
+      TENANT_ID: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-claude-opus-5}
       AI_EFFORT: ${AI_EFFORT:-medium}

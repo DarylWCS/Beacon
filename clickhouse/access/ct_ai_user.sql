@@ -40,3 +40,7 @@ GRANT SELECT ON ct_master.* TO ct_ai;
 -- Belt and braces: revoke anything a previous revision of this file may have granted.
 REVOKE ALL ON system.* FROM ct_ai;
 REVOKE ALL ON default.* FROM ct_ai;
+
+-- Measure views. Beacon's assistant previews metrics through the same /values engine,
+-- which reads ct_reporting.kv_<id>; ct_app_reader (reporting step 50) grants exactly that.
+GRANT ct_app_reader TO ct_ai;

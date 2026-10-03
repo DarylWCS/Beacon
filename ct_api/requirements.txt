@@ -11,3 +11,4 @@ clickhouse-connect==1.8.0
 cryptography>=42.0
 anthropic>=0.70.0
 pyyaml>=6.0
+tzdata>=2025.1

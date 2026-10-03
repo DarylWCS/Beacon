@@ -273,7 +273,7 @@ Pure string building. Interpolated text is limited to slugged identifiers, valid
           return f"toDateTime({base})"
       return f"{_TRUNC[spec.detail_level]}({base})"
   ```
-  `effective_detail_level` returns `1d` for Date columns. `time_where` adds `<time> IS NOT NULL`, the epoch guard for Date types, and the filter.
+  `effective_detail_level` returns `1d` for Date columns. `time_where` adds `<time> IS NOT NULL`, a placeholder guard for replica-view time columns, and the filter. The guard excludes both ends of the ClickHouse range: the epoch (CSnx empty dates) and the clamp ceiling that DB2 sentinel dates such as 9999-12-31 land on (`2149-06-06` for Date, `2106-02-07 06:28:15` for DateTime). *Found while building, 3 Oct 2026:* `dv_task.completed_ts` has 5 epoch-day rows and 4 clamped rows that would otherwise put tasks in 1970 and 2106. Genuine dirty values, such as a task completing in August 2027, are left in.
 - [ ] **Step 3: Power BI-safe types (R4).** `pbi_safe(expr, type) -> str` wraps every projected column: `UInt64` → `toInt64(...)`; `Decimal(p, 0)` → `toInt64(...)`; `Decimal(p, s>0)` → `toFloat64(...)`; other unsigned ints and everything else unchanged; `Nullable(...)` keeps its nullability. Value columns, with the casts fixed by type rather than inferred:
   | type | projected | notes |
   |---|---|---|

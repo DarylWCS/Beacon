@@ -280,7 +280,7 @@ services:
       CT_API_URL: http://ct-api:8001/api/v1
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       REFRESH_INTERVAL_S: "30"
-      TABLE_BATCH_ROWS: "20000"
+      TABLE_BATCH_ROWS: "5000"
       FLUSH_INTERVAL_S: "5"
       MAX_BUFFERED_ROWS: "200000"
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
@@ -312,7 +312,7 @@ services:
       CT_API_URL: http://ct-api:8001/api/v1
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       REFRESH_INTERVAL_S: "30"
-      TABLE_BATCH_ROWS: "20000"
+      TABLE_BATCH_ROWS: "5000"
       FLUSH_INTERVAL_S: "5"
       MAX_BUFFERED_ROWS: "200000"
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values

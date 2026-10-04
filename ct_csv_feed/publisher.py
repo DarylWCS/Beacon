@@ -97,13 +97,12 @@ def messages(
 
 
 class Publisher:
-    """Chunked XADD onto ct.replica, throttled by the stream's own length.
+    """Chunked XADD onto ct.replica, throttled by the writers' unread backlog.
 
     A delta big enough to outrun the replica writers would push ct.replica toward its
     MAXLEN and trim entries nobody has consumed yet -- silent data loss, the one outcome
     worth spending wall-clock to avoid. Above the high-water mark the publisher stalls
-    until the writers have drained the stream to half of it. A nightly job can always
-    afford to be slow.
+    until the writers have caught up. A nightly job can always afford to be slow.
     """
 
     def __init__(self, redis_client, cfg):
@@ -114,10 +113,33 @@ class Publisher:
         self._high_water = cfg.stream_high_water
         self._poll_s = cfg.backpressure_poll_s
 
+    def _backlog(self) -> int:
+        """Entries the replica writers have not consumed yet.
+
+        Not XLEN: a stream keeps consumed entries until MAXLEN trims them, so once XLEN
+        passes the high-water mark it never comes back down and the publisher waits for
+        ever (seen 4 Oct 2026: XLEN stuck at 2,025,778 with both writers idle). Use the
+        consumer groups' lag + pending instead; XLEN is the fallback when there are no
+        groups, or Redis cannot compute lag (after an XDEL / XTRIM MINID).
+        """
+        try:
+            groups = self._r.xinfo_groups(self._stream)
+        except Exception:
+            return self._r.xlen(self._stream)
+        if not groups:
+            return self._r.xlen(self._stream)
+        worst = 0
+        for g in groups:
+            lag, pending = g.get("lag"), g.get("pending") or 0
+            if lag is None:
+                return self._r.xlen(self._stream)
+            worst = max(worst, int(lag) + int(pending))
+        return worst
+
     def _await_capacity(self, should_continue) -> None:
         waited = 0.0
         while should_continue():
-            length = self._r.xlen(self._stream)
+            length = self._backlog()
             if length < self._high_water:
                 if waited:
                     logger.info("%s drained to %d; resuming after %.0fs", self._stream, length, waited)

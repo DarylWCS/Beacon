@@ -325,6 +325,23 @@ def cmd_seed(args) -> int:
     return 0
 
 
+def _engine_matches(expected: str, engine_full: str) -> bool:
+    """ClickHouse Cloud turns ReplacingMergeTree(_commitseq, is_deleted) into
+    SharedReplacingMergeTree('/clickhouse/tables/{uuid}/{shard}', '{replica}', _commitseq, is_deleted)
+    and MergeTree into SharedMergeTree(...). Compare the engine name and, for the
+    current table, the trailing version/is_deleted arguments, not the exact text."""
+    if expected in engine_full:
+        return True
+    head = engine_full.split("(", 1)[0].strip()
+    base = expected.split("(", 1)[0]
+    if head not in (base, f"Shared{base}", f"Replicated{base}"):
+        return False
+    if "(" not in expected:
+        return True
+    args = expected.split("(", 1)[1].rstrip(")")
+    return f"{args})" in engine_full.split(" ORDER BY", 1)[0]
+
+
 def cmd_verify(args) -> int:
     fs = feeds()
     ch = client()
@@ -343,7 +360,7 @@ def cmd_verify(args) -> int:
                 problems.append(f"{db}.{name}: missing")
                 continue
             full = res.result_rows[0][0]
-            if engine not in full:
+            if not _engine_matches(engine, full):
                 problems.append(f"{db}.{name}: engine is not {engine}")
             if partition and f"PARTITION BY {partition}" not in full:
                 problems.append(f"{db}.{name}: not partitioned by {partition}")

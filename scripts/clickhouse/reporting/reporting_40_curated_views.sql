@@ -32,10 +32,16 @@
 --   * flags are UInt8 0/1 so they sum to counts
 --   * durations carry their unit in the column name
 --
--- Not yet buildable (source tables still absent):
---   dv_assignment   needs scwt_assign_header / scwt_assign_detail
---   dv_count        needs scwt_pi_log
---   dv_pick_event   needs ct_event
+-- 2026-10-05: added the FRD measure views dv_assignment, dv_assignment_line,
+-- dv_planned_shipment_line, dv_cycle_count, and pack conversion columns on
+-- dv_receipt_line. Source: CT_FRD_Measures_Review_v0.2.xlsx (Daryl, 4 Oct).
+-- Each is a source for kv_ measures (Config UI -> Measures -> Replica views).
+--
+-- Pack conversion rule used below: item_pack.pack_qty is units per pack for
+-- the pack code on the row, so <qty> * pack_qty = units. Ship-pack conversion
+-- (units / pack_qty of the SHIP pack) is not done yet: which pack code is the
+-- ship pack is still to be confirmed. Assignment quantities are already in
+-- ship packs (Daryl, 4 Oct).
 --
 -- Rewritten 2026-09-16.
 -- ============================================================================
@@ -375,6 +381,17 @@ SELECT
     1                            AS line_count,
     toUInt8(l.received_qty >= l.expected_qty AND l.expected_qty > 0) AS is_line_complete,
 
+    -- pack conversion (2026-10-05). Quantities on the PR line are in the pack
+    -- named by item_pack_code (the storage pack). pack_qty = units per pack;
+    -- ti * hi = packs per pallet. planned_pallets feeds M-032, received_units
+    -- and expected_units feed M-036/M-039 until the ship-pack rule is agreed.
+    l.item_pack_code             AS pack_code,
+    p.pack_qty                   AS pack_units,
+    l.expected_qty * p.pack_qty  AS expected_units,
+    l.received_qty * p.pack_qty  AS received_units,
+    if(p.ti * p.hi > 0, l.expected_qty / (p.ti * p.hi), 0) AS planned_pallets,
+    if(p.ti * p.hi > 0, l.received_qty / (p.ti * p.hi), 0) AS received_pallets_calc,
+
     -- header attributes: never sum at line grain
     h.pr_type                    AS header_receipt_type_code,
     h.from_trader                AS header_from_trader,
@@ -392,7 +409,13 @@ INNER JOIN ct_master.v_scwt_pr_header AS h
     AND h.cpy_cd    = l.cpy_cd
     AND h.facl      = l.facl
     AND h.whse      = l.whse
-    AND h.pr        = l.pr;
+    AND h.pr        = l.pr
+LEFT JOIN ct_master.v_item_pack AS p
+    ON  p.tenant_id      = l.tenant_id
+    AND p.cpy_cd         = l.cpy_cd
+    AND p.item_owner     = l.item_owner
+    AND p.item_code      = l.item_code
+    AND p.item_pack_code = l.item_pack_code;
 
 -- dv_booking — one row per inbound booking. Feeds planned-receiving and
 -- arrived-on-time detail (M-032, M-069).
@@ -478,3 +501,230 @@ SELECT
     1                            AS pallet_line_count,
     t.date_received              AS date_received
 FROM ct_master.snapshot_pallet_detail AS t FINAL;
+
+
+-- ============================================================================
+-- FRD MEASURE VIEWS (added 2026-10-05)
+-- ============================================================================
+
+-- dv_assignment — one row per pick assignment (scwt_assign_header grain).
+-- The picking family: M-001/044 shippers, M-074 lines, M-014 cube, and the
+-- hours denominator for M-002/074/075 (actual_minutes is minutes, Daryl 4 Oct).
+-- Quantities are already in ship packs. completed_ts is assign_date + end_time:
+-- an assignment that crosses midnight is placed on its start date.
+-- Filter in the measure on work_type / status_code once the pick codes are
+-- confirmed; nothing is filtered here.
+CREATE OR REPLACE VIEW ct_reporting.dv_assignment
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    t.cpy_cd                     AS company_code,
+    t.facl                       AS facility_code,
+    t.whse                       AS warehouse_code,
+    t.assignment                 AS assignment_id,
+    t.work_type                  AS work_type,
+    t.assign_stat                AS status_code,
+    t.whse_sect                  AS section_code,
+    t.whse_dept                  AS department_code,
+    t.shift                      AS shift_code,
+    t.employee_code              AS employee_code,
+    dictGet('ct_reporting.employee_dict', 'employee_name',
+            tuple(t.tenant_id, t.cpy_cd, t.employee_code)) AS employee_name,
+    t.customer_code              AS customer_code,
+    t.order_type                 AS order_type,
+    t.route                      AS route,
+    t.pick_release               AS pick_release,
+    t.ship_date                  AS ship_date,
+
+    -- additive numbers (ship packs, lines, containers, cube, minutes)
+    t.case_qty                   AS case_qty,
+    t.line_qty                   AS line_qty,
+    t.cntr_qty                   AS container_qty,
+    t.pack_cube                  AS pack_cube,
+    t.pack_weight                AS pack_weight,
+    t.actual_time                AS actual_minutes,
+    t.standard_time              AS standard_minutes,
+    1                            AS assignment_count,
+    toUInt8(t.end_time IS NOT NULL AND t.end_time != '')   AS is_complete,
+
+    -- timestamps
+    t.assign_date                AS assign_date,
+    parseDateTimeBestEffortOrNull(concat(toString(t.assign_date), ' ',
+        replaceAll(ifNull(t.start_time, ''), '.', ':')))   AS started_ts,
+    parseDateTimeBestEffortOrNull(concat(toString(t.assign_date), ' ',
+        replaceAll(ifNull(t.end_time, ''), '.', ':')))     AS completed_ts,
+    parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
+        replaceAll(t.maint_time, '.', ':')))               AS as_at
+FROM ct_master.v_scwt_assign_header AS t;
+
+-- dv_assignment_line — one row per assignment line (scwt_assign_detail grain).
+-- M-050 units: picked_units = picked_qty * item_pack.pack_qty (Daryl 4 Oct).
+-- picked_ts uses maint_date + maint_time, the last update of the line, until
+-- a dedicated pick timestamp column is confirmed. section_code comes from the
+-- pick slot's location record.
+CREATE OR REPLACE VIEW ct_reporting.dv_assignment_line
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    d.cpy_cd                     AS company_code,
+    d.facl                       AS facility_code,
+    d.whse                       AS warehouse_code,
+    d.assignment                 AS assignment_id,
+    d.wad_seq                    AS assignment_line,
+    d.item_owner                 AS item_owner,
+    d.item_code                  AS item_code,
+    d.item_pack_code             AS pack_code,
+    dictGet('ct_reporting.item_dict', 'item_desc',
+            tuple(d.tenant_id, d.cpy_cd, d.item_owner, d.item_code)) AS item_description,
+    d.from_slot                  AS pick_slot,
+    dictGet('ct_reporting.location_dict', 'whse_sect',
+            tuple(d.tenant_id, d.cpy_cd, d.loc_facl, d.loc_whse, d.from_slot)) AS section_code,
+    d.from_aisle                 AS aisle,
+    d.customer_code              AS customer_code,
+    d.order_type                 AS order_type,
+    d.route                      AS route,
+    d.pick_cycle                 AS pick_cycle,
+    d.pick_wave                  AS pick_wave,
+    d.plan_shipment              AS plan_shipment,
+    d.ship_date                  AS ship_date,
+
+    -- additive quantities
+    d.assign_qty                 AS assign_qty,
+    d.order_qty                  AS order_qty,
+    d.picked_qty                 AS picked_qty,
+    p.pack_qty                   AS pack_units,
+    d.picked_qty * p.pack_qty    AS picked_units,
+    d.pack_cube                  AS pack_cube,
+    d.pack_weight                AS pack_weight,
+    1                            AS line_count,
+    toUInt8(d.update_complete IS NOT NULL AND d.update_complete != '') AS is_complete,
+
+    parseDateTimeBestEffortOrNull(concat(toString(d.maint_date), ' ',
+        replaceAll(d.maint_time, '.', ':')))               AS picked_ts,
+    parseDateTimeBestEffortOrNull(concat(toString(d.maint_date), ' ',
+        replaceAll(d.maint_time, '.', ':')))               AS as_at
+FROM ct_master.v_scwt_assign_detail AS d
+LEFT JOIN ct_master.v_item_pack AS p
+    ON  p.tenant_id      = d.tenant_id
+    AND p.cpy_cd         = d.cpy_cd
+    AND p.item_owner     = d.item_owner
+    AND p.item_code      = d.item_code
+    AND p.item_pack_code = d.item_pack_code;
+
+-- dv_planned_shipment_line — one row per planned shipment line, header
+-- attributes repeated under header_ (never summed at this grain).
+-- M-045 plan shippers, M-005 scratch (scratched_qty = released_qty -
+-- shipped_qty, Daryl 4 Oct), M-047. Quantities are in the order pack named by
+-- pack_code; *_units multiply by pack_qty. ship_date is a Date, so measures on
+-- this view are daily.
+CREATE OR REPLACE VIEW ct_reporting.dv_planned_shipment_line
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    l.cpy_cd                     AS company_code,
+    l.ship_facl                  AS facility_code,
+    l.ship_whse                  AS warehouse_code,
+    l.plan_shipment              AS plan_shipment,
+    l.plan_ship_line             AS plan_ship_line,
+    l.line_status                AS line_status_code,
+    l.whse_sect                  AS section_code,
+    l.customer_code              AS customer_code,
+    l.order_number               AS order_number,
+    l.order_type                 AS order_type,
+    l.fulfilment_type            AS fulfilment_type,
+    l.item_owner                 AS item_owner,
+    l.item_code                  AS item_code,
+    l.item_pack_code             AS pack_code,
+    dictGet('ct_reporting.item_dict', 'item_desc',
+            tuple(l.tenant_id, l.cpy_cd, l.item_owner, l.item_code)) AS item_description,
+
+    -- additive quantities in order packs
+    l.order_qty                  AS order_qty,
+    l.accepted_qty               AS accepted_qty,
+    l.released_qty               AS released_qty,
+    l.shipped_qty                AS shipped_qty,
+    greatest(l.released_qty - l.shipped_qty, 0) AS scratched_qty,
+    -- and in units
+    p.pack_qty                   AS pack_units,
+    l.released_qty * p.pack_qty  AS released_units,
+    l.shipped_qty * p.pack_qty   AS shipped_units,
+    greatest(l.released_qty - l.shipped_qty, 0) * p.pack_qty AS scratched_units,
+    l.pack_cube                  AS pack_cube,
+    1                            AS line_count,
+    toUInt8(l.released_qty > 0 AND l.shipped_qty < l.released_qty) AS is_scratched,
+
+    -- header attributes
+    h.shipment_status            AS header_shipment_status_code,
+    h.ship_to_trader             AS header_ship_to_trader,
+    h.trader_type                AS header_trader_type,
+    h.route                      AS header_route,
+    h.ship_date                  AS ship_date,
+    h.sched_ship_time            AS header_sched_ship_time,
+    h.carrier                    AS header_carrier,
+
+    parseDateTimeBestEffortOrNull(concat(toString(l.maint_date), ' ',
+        replaceAll(l.maint_time, '.', ':')))               AS as_at
+FROM ct_master.v_scwt_plan_ship_lin AS l
+INNER JOIN ct_master.v_scwt_plan_ship_hdr AS h
+    ON  h.tenant_id     = l.tenant_id
+    AND h.cpy_cd        = l.cpy_cd
+    AND h.ship_facl     = l.ship_facl
+    AND h.ship_whse     = l.ship_whse
+    AND h.plan_shipment = l.plan_shipment
+LEFT JOIN ct_master.v_item_pack AS p
+    ON  p.tenant_id      = l.tenant_id
+    AND p.cpy_cd         = l.cpy_cd
+    AND p.item_owner     = l.item_owner
+    AND p.item_code      = l.item_code
+    AND p.item_pack_code = l.item_pack_code;
+
+-- dv_cycle_count — one row per perpetual-inventory count (scwt_pi_log grain).
+-- Every pi_log row is a perpetual count (Daryl 4 Oct), so no criteria filter.
+-- M-055..060: filter measures on is_pick_face / is_reserve; accuracy is
+-- is_accurate = entered_qty = before_qty (exact match, no adjustment).
+CREATE OR REPLACE VIEW ct_reporting.dv_cycle_count
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    t.cpy_cd                     AS company_code,
+    t.facl                       AS facility_code,
+    t.whse                       AS warehouse_code,
+    t.task_id                    AS task_id,
+    t.sequence_id                AS sequence_id,
+    t.task_type                  AS task_type_code,
+    t.pi_criteria_id             AS criteria_id,
+    t.pi_criteria_type           AS criteria_type_code,
+    t.location                   AS location_code,
+    loc.whse_sect                AS section_code,
+    loc.aisle                    AS aisle,
+    loc.slot_type                AS slot_type_code,
+    toUInt8(loc.pick_positions > 0)  AS is_pick_face,
+    toUInt8(loc.res_positions  > 0)  AS is_reserve,
+    t.item_owner                 AS item_owner,
+    t.item_code                  AS item_code,
+    t.pallet_id                  AS pallet_id,
+    t.maint_user                 AS employee_code,
+    dictGet('ct_reporting.employee_dict', 'employee_name',
+            tuple(t.tenant_id, t.cpy_cd, t.maint_user)) AS employee_name,
+
+    -- additive counts and flags
+    t.before_qty                 AS before_qty,
+    t.entered_qty                AS entered_qty,
+    t.entered_qty - t.before_qty AS variance_qty,
+    1                            AS count_count,
+    toUInt8(t.entered_qty = t.before_qty)                   AS is_accurate,
+    toUInt8(ifNull(t.tolerance_exceeded, '') NOT IN ('', 'N', '0')) AS is_tolerance_exceeded,
+    toUInt8(ifNull(t.skipped, '') NOT IN ('', 'N', '0'))    AS is_skipped,
+
+    -- timestamps
+    parseDateTimeBestEffortOrNull(concat(toString(t.create_date), ' ',
+        replaceAll(ifNull(t.create_time, ''), '.', ':')))   AS created_ts,
+    parseDateTimeBestEffortOrNull(concat(toString(t.start_date), ' ',
+        replaceAll(ifNull(t.start_time, ''), '.', ':')))    AS started_ts,
+    parseDateTimeBestEffortOrNull(concat(toString(t.complete_date), ' ',
+        replaceAll(ifNull(t.complete_time, ''), '.', ':'))) AS completed_ts,
+    parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
+        replaceAll(t.maint_time, '.', ':')))                AS as_at
+FROM ct_master.v_scwt_pi_log AS t
+LEFT JOIN ct_master.v_location AS loc
+    ON  loc.tenant_id = t.tenant_id
+    AND loc.cpy_cd    = t.cpy_cd
+    AND loc.loc_facl  = t.loc_facl
+    AND loc.loc_whse  = t.loc_whse
+    AND loc.location  = t.location;

@@ -51,11 +51,17 @@ import requests
 CT_API = os.getenv("CT_API_URL", "http://localhost:8001/api/v1")
 
 CH = dict(
-    host=os.getenv("CLICKHOUSE_HOST", "localhost"),
-    port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
-    username=os.getenv("CLICKHOUSE_USER", "ct"),
-    password=os.getenv("CLICKHOUSE_PASSWORD", "ct_local_pw"),
-    secure=os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true",
+    # Defaults are the ClickHouse Cloud service every cdc feed targets (connection
+    # "Clickhouse-Cloud" in the Config API). The Docker container (clickhouse:8123,
+    # user ct) is NOT the data server; pointing here at it by mistake produced a
+    # ct_reporting layer nobody reads (4 Oct 2026). Override with CLICKHOUSE_* only
+    # when you really mean another server. The password has no default on purpose.
+    host=os.getenv("CLICKHOUSE_HOST", "eel0w2zdr2.eu-west-2.aws.clickhouse.cloud"),
+    port=int(os.getenv("CLICKHOUSE_PORT", "8443")),
+    username=os.getenv("CLICKHOUSE_USER", "default"),
+    password=os.environ["CLICKHOUSE_PASSWORD"] if "CLICKHOUSE_PASSWORD" in os.environ
+        else sys.exit("CLICKHOUSE_PASSWORD is not set. Set it to the Clickhouse-Cloud password before running."),
+    secure=os.getenv("CLICKHOUSE_SECURE", "true").lower() == "true",
 )
 
 REPORTING_DB = os.getenv("CT_REPORTING_DB", "ct_reporting")

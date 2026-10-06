@@ -32,6 +32,10 @@ class ToolContext:
     """
     db: object                          # AsyncSession
     ch_ai: Callable                     # app.ai.ch_ai.ch_ai_query
+    # Measure builds (create_measure). None in tests and wherever ClickHouse is not wired:
+    # the measure is then saved as a draft and built later.
+    builder: object | None = None       # app.metrics.ch_builder.Builder
+    ch_query: Callable | None = None    # app.clickhouse.ch_query (catalogue reads)
     owner: str = "maya"
     board_id: str | None = None
     row_limit: int = 200

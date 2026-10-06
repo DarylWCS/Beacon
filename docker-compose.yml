@@ -97,6 +97,17 @@ services:
       # user, never as `ct` above.
       CLICKHOUSE_AI_USER: ct_ai
       CLICKHOUSE_AI_PASSWORD: ct_ai_local_pw
+      # Measure views: ct_metric_builder (clickhouse/access/ct_metric_builder.sql) builds
+      # ct_reporting.kv_<id> and the ct_metric pre-aggregation tables, and is their definer.
+      CLICKHOUSE_BUILDER_USER: ct_metric_builder
+      # From .env (a strong value, also used on ClickHouse Cloud); the default matches the local access file.
+      CLICKHOUSE_BUILDER_PASSWORD: ${CLICKHOUSE_BUILDER_PASSWORD:-ct_metric_builder_local_pw}
+      CT_REPORTING_DB: ct_reporting
+      CT_METRIC_DB: ct_metric
+      # Buckets are tenant-local wall-clock; DST zones are refused (decision D7).
+      CT_TENANT_TZ: Africa/Johannesburg
+      # Stamped on pre-aggregated rows; must match the replica writers and ct-batch.
+      TENANT_ID: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-claude-opus-5}
       AI_EFFORT: ${AI_EFFORT:-medium}
@@ -269,7 +280,7 @@ services:
       CT_API_URL: http://ct-api:8001/api/v1
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       REFRESH_INTERVAL_S: "30"
-      TABLE_BATCH_ROWS: "20000"
+      TABLE_BATCH_ROWS: "5000"
       FLUSH_INTERVAL_S: "5"
       MAX_BUFFERED_ROWS: "200000"
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values
@@ -301,7 +312,7 @@ services:
       CT_API_URL: http://ct-api:8001/api/v1
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       REFRESH_INTERVAL_S: "30"
-      TABLE_BATCH_ROWS: "20000"
+      TABLE_BATCH_ROWS: "5000"
       FLUSH_INTERVAL_S: "5"
       MAX_BUFFERED_ROWS: "200000"
       # local ClickHouse (the `clickhouse` service); hardcoded so the cloud values

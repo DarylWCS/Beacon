@@ -15,9 +15,10 @@ const typeBadgeVariant: Record<string, 'info' | 'purple' | 'success' | 'warning'
   MIN: 'warning',
   MAX: 'warning',
   LAST: 'default',
-  RATE: 'default',
   DISTINCT: 'default',
 };
+
+const muted = { color: 'var(--c-text-muted)', fontSize: 12 };
 
 export function AccumulatorListPage() {
   const navigate = useNavigate();
@@ -43,33 +44,38 @@ export function AccumulatorListPage() {
       render: (a) => <Badge variant={typeBadgeVariant[a.type] || 'default'}>{a.type}</Badge>,
     },
     {
-      key: 'event_sources',
-      header: 'Event Sources',
+      key: 'source',
+      header: 'Source',
       render: (a) => (
-        <span style={{ color: 'var(--c-text-muted)', fontFamily: 'monospace', fontSize: 12 }}>
-          {a.event_sources.length > 0
-            ? a.event_sources.map((es) => `${es.event_type}:${es.field}`).join(', ')
-            : '--'}
+        <span style={{ ...muted, fontFamily: 'monospace' }}>
+          {a.source_kind === 'view' ? a.source_view : a.event_sources.map((es) => es.event_type).join(', ') || '--'}
         </span>
       ),
     },
     {
-      key: 'filter',
-      header: 'Filter',
+      key: 'mode',
+      header: 'Served as',
       render: (a) => (
-        <span style={{ color: 'var(--c-text-muted)', maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-block', fontSize: 12 }}>
-          {a.filter || '--'}
+        <span style={muted}>
+          {a.built_mode === 'preagg' ? `Pre-aggregated, ${a.effective_refresh_minutes} min` : a.built_mode === 'view' ? 'View' : '--'}
         </span>
       ),
     },
     {
-      key: 'group_by',
-      header: 'Group By',
+      key: 'status',
+      header: 'Status',
       render: (a) => (
-        <span style={{ color: 'var(--c-text-muted)', fontSize: 12 }}>
-          {a.group_by.length > 0 ? a.group_by.join(', ') : '--'}
+        <span title={a.build_error ?? undefined}>
+          <Badge variant={a.build_status === 'live' ? 'success' : a.build_status === 'error' ? 'danger' : 'default'}>
+            {a.build_status === 'live' ? 'Live' : a.build_status === 'error' ? 'Error' : 'Draft'}
+          </Badge>
         </span>
       ),
+    },
+    {
+      key: 'owner',
+      header: 'Owner',
+      render: (a) => <span style={muted}>{a.owner || '--'}</span>,
     },
   ];
 
@@ -77,7 +83,7 @@ export function AccumulatorListPage() {
     <div>
       <PageHeader
         title="Measures"
-        description="Building blocks that fold events into running state."
+        description="One number from one source each. Every measure is a ClickHouse view (kv_<id>) that Beacon and Power BI read."
         actions={
           <Button onClick={() => navigate('/accumulators/new')}>
             <Plus style={{ width: 15, height: 15 }} />
@@ -91,8 +97,8 @@ export function AccumulatorListPage() {
         keyExtractor={(a) => a.id}
         onRowClick={(a) => navigate(`/accumulators/${a.id}`)}
         loading={isLoading}
-        emptyTitle="No accumulators"
-        emptyDescription="Create your first accumulator to start building the pipeline."
+        emptyTitle="No measures"
+        emptyDescription="Create a measure from a replica view or an event type."
         emptyAction={
           <Button onClick={() => navigate('/accumulators/new')}>
             <Plus style={{ width: 15, height: 15 }} />

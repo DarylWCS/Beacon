@@ -128,6 +128,11 @@ class FakeRedis:
         self.xlen_calls += 1
         return self._lengths[min(self.xlen_calls - 1, len(self._lengths) - 1)]
 
+    def xinfo_groups(self, stream):
+        # One consumer group whose unread lag is the scripted "length"; the publisher
+        # must throttle on this, not on XLEN, which never falls once entries are consumed.
+        return [{"name": "replica-raw", "pending": 0, "lag": self.xlen(stream)}]
+
 
 class FakePipeline:
     def __init__(self, parent):

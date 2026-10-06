@@ -61,6 +61,25 @@ export const useEventTypesStore = create<EventTypesState>((set, get) => ({
 
 // --- Accumulators Store ---
 
+/** The mock seed predates measure views: fill the fields the API now returns. */
+type MockInput = Omit<Partial<Accumulator>, 'type' | 'group_by'> & {
+  id: string; display_name: string; type: string; group_by?: (string | { field: string; as?: string | null })[];
+};
+
+function mockMeasure(a: MockInput): Accumulator {
+  return {
+    source_kind: 'event', event_sources: [], source_view: null, value_column: null, time_column: 'timestamp',
+    detail_level: '1h', is_snapshot: false, filter: '', preaggregate: null, refresh_minutes: null,
+    owner: null, definition: null, standard_ref: null, definition_version: 1, changed_at: null,
+    build_status: 'draft', build_error: null, built_at: null, built_mode: null,
+    view_name: `ct_reporting.kv_${a.id}`, effective_preaggregate: null, effective_refresh_minutes: null,
+    created_at: now(), updated_at: null,
+    ...a,
+    type: a.type as Accumulator['type'],
+    group_by: (a.group_by ?? []).map((b) => (typeof b === 'string' ? { field: b } : b)),
+  };
+}
+
 interface AccumulatorsState {
   items: Accumulator[];
   getAll: () => Accumulator[];
@@ -71,20 +90,11 @@ interface AccumulatorsState {
 }
 
 export const useAccumulatorsStore = create<AccumulatorsState>((set, get) => ({
-  items: [...seedAccumulators],
+  items: seedAccumulators.map((a) => mockMeasure(a)),
   getAll: () => get().items,
   getById: (id) => get().items.find((i) => i.id === id),
   add: (data) => {
-    const item: Accumulator = {
-      id: data.id,
-      display_name: data.display_name,
-      type: data.type,
-      event_sources: data.event_sources || [],
-      filter: data.filter || '',
-      group_by: data.group_by || [],
-      created_at: now(),
-      updated_at: null,
-    };
+    const item = mockMeasure({ ...data });
     set((s) => ({ items: [...s.items, item] }));
     return item;
   },

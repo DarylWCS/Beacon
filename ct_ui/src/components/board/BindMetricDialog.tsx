@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
-import { WINDOW_PRESETS, isValidCustomWindow } from '../../lib/windowPresets'
+import { WINDOW_PRESETS, bucketFitsDetail, isValidCustomWindow } from '../../lib/windowPresets'
 import { slugify } from '../../lib/slug'
 import { groupableFields } from '../../lib/groupable'
 import type { Card, MetricBinding } from '../../types/card'
@@ -55,11 +55,16 @@ export function BindMetricDialog({
 
   const isNew = metricId === NEW
   const isCustom = preset === 'custom'
-  const customOk = !isCustom || isValidCustomWindow(cw, cb)
+  const detailLevel = allMetrics.find((mm) => mm.id === metricId)?.detail_level ?? null
+  const presets = WINDOW_PRESETS.filter((p) => bucketFitsDetail(p.bucket, detailLevel))
+  const hiddenPresets = WINDOW_PRESETS.length - presets.length
+  const customOk = !isCustom || (isValidCustomWindow(cw, cb) && bucketFitsDetail(cb, detailLevel))
   const needsGroup = chartType === 'bar' || chartType === 'donut'
   const selectedMetric = allMetrics.find((mm) => mm.id === metricId)
+  // The API lists the breakdowns every measure of the metric shares; an older API does
+  // not, so fall back to the event-field intersection worked out here.
   const groupOptions = needsGroup && selectedMetric
-    ? groupableFields(selectedMetric.formula, accumulators, eventTypeFields)
+    ? (selectedMetric.breakdowns ?? groupableFields(selectedMetric.formula, accumulators, eventTypeFields))
     : []
   const canConnect = !isNew && metricId !== '' && customOk && !busy && (!needsGroup || (groupBy !== '' && groupOptions.includes(groupBy)))
 
@@ -93,7 +98,7 @@ export function BindMetricDialog({
 
   function connect() {
     const resolvedWindow = isCustom ? cw : preset
-    const resolvedBucket = isCustom ? cb : (WINDOW_PRESETS.find((p) => p.window === preset)?.bucket ?? '1h')
+    const resolvedBucket = isCustom ? cb : (presets.find((p) => p.window === preset)?.bucket ?? '1h')
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
     if (needsGroup && groupBy) binding.group_by = groupBy
     onSubmit({ type: chartType, title, binding })
@@ -152,9 +157,14 @@ export function BindMetricDialog({
           <label style={label} htmlFor="bm-window">Window</label>
           <select id="bm-window" aria-label="Window" style={field} value={preset}
             onChange={(e) => setPreset(e.target.value)}>
-            {WINDOW_PRESETS.map((p) => <option key={p.window} value={p.window}>{p.label}</option>)}
+            {presets.map((p) => <option key={p.window} value={p.window}>{p.label}</option>)}
             <option value="custom">Custom…</option>
           </select>
+          {hiddenPresets > 0 && (
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
+              This metric is {detailLevel === '1d' ? 'daily' : `at ${detailLevel} detail`}; finer buckets are not available.
+            </div>
+          )}
         </div>
 
         {isCustom && (
@@ -167,7 +177,7 @@ export function BindMetricDialog({
         )}
         {isCustom && !customOk && (
           <div style={{ color: 'var(--neg)', fontSize: 12, marginTop: -8, marginBottom: 12 }}>
-            Window must be a positive multiple of the bucket (units: h or d).
+            Window must be a positive multiple of the bucket (units m, h, d, w; or 1M with a window in months), and no finer than the metric's detail level.
           </div>
         )}
 

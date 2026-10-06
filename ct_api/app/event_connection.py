@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import clickhouse
 from app.ai import ch_ai
+from app.metrics import ch_builder
 from app.crypto import decrypt_secrets
 from app.models.app_setting import AppSetting, EVENT_CH_KEY
 from app.models.connection import Connection
@@ -56,10 +57,11 @@ async def resolve_event_clickhouse_params(db: AsyncSession) -> dict | None:
 async def refresh_event_clickhouse(db: AsyncSession) -> None:
     """Resolve the designated connection and push it into both ClickHouse clients.
 
-    ct-api holds two: /values connects as `ct`, Beacon's SQL as the capped `ct_ai`.
-    Both must point at the same server, or a dashboard card and the assistant answer
+    ct-api holds three: /values connects as `ct`, Beacon's SQL as the capped `ct_ai`,
+    and the measure builder as `ct_metric_builder`. All must point at the same server, or a dashboard card and the assistant answer
     the same question from different databases. Each keeps its own credentials.
     """
     params = await resolve_event_clickhouse_params(db)
     clickhouse.set_clickhouse_params(params)
     ch_ai.set_ch_ai_location(params)
+    ch_builder.set_builder_location(params)

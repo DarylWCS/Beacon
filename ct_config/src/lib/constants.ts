@@ -1,4 +1,14 @@
-export const ACCUMULATOR_TYPES = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'LAST', 'RATE', 'DISTINCT'] as const;
+export const ACCUMULATOR_TYPES = ['COUNT', 'SUM', 'AVG', 'MIN', 'MAX', 'LAST', 'DISTINCT'] as const;
+
+/** How the measure form names each aggregate. */
+export const AGGREGATE_LABELS: Record<(typeof ACCUMULATOR_TYPES)[number], string> = {
+  COUNT: 'Count', SUM: 'Sum', AVG: 'Average', MIN: 'Minimum', MAX: 'Maximum',
+  LAST: 'Last value', DISTINCT: 'Distinct count',
+};
+
+export const DETAIL_LEVEL_LABELS: Record<string, string> = {
+  '1m': '1 minute', '15m': '15 minutes', '1h': 'Hour', '1d': 'Day',
+};
 
 export const EVENT_FIELD_TYPES = ['string', 'number', 'boolean', 'date'] as const;
 

@@ -30,7 +30,13 @@ GRANT dictGet ON ct_reporting.* TO ct_powerbi_reader, ct_app_reader;
  CREATE USER IF NOT EXISTS test_analyst IDENTIFIED BY 'WC55pwd1';
  GRANT ct_powerbi_reader TO test_analyst;
 
--- Deliberately NOT granted to anybody: ct_master.*, ct_event.*.
+-- Measure views (ct_reporting.kv_<id>) and their support views (kv__catalog,
+-- kv__status, kv__thresholds) are built by the Config API as ct_metric_builder,
+-- which is created by control-tower-poc/clickhouse/access/ct_metric_builder.sql,
+-- not here. It is their definer, so the grants above already cover them. Its
+-- pre-aggregation tables live in ct_metric, which no consumer is granted.
+
+-- Deliberately NOT granted to anybody: ct_master.*, ct_event.*, ct_metric.*.
 -- The hardening checklist (readonly profile, revoked table functions, no
 -- system.* access) applies when real consumer accounts are created — see
 -- Architecture Summary v0.2 §12.

@@ -47,6 +47,7 @@ docker compose up -d ct-replica-raw ct-replica-current
 | 30 | `reporting_30_calendar.sql` | `dv_calendar` |
 | 40 | `reporting_40_curated_views.sql` | 14 `dv_` business views |
 | 50 | `reporting_50_roles_grants.sql` | 2 roles, granted on `ct_reporting` |
+| 60 | `reporting_60_metrics.py` | every `kv_` measure view and the `kv__` support views, through the Config API |
 | 90 | `reporting_90_smoke_tests.sql` | nothing — checks the result |
 
 Order matters in one place: step 40 calls `dictGet`, so step 20 must run first.
@@ -82,6 +83,27 @@ If the defaults do not match your setup, override them by environment variable:
 ### Steps 20, 30, 40, 50
 
 Run each file in DbVisualizer, in order.
+
+### Step 60
+
+Measure views (`ct_reporting.kv_<id>`) are defined in the Config UI and built by
+the Config API as `ct_metric_builder` when a measure is saved. Step 00 drops them
+with the database, so step 60 asks the API to build them all again. It never
+writes SQL itself: there is one generator, in `ct_api/app/metrics/ddl.py`.
+
+```
+python reporting_60_metrics.py generate      # writes generated/ct_reporting_measures.sql, changes nothing
+python reporting_60_metrics.py apply         # rebuilds every measure; exit 1 if any fails
+```
+
+You need the `ct_metric_builder` user and the `ct_metric` database on the server
+first: run `control-tower-poc/scripts/ch_apply_access.sh` (or apply
+`clickhouse/access/ct_metric_builder.sql` by hand on a server that script does not
+reach). Pre-aggregated measures keep their data in `ct_metric`, which step 00 does
+not touch, so they come back without recomputing.
+
+The Config API builds on the server its event ClickHouse connection points at.
+Run step 60 with `CLICKHOUSE_*` pointing at the same server.
 
 ### Step 90
 
@@ -124,6 +146,34 @@ Business logic belongs in step 40, which the writer never touches.
 Because `ct_master` already has views called `v_<table>`. Two views with the
 same name in two databases is unreadable in a query log or an error message.
 Decided 16 Sep 2026.
+
+---
+
+## Nightly checks
+
+Run these two every night from the same cron job (or scheduled agent) and alert
+on a non-zero exit:
+
+```
+python reporting_60_metrics.py check
+clickhouse client ... --multiquery < reporting_95_source_check.sql
+```
+
+`check` fails when a live measure has no view, a `kv_` view has no measure, a
+build or a refresh has failed, or a pre-aggregated measure has not refreshed
+within two of its intervals. It warns when a refresh takes more than half its
+interval; that measure is a candidate for the hot/cold split (plan Phase 7).
+
+`python reporting_60_metrics.py reconcile --days 30` compares every live SUM or
+COUNT measure view with the same total taken straight from its source.
+
+### After a ClickHouse restart
+
+On the Docker stack refreshable materialized views are not coordinated through
+Keeper, so after a restart every pre-aggregated measure refreshes at once.
+`RANDOMIZE FOR` spreads later cycles, not the first one. Expect a few minutes of
+high load and stale tiles after a restart. On ClickHouse Cloud, keep Keeper
+coordination on.
 
 ---
 

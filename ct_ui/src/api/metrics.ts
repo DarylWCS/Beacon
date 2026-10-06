@@ -7,7 +7,13 @@ export function getMetricValue(b: MetricBinding): Promise<MetricValue> {
   return apiClient.get<MetricValue>(`/values?${q}`)
 }
 
-export interface MetricSummary { id: string; display_name: string; unit: string; formula: string }
+export interface MetricSummary {
+  id: string; display_name: string; unit: string; formula: string
+  /** Breakdowns every measure in the formula shares (absent from an older API). */
+  breakdowns?: string[]
+  /** The coarsest detail level among the measures: 1m, 15m, 1h or 1d. */
+  detail_level?: string | null
+}
 export interface NewMetric { id: string; display_name: string; formula: string; unit: string }
 
 export function listMetrics(): Promise<MetricSummary[]> {

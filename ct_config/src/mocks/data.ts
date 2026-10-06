@@ -1,5 +1,4 @@
 import type { EventType } from '../types/event';
-import type { Accumulator } from '../types/accumulator';
 import type { Metric } from '../types/metric';
 import type { Tag } from '../types/tag';
 import type { CDCMapping } from '../types/cdcMapping';
@@ -69,7 +68,7 @@ export const seedEventTypes: EventType[] = [
   },
 ];
 
-export const seedAccumulators: Accumulator[] = [
+export const seedAccumulators = [
   {
     id: 'total_deliveries',
     display_name: 'Total Deliveries',

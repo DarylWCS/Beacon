@@ -217,7 +217,9 @@ Both tables carry the same plumbing columns: `tenant_id` (always 1 today, and th
 
 Clients (`ct-api`, `ct-batch`) set `PG_HOST: postgres`; with `PG_HOST` unset they fall back to the Cloud SQL Connector (rollback path, removed at the Azure move). Refresh the committed seeds from the running container with `scripts/pg_dump_local.sh` (`scripts/pg_dump_cloud.sh` is the historical Cloud SQL export), check a restore with `scripts/pg_verify.py`, back up with `scripts/pg_backup.sh`. Details: `postgres/README.md`.
 
-`ct-accumulator` and `ct-entity` were retired on 2026-09-13 (their tables were never read); measures are evaluated at query time by `ct-api` from ClickHouse, and entity lifecycles are views in `clickhouse/views/` (`scripts/ch_apply_views.sh`).
+`ct-accumulator` and `ct-entity` were retired on 2026-09-13 (their tables were never read); entity lifecycles are views in `clickhouse/views/` (`scripts/ch_apply_views.sh`).
+
+Measures are ClickHouse views (`ct_reporting.kv_<id>`) that `ct-api` builds when a measure is saved, as the `ct_metric_builder` user; measures a metric uses are pre-aggregated into the `ct_metric` database by refreshable materialized views. `ct-api` reads these settings for it: `CLICKHOUSE_BUILDER_USER` / `CLICKHOUSE_BUILDER_PASSWORD`, `CT_REPORTING_DB`, `CT_METRIC_DB`, `CT_TENANT_TZ` (bucket time zone; zones with daylight saving are refused) and `TENANT_ID` (stamped on pre-aggregated rows; must match the replica writers). Create the user and database on a fresh ClickHouse volume with `scripts/ch_apply_access.sh`. After a ClickHouse restart every pre-aggregated measure refreshes at once (no Keeper coordination on the Docker stack), so expect a few minutes of load and stale tiles.
 
 ---
 

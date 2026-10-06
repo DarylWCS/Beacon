@@ -165,4 +165,20 @@ describe('BindMetricDialog', () => {
     // Connect must be disabled until a new dimension is chosen
     expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
   })
+
+  it('offers the breakdowns the API lists and hides buckets finer than the metric', () => {
+    const daily: MetricSummary[] = [{ id: 'fill', display_name: 'Fill', unit: '%', formula: 'a/b',
+      breakdowns: ['company_code', 'warehouse_code'], detail_level: '1d' }]
+    const bar = { ...card, type: 'bar' } as Card
+    render(<BindMetricDialog card={bar} metrics={daily} accumulators={accs} eventTypeFields={{}}
+      onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'fill' } })
+    const groups = Array.from((screen.getByLabelText('Group by') as HTMLSelectElement).options).map((o) => o.value)
+    expect(groups).toEqual(['', 'company_code', 'warehouse_code'])
+    const windows = Array.from((screen.getByLabelText('Window') as HTMLSelectElement).options).map((o) => o.value)
+    expect(windows).not.toContain('24h')
+    expect(windows).toContain('30d')
+    expect(windows).toContain('12M')
+    expect(screen.getByText(/This metric is daily/)).toBeTruthy()
+  })
 })

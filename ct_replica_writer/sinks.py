@@ -11,6 +11,7 @@ insert_deduplication_token derived from the Redis message-id range so a retried 
 """
 
 import json
+import os
 import logging
 from typing import Callable
 
@@ -60,6 +61,11 @@ def connect(cfg, target: ClickHouseTarget | None = None):
         username=t.user,
         password=t.password,
         secure=t.secure,
+        # A 20,000-row JSONEachRow batch of a wide table is tens of MB; over a slow or
+        # flaky uplink to ClickHouse Cloud the default socket timeout tripped mid-upload
+        # ("The write operation timed out", 4 Oct 2026) and the batch retried for ever.
+        send_receive_timeout=int(os.getenv("CLICKHOUSE_TIMEOUT_S", "900")),
+        connect_timeout=30,
     )
 
 

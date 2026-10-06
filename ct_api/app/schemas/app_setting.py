@@ -29,3 +29,13 @@ class CdcSourceConnectionResponse(BaseModel):
 
 class CdcSourceConnectionUpdate(BaseModel):
     connection_id: str | None = None
+
+
+class TenantTimezoneResponse(BaseModel):
+    timezone: str
+    source: str            # 'setting' | 'environment' | 'default'
+    note: str = ""
+
+
+class TenantTimezoneUpdate(BaseModel):
+    timezone: str

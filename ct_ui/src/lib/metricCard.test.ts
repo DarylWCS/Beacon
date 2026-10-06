@@ -60,3 +60,16 @@ describe('dimensional mappers', () => {
     expect(metricValueToDonut(mv).segments).toEqual([])
   })
 })
+
+describe('metric definitions fields', () => {
+  it('passes the threshold colour to the KPI', () => {
+    expect(metricValueToKpi({ ...mv, rag: 'amber' }).rag).toBe('amber')
+    expect(metricValueToKpi(mv).rag).toBeNull()
+  })
+
+  it('labels the bucket in progress', () => {
+    const line = metricValueToLine({ ...mv, bucket_labels: ['10:00', '11:00'], partial_last_bucket: true })
+    expect(line.labels).toEqual(['10:00', '11:00 (so far)'])
+    expect(metricValueToLine({ ...mv, bucket_labels: ['10:00'] }).labels).toEqual(['10:00'])
+  })
+})

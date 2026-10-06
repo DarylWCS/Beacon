@@ -2,11 +2,22 @@ import type { BatchFeedFormValues } from '../../lib/schemas/batchFeed';
 import type { BatchFeedCreate } from '../../types/batchFeed';
 
 export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate {
-  const sourceConfig: Record<string, unknown> = {
-    schema: data.source_schema,
-    table: data.source_table,
-  };
-  if (data.source_where && data.source_where.trim()) {
+  // A csv source is a file spec, not a schema/table. The schema and table keys are
+  // still written as labels -- they are stamped on the ct.replica envelope -- but the
+  // poller ignores the feed entirely, keyed on source_type.
+  const sourceConfig: Record<string, unknown> =
+    data.source_type === 'csv'
+      ? {
+          file: data.source_file.trim(),
+          delimiter: data.source_delimiter || ',',
+          encoding: data.source_encoding || 'utf-8-sig',
+          null_token: data.source_null_token ?? '',
+          business_date_from: data.source_business_date_from,
+          schema: data.source_schema?.trim() || 'CSV',
+          table: data.source_table?.trim() || data.target_table,
+        }
+      : { schema: data.source_schema, table: data.source_table };
+  if (data.source_type !== 'csv' && data.source_where && data.source_where.trim()) {
     sourceConfig.where = data.source_where.trim();
   }
 

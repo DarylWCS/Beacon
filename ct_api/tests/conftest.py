@@ -39,12 +39,35 @@ async def db_session():
     await engine.dispose()
 
 
+def _offline_ch(sql, params=None):
+    raise ConnectionError("no ClickHouse in tests")
+
+
+class _OfflineBuilder:
+    def command(self, sql):
+        raise ConnectionError("no ClickHouse in tests")
+
+    def query(self, sql, params=None):
+        raise ConnectionError("no ClickHouse in tests")
+
+    def refresh_and_wait(self, mv):
+        raise ConnectionError("no ClickHouse in tests")
+
+
 @pytest_asyncio.fixture
 async def client(db_session):
+    from app.clickhouse import get_ch_query
+    from app.metrics.ch_builder import get_builder
+
     async def override_get_db():
         yield db_session
 
     app.dependency_overrides[get_db] = override_get_db
+    # Saving a measure or metric builds ClickHouse objects. Without these, a test that
+    # does not care would try to reach a real server. A test that does care overrides
+    # them again with its own fakes.
+    app.dependency_overrides[get_ch_query] = lambda: _offline_ch
+    app.dependency_overrides[get_builder] = lambda: _OfflineBuilder()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

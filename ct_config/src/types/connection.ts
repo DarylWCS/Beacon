@@ -1,4 +1,4 @@
-export type ConnType = 'db2' | 'postgres' | 'snowflake' | 'clickhouse';
+export type ConnType = 'db2' | 'postgres' | 'snowflake' | 'clickhouse' | 'csv';
 
 export interface Connection {
   id: string;

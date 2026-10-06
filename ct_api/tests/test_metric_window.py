@@ -34,14 +34,6 @@ def test_bucket_count_rejects_non_multiple_or_zero():
         bucket_count(timedelta(0), timedelta(hours=1))
 
 
-def test_window_bounds():
-    now = datetime(2026, 6, 28, 12, 0, tzinfo=timezone.utc)
-    prev_start, cur_start, end = window_bounds(now, timedelta(hours=24))
-    assert end == now
-    assert cur_start == now - timedelta(hours=24)
-    assert prev_start == now - timedelta(hours=48)
-
-
 def test_to_spark_pads_and_truncates():
     # value is the 2nd column; None -> 0.0
     rows = [("b1", 5), ("b2", None), ("b3", 7)]

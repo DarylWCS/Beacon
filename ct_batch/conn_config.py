@@ -1,6 +1,8 @@
 """Adapter mapping a resolved connection (from ct-api /resolved) onto the
 attribute names the existing sinks/source read off the global Config."""
 
+import os
+
 
 def _as_int(value, default: int) -> int:
     """Coerce a param to int, tolerating empty strings / None (a cleared UI
@@ -26,6 +28,13 @@ class ConnConfig:
         p = resolved.get("params", {}) or {}
         s = resolved.get("secrets", {}) or {}
 
+        # Deployment-level, not a property of the connection: the sinks stamp every
+        # row with it, so it has to be here too or a feed that targets a *connection*
+        # (rather than the env defaults) fails with AttributeError. Same env var and
+        # default as Config.tenant_id, and it must agree with the replica writers'
+        # TENANT_ID.
+        self.tenant_id = _as_int(os.getenv("TENANT_ID"), 1)
+
         if self.conn_type == "db2":
             self.db2_dsn = (
                 f"DATABASE={p.get('database','')};HOSTNAME={p.get('host','')};"
@@ -47,6 +56,8 @@ class ConnConfig:
             # Default to non-TLS (matches an unchecked "Secure" box); only a
             # truthy 'secure' param turns on TLS.
             self.clickhouse_secure = _as_bool(p.get("secure"), False)
+        elif self.conn_type == "csv":
+            self.csv_root = p.get("root", "")
         elif self.conn_type == "snowflake":
             self.snowflake_account = p.get("account", "")
             self.snowflake_user = p.get("user", "")

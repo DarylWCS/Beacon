@@ -68,12 +68,12 @@ export function BatchFeedListPage() {
   return (
     <div>
       <PageHeader
-        title="Batch Feeds"
-        description="Scheduled extracts of master/reference data into Postgres."
+        title="Replication"
+        description="Replicated tables kept in step with the source database."
         actions={
           <Button onClick={() => navigate('/batch-feeds/new')}>
             <Plus style={{ width: 15, height: 15 }} />
-            Create Feed
+            Create Replication
           </Button>
         }
       />
@@ -83,12 +83,12 @@ export function BatchFeedListPage() {
         keyExtractor={(f) => f.id}
         onRowClick={(f) => navigate(`/batch-feeds/${f.id}`)}
         loading={isLoading}
-        emptyTitle="No batch feeds"
-        emptyDescription="Create a feed to schedule data extracts from DB2 or other sources into Postgres."
+        emptyTitle="No replications"
+        emptyDescription="Create a replication to keep a table from DB2 or another source in step downstream."
         emptyAction={
           <Button onClick={() => navigate('/batch-feeds/new')}>
             <Plus style={{ width: 15, height: 15 }} />
-            Create Feed
+            Create Replication
           </Button>
         }
       />

@@ -54,6 +54,11 @@ async def lifespan(app: FastAPI):
         # Each statement is idempotent or tolerates re-run; ADD CONSTRAINT after a
         # DROP IF EXISTS raises on a concurrent second boot, which the except swallows.
         for sql in (
+            # connections: allow the csv type (CSV snapshot feeds, 2026-09-29). create_all
+            # does not change the check on an existing table.
+            "ALTER TABLE connections DROP CONSTRAINT IF EXISTS connections_conn_type_check",
+            "ALTER TABLE connections ADD CONSTRAINT connections_conn_type_check "
+            "CHECK (conn_type IN ('db2','postgres','snowflake','clickhouse','csv'))",
             "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS keep_history BOOLEAN NOT NULL DEFAULT TRUE",
             "ALTER TABLE batch_feeds ADD COLUMN IF NOT EXISTS retention_months INTEGER",
             "ALTER TABLE batch_feeds ALTER COLUMN schedule_cron DROP NOT NULL",
@@ -74,6 +79,51 @@ async def lifespan(app: FastAPI):
             "DROP TABLE IF EXISTS entity_states",
             "DROP TABLE IF EXISTS entities",
             "DROP TABLE IF EXISTS entity_trackers",
+            # metric definitions (alembic/versions/012_metric_definitions.py): each measure
+            # becomes ct_reporting.kv_<id>. Existing rows default to today's behaviour:
+            # event source, timestamp, hourly, draft until first built.
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS source_kind VARCHAR(10) NOT NULL DEFAULT 'event'",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS source_view VARCHAR(100)",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS value_column VARCHAR(100)",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS time_column VARCHAR(100) NOT NULL DEFAULT 'timestamp'",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS detail_level VARCHAR(4) NOT NULL DEFAULT '1h'",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS is_snapshot BOOLEAN NOT NULL DEFAULT FALSE",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS build_status VARCHAR(10) NOT NULL DEFAULT 'draft'",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS build_error TEXT",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS built_at TIMESTAMPTZ",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS built_mode VARCHAR(10)",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS refresh_minutes INTEGER",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS owner VARCHAR(100)",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS definition TEXT",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS standard_ref VARCHAR(20)",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS definition_version INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE accumulators ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ",
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS compare_last_year BOOLEAN NOT NULL DEFAULT FALSE",
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS owner VARCHAR(100)",
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS standard_ref VARCHAR(20)",
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS definition_version INTEGER NOT NULL DEFAULT 1",
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ",
+            # preaggregate becomes three-way: NULL = automatic. One-shot: only while the
+            # column is still NOT NULL, so a measure later forced off stays off.
+            "DO $$ BEGIN "
+            "IF (SELECT is_nullable FROM information_schema.columns "
+            "    WHERE table_name = 'accumulators' AND column_name = 'preaggregate') = 'NO' THEN "
+            "  ALTER TABLE accumulators ALTER COLUMN preaggregate DROP NOT NULL; "
+            "  ALTER TABLE accumulators ALTER COLUMN preaggregate DROP DEFAULT; "
+            "  UPDATE accumulators SET preaggregate = NULL WHERE preaggregate = FALSE; "
+            "END IF; END $$",
+            "ALTER TABLE accumulators DROP CONSTRAINT IF EXISTS accumulators_source_kind_check",
+            "ALTER TABLE accumulators ADD CONSTRAINT accumulators_source_kind_check "
+            "CHECK (source_kind IN ('event','view'))",
+            "ALTER TABLE accumulators DROP CONSTRAINT IF EXISTS accumulators_detail_level_check",
+            "ALTER TABLE accumulators ADD CONSTRAINT accumulators_detail_level_check "
+            "CHECK (detail_level IN ('1m','15m','1h','1d'))",
+            "ALTER TABLE accumulators DROP CONSTRAINT IF EXISTS accumulators_build_status_check",
+            "ALTER TABLE accumulators ADD CONSTRAINT accumulators_build_status_check "
+            "CHECK (build_status IN ('draft','live','error'))",
+            "ALTER TABLE accumulators DROP CONSTRAINT IF EXISTS accumulators_refresh_minutes_check",
+            "ALTER TABLE accumulators ADD CONSTRAINT accumulators_refresh_minutes_check "
+            "CHECK (refresh_minutes IS NULL OR refresh_minutes BETWEEN 1 AND 1440)",
         ):
             try:
                 await conn.exec_driver_sql(sql)

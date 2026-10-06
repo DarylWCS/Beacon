@@ -1,5 +1,9 @@
 import { z } from 'zod';
 
+/** `<op> <number>`, or blank: the same rule the API enforces (ct_api/app/metrics/thresholds.py). */
+const THRESHOLD_RULE = /^(\s*(<=|>=|<|>|=)\s*-?\d+(\.\d+)?\s*)?$/;
+const THRESHOLD_HINT = 'An operator and a number, e.g. < 95';
+
 export const benchmarkSchema = z.object({
   name: z.string().min(1, 'Name is required'),
   value: z.coerce.number(),
@@ -12,9 +16,12 @@ export const metricSchema = z.object({
   description: z.string().max(500).optional().default(''),
   formula: z.string().min(1, 'Formula is required'),
   unit: z.string().optional().default(''),
-  thresholds_red: z.string().optional().default(''),
-  thresholds_amber: z.string().optional().default(''),
-  thresholds_green: z.string().optional().default(''),
+  thresholds_red: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
+  thresholds_amber: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
+  thresholds_green: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
+  compare_last_year: z.boolean().optional().default(false),
+  owner: z.string().max(100).optional().default(''),
+  standard_ref: z.string().regex(/^([A-Z]{1,4}-\d{3,4})?$/, 'Like M-073').optional().default(''),
   tags: z.array(z.string()).optional().default([]),
   benchmarks: z.array(benchmarkSchema).optional().default([]),
 });

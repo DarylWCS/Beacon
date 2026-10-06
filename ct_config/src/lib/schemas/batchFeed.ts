@@ -16,9 +16,17 @@ export const batchFeedSchema = z
     description: z.string().optional().default(''),
     source_type: z.string().min(1, 'Source type is required'),
     source_connection_id: z.string().min(1, 'Source connection is required'),
-    source_schema: z.string().min(1, 'Source schema is required'),
-    source_table: z.string().min(1, 'Source table is required'),
+    // db2 sources: required (enforced in superRefine, since a csv source has neither)
+    source_schema: z.string().optional().default(''),
+    source_table: z.string().optional().default(''),
     source_where: z.string().optional().default(''),
+    // csv sources: the drop file, relative to the connection's root. A glob takes the
+    // newest match, which is what makes a dated daily drop work.
+    source_file: z.string().optional().default(''),
+    source_delimiter: z.string().optional().default(','),
+    source_encoding: z.string().optional().default('utf-8-sig'),
+    source_null_token: z.string().optional().default(''),
+    source_business_date_from: z.enum(['filename', 'mtime']).default('filename'),
 
     // Destination
     destination_type: z.enum(['postgres', 'snowflake', 'clickhouse']).default('postgres'),
@@ -47,6 +55,25 @@ export const batchFeedSchema = z
     columns: z.array(batchFeedColumnSchema).min(1, 'At least one column mapping is required'),
   })
   .superRefine((data, ctx) => {
+    if (data.source_type === 'csv') {
+      if (!data.source_file) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['source_file'], message: 'Source file is required' });
+      }
+      if (data.load_mode !== 'cdc') {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['load_mode'],
+          message: 'CSV snapshots are only supported with CDC replication',
+        });
+      }
+    } else {
+      if (!data.source_schema) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['source_schema'], message: 'Source schema is required' });
+      }
+      if (!data.source_table) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['source_table'], message: 'Source table is required' });
+      }
+    }
     if (data.load_mode !== 'cdc' && !data.schedule_cron) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,

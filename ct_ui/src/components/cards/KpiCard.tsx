@@ -9,10 +9,13 @@ export function KpiCard({ data }: { data: KpiData }) {
   const isGood = (data.good === 'up' && up) || (data.good === 'down' && !up)
   const tone = isGood ? 'pos' : 'neg'
   const color = isGood ? 'var(--pos)' : 'var(--neg)'
+  const valueColor = data.rag === 'red' ? 'var(--neg)' : data.rag === 'amber' ? 'var(--warn)'
+    : data.rag === 'green' ? 'var(--pos)' : undefined
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
-        <div className="tnum" style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1 }}>
+        <div className="tnum" data-rag={data.rag ?? undefined}
+          style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1, color: valueColor }}>
           {data.value}
           <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-soft)', marginLeft: 2 }}>{data.unit}</span>
         </div>

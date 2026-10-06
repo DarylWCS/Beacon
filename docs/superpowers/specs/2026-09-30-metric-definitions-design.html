@@ -1,0 +1,713 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metric Definitions Design</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>:root{
+  --navy:#0F3A5F; --blue:#2E7EA8; --green:#5A9B34; --amber:#B8791F; --rose:#B4483C;
+  --ink:#1B2B36; --muted:#5C6B75; --faint:#8494A0;
+  --ground:#E9EDF1; --sheet:#FFFFFF; --card:#F4F7FA; --rule:#DCE6EE; --hair:#EAF0F5;
+  --codebg:#F4F7FA; --shadow:0 1px 2px rgba(15,58,95,.06), 0 8px 28px rgba(15,58,95,.10);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --navy:#8FC4E8; --blue:#63A9CF; --green:#7FC155; --amber:#D8A44A; --rose:#E08078;
+    --ink:#DCE6EE; --muted:#9DAEBA; --faint:#748693;
+    --ground:#0C161D; --sheet:#132029; --card:#18262F; --rule:#2A3B47; --hair:#223038;
+    --codebg:#0F1B22; --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --navy:#8FC4E8; --blue:#63A9CF; --green:#7FC155; --amber:#D8A44A; --rose:#E08078;
+  --ink:#DCE6EE; --muted:#9DAEBA; --faint:#748693;
+  --ground:#0C161D; --sheet:#132029; --card:#18262F; --rule:#2A3B47; --hair:#223038;
+  --codebg:#0F1B22; --shadow:0 1px 2px rgba(0,0,0,.4), 0 10px 30px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0; background:var(--ground); color:var(--ink);
+  font-family:"Source Sans 3",Calibri,"Segoe UI",system-ui,sans-serif; font-size:15px; line-height:1.55;
+  padding:28px 16px 60px}
+.sheet{background:var(--sheet); max-width:900px; margin:0 auto; border:1px solid var(--rule); border-radius:3px;
+  box-shadow:var(--shadow); padding:38px 44px 40px}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif; text-wrap:balance; color:var(--navy)}
+h1{font-size:30px; line-height:1.15; margin:0; letter-spacing:-.01em}
+h2{font-size:20px; margin:36px 0 10px; padding-top:14px; border-top:1px solid var(--rule); scroll-margin-top:16px}
+h3{font-size:15.5px; color:var(--ink); margin:24px 0 6px}
+p,li{max-width:72ch}
+p{margin:0 0 10px}
+ul,ol{padding-left:22px; margin:0 0 12px}
+li{margin:3px 0}
+a{color:var(--blue)}
+.eyebrow{font-size:11px; font-weight:700; letter-spacing:.13em; text-transform:uppercase; color:var(--blue); margin:0 0 8px}
+.standfirst{color:var(--muted); font-size:16px; margin:8px 0 0}
+.meta{display:flex; flex-wrap:wrap; gap:6px 20px; margin-top:16px; padding-top:12px; border-top:2px solid var(--navy); font-size:12.5px; color:var(--muted)}
+.meta b{color:var(--ink); font-weight:600; margin-right:4px}
+.related{margin:14px 0 0; font-size:13.5px; color:var(--muted)}
+.related summary{cursor:pointer; font-weight:600; color:var(--ink)}
+.related ul{margin-top:6px}
+.toc{margin:20px 0 0; padding:14px 18px; background:var(--card); border:1px solid var(--rule); border-radius:3px}
+.toc ul{columns:2; column-gap:28px; margin:0; padding:0; list-style:none; font-size:14px}
+.toc a{color:var(--ink); text-decoration:none}
+.toc a:hover{color:var(--blue); text-decoration:underline}
+code{overflow-wrap:anywhere; font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace; font-size:.86em; background:var(--card); padding:1px 4px; border-radius:2px; color:var(--navy)}
+pre{background:var(--codebg); border:1px solid var(--rule); border-left:3px solid var(--blue); border-radius:3px; padding:12px 14px; overflow-x:auto; margin:8px 0 14px; line-height:1.45}
+pre code{background:none; padding:0; color:var(--ink); font-size:12.5px}
+.tw{overflow-x:auto; margin:8px 0 14px}
+table{border-collapse:collapse; width:100%; font-size:13.5px}
+th,td{text-align:left; vertical-align:top; padding:7px 10px; border-bottom:1px solid var(--hair)}
+thead th{font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); border-bottom:1px solid var(--rule); font-weight:700}
+tbody tr:last-child td{border-bottom:none}
+td:first-child{font-weight:600}
+figure{margin:12px 0 16px}
+figcaption{font-size:12px; color:var(--faint); margin-top:6px}
+.diagram{width:100%; height:auto; display:block}
+.diagram .bx rect{fill:var(--card); stroke:var(--rule); stroke-width:1.2}
+.diagram .bx.key rect{stroke:var(--blue); stroke-width:2}
+.diagram .bx.opt rect{stroke-dasharray:5 4}
+.diagram .t1{font:600 14px "Source Sans 3",sans-serif; fill:var(--ink); text-anchor:middle}
+.diagram .t1.s{font-size:13.5px}
+.diagram .t1.mono{font:500 12.5px "IBM Plex Mono",monospace}
+.diagram .t2{font:12px "Source Sans 3",sans-serif; fill:var(--muted); text-anchor:middle}
+.diagram .lb{font:11.5px "Source Sans 3",sans-serif; fill:var(--faint); text-anchor:middle}
+.diagram .ln{stroke:var(--faint); stroke-width:1.4; fill:none}
+.diagram .ln.dash{stroke-dasharray:5 4}
+.diagram .ahd{fill:var(--faint)}
+@media (max-width:640px){
+  .sheet{padding:24px 16px}
+  h1{font-size:25px}
+  .toc ul{columns:1}
+}
+@media print{body{background:#fff;padding:0}.sheet{box-shadow:none;border:none}}
+</style>
+</head>
+<body>
+<main class="sheet">
+<p class="eyebrow">Control Tower · Design spec</p>
+<h1>Metric Definitions in ClickHouse</h1>
+<p class="standfirst">One definition for Beacon and Power BI</p>
+<div class="meta"><span><b>Status</b> Draft — decisions D1–D7 settled 3 Oct 2026; build from the implementation plan docs/superpowers/plans/2026-10-02-metric-definitions.md</span><span><b>Date</b> 2026-09-30</span><span><b>Owner</b> Daryl</span><span><b>Source</b> <code>2026-09-30-metric-definitions-design.md</code></span></div>
+<details class="related"><summary>Related documents</summary><ul>
+<li><code>2026-09-13-measures-and-lifecycles-in-clickhouse-design.md</code> — the measure and metric model this extends</li>
+<li><code>2026-06-28-metrics-serving-layer-design.md</code> — the <code>GET /values</code> path</li>
+<li><code>2026-09-14-sql-backed-chart-cards-design.md</code> — query cards, which stay for one-off tables</li>
+<li><code>2026-07-16-ct-query-api-design.md</code> — the API-key read path for BI tools</li>
+<li><code>scripts/clickhouse/reporting/</code> — the <code>ct_reporting</code> build (steps 00–95)</li>
+<li><em>ClickHouse Database Architecture v1.0</em> (15 Sep 2026) and <em>View Layer Specification v0.1</em></li>
+<li><code>Control Tower/CT_Metrics_Consolidated_v1.xlsx</code> — the 78 customer metrics (M-001 to M-078)</li>
+</ul></details>
+<nav class="toc"><p class="eyebrow">Contents</p><ul><li><a href="#s1">1. Goal</a></li><li><a href="#s2">2. Non-goals</a></li><li><a href="#s3">3. Words used in this document</a></li><li><a href="#s4">4. What exists today (checked 30 Sep 2026)</a></li><li><a href="#s5">5. Architecture</a></li><li><a href="#s6">6. Design decisions</a></li><li><a href="#s7">7. The Config UI</a></li><li><a href="#s8">8. Power BI</a></li><li><a href="#s9">9. Pilot</a></li><li><a href="#s10">10. Build plan</a></li><li><a href="#s11">11. Decisions for the owner</a></li><li><a href="#s12">12. Alternatives considered</a></li></ul></nav>
+<h2 id="s1">1. Goal</h2>
+<p>Define each measure once, in the Config UI.
+On save, turn it into a ClickHouse view in <code>ct_reporting</code>.
+Beacon cards and Power BI both read that view.</p>
+<p>Three results:</p>
+<ol>
+<li><strong>Simple to configure.</strong> A measure is a form: source, aggregate, column, date column, filter, breakdowns. No SQL.</li>
+<li><strong>Fast.</strong> Every query reads a view that is already grouped by time bucket. A slow measure can be switched to a pre-aggregated table with one tick box. Consumers do not change.</li>
+<li><strong>Same number everywhere.</strong> Beacon and Power BI read the same view. Metric formulas are written once and also exported as Power BI (DAX) measures.</li>
+</ol>
+<h2 id="s2">2. Non-goals</h2>
+<ul>
+<li>A general metrics server or an off-the-shelf metrics layer (Cube and similar). See Section 12.</li>
+<li>Changing <code>ct_master</code>, the replica writer, or steps 00–50 of the reporting build.</li>
+<li>Replacing query cards. They stay for one-off tables. Charts and KPI tiles move to metrics.</li>
+<li>Fixed per-warehouse values such as capacity (M-035, M-049). Covered by the targets and budgets spec, not here.</li>
+<li>Metrics from sources not yet in ClickHouse (FarEye, MMS, SAP).</li>
+</ul>
+<h2 id="s3">3. Words used in this document</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Word</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Measure</strong></td>
+<td>One number from one source. An aggregate of one column, with a filter. Stored today in the <code>accumulators</code> table.</td>
+</tr>
+<tr>
+<td><strong>Metric</strong></td>
+<td>What a user sees on a card. A formula over one or more measures, with a unit and thresholds. Stored in the <code>metrics</code> table.</td>
+</tr>
+<tr>
+<td><strong>Measure view</strong></td>
+<td>The ClickHouse view built from a measure: <code>ct_reporting.kv_&lt;measure_id&gt;</code>.</td>
+</tr>
+<tr>
+<td><strong>Detail level</strong></td>
+<td>The time bucket a measure view is grouped by: 1 minute, 15 minutes, hour or day.</td>
+</tr>
+<tr>
+<td><strong>Breakdown</strong></td>
+<td>A column a measure can be split by, such as <code>warehouse_code</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="s4">4. What exists today (checked 30 Sep 2026)</h2>
+<ul>
+<li><strong>Measures</strong> (<code>ct_api/app/models/accumulator.py</code>): <code>id</code>, <code>display_name</code>, <code>type</code>, <code>event_sources</code>, <code>filter</code>, <code>group_by</code>, <code>preaggregate</code>. <code>preaggregate</code> exists but nothing uses it.</li>
+<li><strong>Metrics</strong> (<code>ct_api/app/models/metric.py</code>): <code>id</code>, <code>display_name</code>, <code>description</code>, <code>formula</code>, <code>unit</code>, <code>thresholds</code>, <code>tags</code>, <code>benchmarks</code>.</li>
+<li><strong><code>GET /values</code></strong> (<code>ct_api/app/metrics/service.py</code>, <code>sql.py</code>) builds SQL at request time. It only reads <code>ct_events.&lt;type&gt;_raw FINAL</code>. It applies the formula in Python (<code>formula.py</code>).</li>
+<li><strong>Replica data does not reach metrics.</strong> The 14 <code>dv_</code> views and the <code>rv_</code>/<code>rh_</code> views in <code>ct_reporting</code> reach cards only through <code>query_binding</code> (hand-written SQL per card).</li>
+<li><strong>Power BI</strong> has the <code>ct_powerbi_reader</code> role with <code>SELECT ON ct_reporting.*</code> (step 50). It never sees a metric formula.</li>
+<li><strong>The <code>dv_</code> views are already built for this.</strong> View Layer Spec 7.2: one grain per view, every numeric column additive, flags as 0/1, ratios re-derived from components. Every measure in this design is a sum, count or distinct count of a <code>dv_</code> column.</li>
+<li><strong><code>RATE</code></strong> is listed as a measure type but <code>sql.py</code> has no aggregate for it. The AI tool already rejects it.</li>
+</ul>
+<h2 id="s5">5. Architecture</h2>
+<figure><svg class="diagram" viewBox="0 0 740 300" role="img" aria-label="Measure definitions flow from the Config UI through ct_api into one ClickHouse view per measure, which Beacon, Power BI and ct-query read">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahd"/></marker></defs>
+<g class="bx"><rect x="10" y="20" width="150" height="54" rx="3"/><text x="85" y="43" class="t1">Config UI</text><text x="85" y="61" class="t2">measure and metric forms</text></g>
+<g class="bx"><rect x="260" y="20" width="200" height="54" rx="3"/><text x="360" y="43" class="t1">ct_api</text><text x="360" y="61" class="t2">validate · generate SQL · build</text></g>
+<g class="bx"><rect x="550" y="20" width="180" height="54" rx="3"/><text x="640" y="43" class="t1">Postgres ct_config</text><text x="640" y="61" class="t2">accumulators, metrics</text></g>
+<line x1="160" y1="47" x2="256" y2="47" class="ln" marker-end="url(#ah)"/><text x="208" y="40" class="lb">save</text>
+<line x1="460" y1="47" x2="546" y2="47" class="ln" marker-end="url(#ah)"/><text x="503" y="40" class="lb">store</text>
+<g class="bx key"><rect x="260" y="150" width="200" height="64" rx="3"/><text x="360" y="176" class="t1 mono">ct_reporting.kv_&lt;id&gt;</text><text x="360" y="196" class="t2">one view per measure</text></g>
+<line x1="360" y1="74" x2="360" y2="146" class="ln" marker-end="url(#ah)"/><text x="368" y="115" class="lb" text-anchor="start">CREATE OR REPLACE VIEW</text>
+<g class="bx"><rect x="10" y="118" width="170" height="44" rx="3"/><text x="95" y="137" class="t1 s">dv_ / rv_ views</text><text x="95" y="153" class="t2">replica data</text></g>
+<g class="bx"><rect x="10" y="172" width="170" height="44" rx="3"/><text x="95" y="191" class="t1 s mono">ct_events.&lt;type&gt;_raw</text><text x="95" y="207" class="t2">business events, FINAL</text></g>
+<g class="bx opt"><rect x="10" y="226" width="170" height="44" rx="3"/><text x="95" y="245" class="t1 s mono">ct_metric.agg_&lt;id&gt;</text><text x="95" y="261" class="t2">only if pre-aggregated</text></g>
+<path d="M180,140 C220,140 220,176 256,176" class="ln" marker-end="url(#ah)"/>
+<line x1="180" y1="194" x2="256" y2="188" class="ln" marker-end="url(#ah)"/>
+<path d="M180,248 C220,248 220,200 256,200" class="ln dash" marker-end="url(#ah)"/>
+<text x="95" y="290" class="lb">sources, read by the view</text>
+<g class="bx"><rect x="550" y="118" width="180" height="44" rx="3"/><text x="640" y="137" class="t1 s">Beacon cards</text><text x="640" y="153" class="t2">GET /values + formula</text></g>
+<g class="bx"><rect x="550" y="172" width="180" height="44" rx="3"/><text x="640" y="191" class="t1 s">Power BI</text><text x="640" y="207" class="t2">kv_ tables + DAX file</text></g>
+<g class="bx opt"><rect x="550" y="226" width="180" height="44" rx="3"/><text x="640" y="245" class="t1 s">ct-query</text><text x="640" y="261" class="t2">later, API-key clients</text></g>
+<path d="M460,176 C505,176 505,140 546,140" class="ln" marker-end="url(#ah)"/>
+<line x1="460" y1="188" x2="546" y2="194" class="ln" marker-end="url(#ah)"/>
+<path d="M460,200 C505,200 505,248 546,248" class="ln dash" marker-end="url(#ah)"/>
+<text x="640" y="290" class="lb">consumers, all read the same view</text>
+</svg><figcaption>One definition, one view per measure, every consumer reads the view. Dashed = optional or later.</figcaption></figure>
+<p>One definition. One view per measure. Every consumer reads the view.</p>
+<h2 id="s6">6. Design decisions</h2>
+<h3>6.1 One view per measure, not per metric</h3>
+<p>A metric can divide two measures from different sources. Example: tasks completed (from <code>dv_task</code>) per labour hour (from <code>dv_labour_session</code>). One view per metric would have to join the two at a fixed level. That breaks distinct counts and snapshots, and Power BI could not reuse the parts.</p>
+<p>So each <strong>measure</strong> gets a view. The <strong>metric</strong> formula combines measures at the end:</p>
+<ul>
+<li>Beacon: <code>formula.py</code>, as today.</li>
+<li>Power BI: a DAX measure generated from the same formula (Section 8).</li>
+</ul>
+<h3>6.2 What a measure definition holds</h3>
+<p>Add these columns to <code>accumulators</code>. Existing columns keep their meaning.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source_kind</code></td>
+<td><code>event</code> | <code>view</code></td>
+<td><code>event</code> = today's behaviour. <code>view</code> = a <code>ct_reporting</code> view.</td>
+</tr>
+<tr>
+<td><code>source_view</code></td>
+<td>string</td>
+<td>Name of a <code>dv_</code> or <code>rv_</code> view, when <code>source_kind = view</code>.</td>
+</tr>
+<tr>
+<td><code>value_column</code></td>
+<td>string</td>
+<td>Column to aggregate, when <code>source_kind = view</code>. Not used for COUNT.</td>
+</tr>
+<tr>
+<td><code>time_column</code></td>
+<td>string</td>
+<td>Date or DateTime column that places a row in time. <code>timestamp</code> for events.</td>
+</tr>
+<tr>
+<td><code>detail_level</code></td>
+<td><code>1m</code> | <code>15m</code> | <code>1h</code> | <code>1d</code></td>
+<td>Time bucket of the view. Default <code>1h</code>. A Date column forces <code>1d</code>. <code>1m</code> is allowed for event sources only.</td>
+</tr>
+<tr>
+<td><code>is_snapshot</code></td>
+<td>bool</td>
+<td>The source holds a position on a date (stock, slots with stock). Over time, take the last date, not the sum.</td>
+</tr>
+<tr>
+<td><code>build_status</code></td>
+<td><code>draft</code> | <code>live</code> | <code>error</code></td>
+<td>Result of the last build.</td>
+</tr>
+<tr>
+<td><code>build_error</code></td>
+<td>text</td>
+<td>ClickHouse error text when <code>build_status = error</code>.</td>
+</tr>
+<tr>
+<td><code>built_at</code></td>
+<td>timestamp</td>
+<td>Last successful build.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>group_by</code> stays. Each entry is now <code>{"field": "&lt;source column&gt;", "as": "&lt;conformed name&gt;"}</code>. <code>as</code> is optional. It lets event fields such as <code>whse</code> appear as <code>warehouse_code</code>, the name every <code>dv_</code> view uses. A plain string entry is read as <code>{"field": s}</code>.</p>
+<p><code>filter</code> stays. It is validated by <code>predicate.py</code> as today. Today identifiers are checked against the fields shared by the measure's event types. For a view source they are checked against the view's columns, read from <code>system.columns</code>. The compiled filter moves into the view's <code>WHERE</code>, so it is no longer added at query time.</p>
+<p><code>RATE</code> is removed from the type list. A rate is a metric formula over two measures.</p>
+<p>Migration: every existing measure gets <code>source_kind = 'event'</code>, <code>time_column = 'timestamp'</code>, <code>detail_level = '1h'</code>, <code>build_status = 'draft'</code>. It is then built once.</p>
+<h3>6.3 What the measure view looks like</h3>
+<p>Every measure view has the same shape:</p>
+<ul>
+<li><code>bucket</code> — <code>DateTime</code>, start of the time bucket.</li>
+<li><code>bucket_date</code> — <code>Date</code>, for joining <code>dv_calendar</code> in Power BI.</li>
+<li>One column per breakdown, under its conformed name.</li>
+<li><code>warehouse_key</code> — added when the source has <code>company_code</code>, <code>facility_code</code> and <code>warehouse_code</code>. Value: <code>concat(company_code, '|', facility_code, '|', warehouse_code)</code>. Power BI relationships need one column.</li>
+<li>Value columns, by type:</li>
+</ul>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Columns in the view</th>
+<th>How Beacon totals them</th>
+<th>Power BI base measure</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>COUNT</td>
+<td><code>n</code> = <code>count()</code></td>
+<td><code>sum(n)</code></td>
+<td><code>SUM(kv_x[n])</code></td>
+</tr>
+<tr>
+<td>SUM</td>
+<td><code>total</code> = <code>sum(col)</code>, <code>n</code></td>
+<td><code>sum(total)</code></td>
+<td><code>SUM(kv_x[total])</code></td>
+</tr>
+<tr>
+<td>AVG</td>
+<td><code>total</code>, <code>n</code></td>
+<td><code>sum(total) / sum(n)</code></td>
+<td><code>DIVIDE(SUM(kv_x[total]), SUM(kv_x[n]))</code></td>
+</tr>
+<tr>
+<td>MIN</td>
+<td><code>lo</code> = <code>min(col)</code></td>
+<td><code>min(lo)</code></td>
+<td><code>MIN(kv_x[lo])</code></td>
+</tr>
+<tr>
+<td>MAX</td>
+<td><code>hi</code> = <code>max(col)</code></td>
+<td><code>max(hi)</code></td>
+<td><code>MAX(kv_x[hi])</code></td>
+</tr>
+<tr>
+<td>DISTINCT</td>
+<td><code>distinct_key</code> = the column, <code>n</code></td>
+<td><code>uniqExact(distinct_key)</code></td>
+<td><code>DISTINCTCOUNT(kv_x[distinct_key])</code></td>
+</tr>
+<tr>
+<td>LAST</td>
+<td><code>last_value</code> = <code>argMax(col, time)</code>, <code>last_at</code> = <code>max(time)</code></td>
+<td><code>argMax(last_value, last_at)</code></td>
+<td>generated <code>CALCULATE</code> on the latest <code>last_at</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Rules:</p>
+<ol>
+<li><strong>Never store a percentage or an average.</strong> Store the parts. Averaging a daily percentage gives the wrong weekly figure.</li>
+<li><strong>Distinct counts keep the key.</strong> The DISTINCT view is grouped by bucket, breakdowns and <code>distinct_key</code>. Counting distinct keys over any set of rows is then correct. The view is still far smaller than the source.</li>
+<li><strong>Snapshots take the last date.</strong> For <code>is_snapshot = true</code>, Beacon and Power BI sum over breakdowns but take only the latest <code>bucket_date</code> in the period.</li>
+<li><strong>Rows with no date are left out.</strong> The generator always adds <code>&lt;time_column&gt; IS NOT NULL</code>. For a Date column it also adds <code>&lt;time_column&gt; &gt; toDate('1970-01-01')</code>, because CSnx empty dates import as that date. In the examples below this is the first <code>WHERE</code> line.</li>
+</ol>
+<p>Example — SUM, one source (the numerator of M-073 Fill Rate by Qty):</p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW ct_reporting.kv_shipped_qty
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    toDateTime(header_ship_date)                               AS bucket,
+    header_ship_date                                           AS bucket_date,
+    company_code, facility_code, warehouse_code, customer_code,
+    concat(company_code, '|', facility_code, '|', warehouse_code) AS warehouse_key,
+    sum(shipped_qty)                                           AS total,
+    count()                                                    AS n
+FROM ct_reporting.dv_shipment_line
+WHERE header_ship_date &gt; toDate('1970-01-01')
+GROUP BY bucket, bucket_date, company_code, facility_code, warehouse_code, customer_code;
+</code></pre>
+<p>Example — DISTINCT (orders shipped):</p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW ct_reporting.kv_orders_shipped
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    toDateTime(header_ship_date)                               AS bucket,
+    header_ship_date                                           AS bucket_date,
+    company_code, facility_code, warehouse_code,
+    concat(company_code, '|', facility_code, '|', warehouse_code) AS warehouse_key,
+    order_number                                               AS distinct_key,
+    count()                                                    AS n
+FROM ct_reporting.dv_shipment_line
+WHERE header_ship_date &gt; toDate('1970-01-01')
+  AND (shipped_qty &gt; 0)                                        -- the measure's filter
+GROUP BY bucket, bucket_date, company_code, facility_code, warehouse_code, distinct_key;
+</code></pre>
+<p>Example — event source (today's <code>pick_qty</code>):</p>
+<pre><code class="language-sql">CREATE OR REPLACE VIEW ct_reporting.kv_pick_qty
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    toStartOfHour(toTimeZone(timestamp, 'Africa/Johannesburg')) AS bucket,   -- see 6.8
+    toDate(bucket)             AS bucket_date,
+    warehouse                  AS warehouse_code,
+    section, assignment,
+    sum(pick_qty)              AS total,
+    count()                    AS n
+FROM ct_events.perform_a_pick_raw FINAL
+GROUP BY bucket, bucket_date, warehouse_code, section, assignment;
+</code></pre>
+<p>A measure with several event sources becomes a <code>UNION ALL</code> inside the view, as <code>sql.py</code> does today.</p>
+<h3>6.4 Views are built when a measure is saved</h3>
+<p>On save, <code>ct_api</code> does this, in order:</p>
+<ol>
+<li>Validate the form. Source exists. Columns exist and have the right type. Filter passes <code>predicate.py</code>.</li>
+<li>Generate the <code>SELECT</code>.</li>
+<li>Run the <code>SELECT</code> with <code>LIMIT 0</code>. If ClickHouse rejects it, save with <code>build_status = error</code> and the message. <strong>The old view is left in place.</strong></li>
+<li>Run <code>CREATE OR REPLACE VIEW ct_reporting.kv_&lt;id&gt; …</code>.</li>
+<li>Save <code>build_status = live</code> and <code>built_at</code>.</li>
+</ol>
+<p>The SQL generator is one module, <code>ct_api/app/metrics/ddl.py</code>. It is used by the save path and by a new build step:</p>
+<ul>
+<li><strong><code>scripts/clickhouse/reporting/reporting_60_metrics.py</code></strong> reads every measure from <code>GET /api/v1/accumulators</code> and recreates every <code>kv_</code> view. Run it after step 50 and before step 90. This matters because step 00 can drop <code>ct_reporting</code>, and every <code>kv_</code> view goes with it.</li>
+<li><strong>Step 90 gains two checks:</strong> every <code>live</code> measure has an <code>kv_</code> view, and every <code>kv_</code> view has a measure. The second catches orphans.</li>
+</ul>
+<p>Other rules:</p>
+<ul>
+<li><strong>The measure <code>id</code> never changes.</strong> Power BI reports bind to the view name. The display name can change freely.</li>
+<li><strong>Delete</strong> drops the view. It is refused while a metric uses the measure. The UI warns that Power BI reports may use it.</li>
+<li><strong>ClickHouse user:</strong> <code>ct_api</code> builds views as a new user <code>ct_metric_builder</code>. It gets <code>CREATE VIEW</code> and <code>DROP VIEW</code> on <code>ct_reporting</code>, and <code>SELECT</code> on <code>ct_reporting</code>, <code>ct_events</code> and <code>ct_metric</code>. Nothing on <code>ct_master</code>. It is the definer of every <code>kv_</code> view.</li>
+</ul>
+<h3>6.5 Beacon reads the views</h3>
+<p><code>sql.py</code> stops building SQL over <code>_raw</code> tables. It reads <code>ct_reporting.kv_&lt;id&gt;</code> instead:</p>
+<pre><code class="language-sql">-- total
+SELECT sum(total) AS v FROM ct_reporting.kv_shipped_qty
+WHERE bucket &gt;= {start:DateTime} AND bucket &lt; {end:DateTime};
+
+-- series
+SELECT toStartOfInterval(bucket, INTERVAL {n} SECOND) AS b, sum(total) AS v
+FROM ct_reporting.kv_shipped_qty
+WHERE bucket &gt;= {start:DateTime} AND bucket &lt; {end:DateTime}
+GROUP BY b ORDER BY b WITH FILL …;
+
+-- grouped
+SELECT warehouse_code AS g, sum(total) AS v FROM ct_reporting.kv_shipped_qty
+WHERE bucket &gt;= {start:DateTime} AND bucket &lt; {end:DateTime}
+GROUP BY g ORDER BY v DESC;
+</code></pre>
+<ul>
+<li>The value expression comes from the table in 6.3.</li>
+<li>A card's bucket must be a whole multiple of the measure's detail level. Otherwise <code>/values</code> returns 422 with the reason.</li>
+<li>Windows are rounded to whole buckets. "Last 24 hours" on an hour measure covers 24 whole hours.</li>
+<li>A metric can be broken down only by breakdowns that <strong>all</strong> its measures share. The metric form lists them.</li>
+<li><code>/values</code> reads through the query connection (<code>get_ch_query</code>). Grant that ClickHouse user the <code>ct_app_reader</code> role so it can read <code>ct_reporting</code>.</li>
+<li><code>formula.py</code> is unchanged.</li>
+<li>Card bindings are unchanged. <code>metric_binding</code> still names a metric id.</li>
+</ul>
+<h3>6.6 Pre-aggregation: a tick box, not a rewrite</h3>
+<p>A plain view is a saved query. It does the work each time it is read. Most measures will be fast enough this way.</p>
+<p>When a measure is slow, tick <strong>Pre-aggregate</strong>. The generator then:</p>
+<ol>
+<li>Creates <code>ct_metric.agg_&lt;id&gt;</code>, an <code>AggregatingMergeTree</code> with the same columns as the view.</li>
+<li>Creates a refreshable materialized view <code>ct_metric.agg_&lt;id&gt;_mv</code>. It reads the same <code>SELECT</code> and refreshes every 15 minutes (a per-measure setting).</li>
+<li>Recreates <code>ct_reporting.kv_&lt;id&gt;</code> as a plain <code>SELECT</code> over <code>ct_metric.agg_&lt;id&gt;</code>.</li>
+</ol>
+<p>Beacon and Power BI see the same view name and the same columns. Nothing changes for them.</p>
+<p>Rules carried from the 13 Sep measures design:</p>
+<ul>
+<li>Refreshable views only. Never an insert-triggered materialized view. Insert-triggered views fire before <code>ReplacingMergeTree</code> removes duplicates, so redelivered rows would be counted twice.</li>
+<li>Sources are read through <code>FINAL</code>. The <code>dv_</code>/<code>rv_</code> views already read <code>ct_master.v_&lt;t&gt;</code>, which applies it.</li>
+</ul>
+<p><code>ct_metric</code> is a new database. It is not granted to any consumer. Consumers only read <code>ct_reporting</code>, as Architecture v1.0 requires.</p>
+<p>When to tick it: when a card's default window takes longer than 2 seconds at the 95th percentile. Measure it from <code>system.query_log</code> by view name (decision D4).</p>
+<h3>6.7 Tenancy</h3>
+<ul>
+<li>A <code>kv_</code> view reads <code>dv_</code>, <code>rv_</code> or event views only. It adds no tenant logic of its own. It inherits the tenant filtering of the views it reads.</li>
+<li><strong>Pre-aggregated tables are the exception.</strong> They store rows for every tenant, so they need a <code>tenant_id</code> column. The <code>dv_</code> views do not expose <code>tenant_id</code>. This must be settled before the first pre-aggregated measure (decision D5). It is not needed for the pilot.</li>
+</ul>
+<h3>6.8 Time zone</h3>
+<p><code>dv_</code> date and time columns are CSnx local time (South Africa, UTC+2). Event <code>timestamp</code> is <code>DateTime64(3)</code> in UTC. If both are bucketed as stored, a day on an event measure and a day on a replica measure are two hours apart.</p>
+<p>Rule: bucket every measure in the tenant's local time zone. Event sources use <code>toTimeZone(timestamp, 'Africa/Johannesburg')</code> before bucketing. The zone is a tenant setting (decision D7).</p>
+<h2 id="s7">7. The Config UI</h2>
+<h3>7.1 Measure form</h3>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Control</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Name</td>
+<td>text</td>
+<td>Display name.</td>
+</tr>
+<tr>
+<td>Id</td>
+<td>text, fixed after first save</td>
+<td>Becomes the view name <code>kv_&lt;id&gt;</code>.</td>
+</tr>
+<tr>
+<td>Source</td>
+<td>drop-down</td>
+<td><code>dv_</code> and <code>rv_</code> views, then event types. Read from <code>system.columns</code>. <code>kv_</code> views are not listed.</td>
+</tr>
+<tr>
+<td>Aggregate</td>
+<td>drop-down</td>
+<td>Count, Sum, Average, Minimum, Maximum, Distinct count, Last value.</td>
+</tr>
+<tr>
+<td>Column</td>
+<td>drop-down</td>
+<td>Numeric columns only for Sum, Average, Minimum, Maximum. Hidden for Count.</td>
+</tr>
+<tr>
+<td>Date column</td>
+<td>drop-down</td>
+<td>Date and DateTime columns only.</td>
+</tr>
+<tr>
+<td>Detail level</td>
+<td>drop-down</td>
+<td>1 minute (events only), 15 minutes, hour, day.</td>
+</tr>
+<tr>
+<td>Filter</td>
+<td>text</td>
+<td>Validated on save. Error shown under the field.</td>
+</tr>
+<tr>
+<td>Breakdowns</td>
+<td>multi-select</td>
+<td>Columns of the source. Optional "show as" name.</td>
+</tr>
+<tr>
+<td>Snapshot</td>
+<td>tick box</td>
+<td>For stock-type sources.</td>
+</tr>
+<tr>
+<td>Pre-aggregate</td>
+<td>tick box</td>
+<td>See 6.6.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Buttons:</p>
+<ul>
+<li><strong>Preview</strong> shows the last 7 days total, the first 20 rows of the view, and the generated SQL.</li>
+<li><strong>Save</strong> builds the view. The status chip shows Live, Error (with the message) or Draft.</li>
+</ul>
+<h3>7.2 Metric form</h3>
+<p>The form stays as it is. Add three things:</p>
+<ul>
+<li>The list of breakdowns the metric allows (shared by all its measures).</li>
+<li>A <strong>Show last year</strong> tick box. <code>/values</code> gains <code>compare=last_year</code>, and the DAX export adds <code>&lt;metric&gt; LY</code> and <code>&lt;metric&gt; YoY %</code>. This covers M-033, M-038, M-046, M-048, M-051 and M-052 without a new formula syntax.</li>
+<li>A read-only box showing the generated DAX.</li>
+</ul>
+<h2 id="s8">8. Power BI</h2>
+<h3>8.1 Tables</h3>
+<ul>
+<li>Connect with the official ClickHouse connector for Power BI, as a named user with <code>ct_powerbi_reader</code>.</li>
+<li>Load the <code>kv_</code> views, <code>dv_calendar</code>, and the dimension views.</li>
+<li>Use Import for daily and weekly reports. Use DirectQuery for intraday pages.</li>
+<li>Relationships:</li>
+<li><code>kv_*[bucket_date]</code> → <code>dv_calendar[calendar_date]</code>. Mark <code>dv_calendar</code> as the date table.</li>
+<li><code>kv_*[warehouse_key]</code> → a warehouse dimension.</li>
+<li><strong>New view needed:</strong> <code>ct_reporting.dv_warehouse</code>, one row per company, facility and warehouse, with <code>warehouse_key</code>. Add it to step 40. Without a shared warehouse table, Power BI cannot slice two measures from different sources by the same warehouse.</li>
+</ul>
+<h3>8.2 Measures</h3>
+<p>The generator writes one DAX file: <code>GET /api/v1/metrics/export/powerbi.dax</code>.</p>
+<ul>
+<li>One base measure per measure, from the table in 6.3.</li>
+<li>One measure per metric. The formula is translated from the <code>formula.py</code> syntax tree:</li>
+</ul>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>formula.py</th>
+<th>DAX</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>measure id</td>
+<td><code>[&lt;measure display name&gt;]</code></td>
+</tr>
+<tr>
+<td><code>a / b</code></td>
+<td><code>DIVIDE(a, b)</code></td>
+</tr>
+<tr>
+<td><code>+ - *</code></td>
+<td>same</td>
+</tr>
+<tr>
+<td><code>IF(c, a, b)</code></td>
+<td><code>IF(c, a, b)</code></td>
+</tr>
+<tr>
+<td><code>MIN(a, b)</code>, <code>MAX(a, b)</code></td>
+<td><code>MIN(a, b)</code>, <code>MAX(a, b)</code></td>
+</tr>
+<tr>
+<td><code>ABS(x)</code></td>
+<td><code>ABS(x)</code></td>
+</tr>
+<tr>
+<td><code>CLAMP(x, lo, hi)</code></td>
+<td><code>MIN(MAX(x, lo), hi)</code></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li>Snapshot measures:</li>
+</ul>
+<pre><code class="language-dax">Pick Slots With Stock =
+VAR d = MAX ( kv_pick_slots_with_stock[bucket_date] )
+RETURN CALCULATE ( SUM ( kv_pick_slots_with_stock[total] ), kv_pick_slots_with_stock[bucket_date] = d )
+</code></pre>
+<ul>
+<li><strong>Show last year</strong> adds:</li>
+</ul>
+<pre><code class="language-dax">&lt;Metric&gt; LY    = CALCULATE ( [&lt;Metric&gt;], SAMEPERIODLASTYEAR ( dv_calendar[calendar_date] ) )
+&lt;Metric&gt; YoY % = DIVIDE ( [&lt;Metric&gt;] - [&lt;Metric&gt; LY], [&lt;Metric&gt; LY] )
+</code></pre>
+<p>First delivery is the DAX file. Paste it into a model, or load it with Tabular Editor. A full Power BI project template is a later step (decision D6).</p>
+<h3>8.3 ct-query</h3>
+<p><code>ct-query</code> can list <code>kv_</code> views as Tier 1 datasets later. That is for API-key clients such as anyLogistix. It is not needed for Power BI.</p>
+<h2 id="s9">9. Pilot</h2>
+<p>Four measures and four metrics. Each one proves a different path.</p>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Measures</th>
+<th>Proves</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>M-073 Fill Rate by Qty</strong> = <code>shipped_qty / order_qty</code></td>
+<td><code>shipped_qty</code> (SUM <code>dv_shipment_line.shipped_qty</code>), <code>order_qty</code> (SUM <code>dv_shipment_line.order_qty</code>), date <code>header_ship_date</code></td>
+<td>A ratio from one source</td>
+</tr>
+<tr>
+<td><strong>Tasks completed per labour hour</strong> (stand-in for M-074) = <code>tasks_completed / (labour_minutes / 60)</code></td>
+<td><code>tasks_completed</code> (SUM <code>dv_task.is_complete</code>, date <code>completed_ts</code>), <code>labour_minutes</code> (SUM <code>dv_labour_session.paid_minutes</code>, date <code>started_ts</code>)</td>
+<td>A ratio from two sources, the shared warehouse table, and breakdowns shared by both</td>
+</tr>
+<tr>
+<td><strong>Orders shipped</strong></td>
+<td><code>orders_shipped</code> (DISTINCT <code>dv_shipment_line.order_number</code>)</td>
+<td>Distinct count at any roll-up</td>
+</tr>
+<tr>
+<td><strong>Pick quantity</strong> (existing)</td>
+<td><code>pick_qty</code> (event source)</td>
+<td>The event path still works after migration</td>
+</tr>
+</tbody>
+</table></div>
+<p>The pick task type codes for M-074 proper are not yet confirmed (<code>dv_task</code> header note). The pilot uses all completed tasks.</p>
+<p>Done when:</p>
+<ol>
+<li>All four views build from the Config UI with no hand-written SQL.</li>
+<li>Each Beacon card shows the same figure as a direct query on the <code>dv_</code> view, for the same 30 days.</li>
+<li>A Power BI report on the same four metrics shows the same figures as Beacon, by warehouse and by week.</li>
+<li>Dropping and rebuilding <code>ct_reporting</code> (steps 00–90) brings all four views back.</li>
+</ol>
+<h2 id="s10">10. Build plan</h2>
+<div class="tw"><table>
+<thead>
+<tr>
+<th>Phase</th>
+<th>Work</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>Settle decisions D1–D7</td>
+<td>this document</td>
+</tr>
+<tr>
+<td>1</td>
+<td>New columns, added the way <code>preaggregate</code> was (startup <code>ALTER TABLE … ADD COLUMN IF NOT EXISTS</code> in <code>main.py</code>). <code>ddl.py</code>. Save path with test-then-replace. <code>ct_metric_builder</code> user.</td>
+<td><code>ct_api</code>, <code>clickhouse/users.d</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>sql.py</code> reads <code>kv_</code> views. Migrate existing measures. Grain check (422).</td>
+<td><code>ct_api/app/metrics</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Measure form, Preview, status chip. Metric form additions.</td>
+<td><code>ct_config</code></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>dv_warehouse</code> in step 40. <code>reporting_60_metrics.py</code>. Step 90 checks.</td>
+<td><code>scripts/clickhouse/reporting</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>DAX export endpoint. Power BI pilot report.</td>
+<td><code>ct_api</code>, Power BI</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Pilot and reconciliation (Section 9)</td>
+<td>—</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Pre-aggregation (6.6), only when a card is slow. Needs D5 first.</td>
+<td><code>ct_api</code>, <code>ct_metric</code></td>
+</tr>
+</tbody>
+</table></div>
+<h3>Tests</h3>
+<ul>
+<li><code>ct_api/tests/test_metric_ddl.py</code> — expected SQL for every aggregate type, event and view sources, breakdown aliases, <code>warehouse_key</code>, Date columns forcing <code>1d</code>.</li>
+<li><code>ct_api/tests/test_metric_dax.py</code> — every formula node, <code>DIVIDE</code> for every division, snapshot and last-year measures.</li>
+<li><code>ct_api/tests/test_values.py</code> — reads <code>kv_</code>, 422 on a bucket finer than the detail level, breakdown not shared by all measures refused.</li>
+<li>Save path — a bad column leaves the old view in place and sets <code>build_status = error</code>.</li>
+<li>Reconciliation, in step 90 — for every live SUM or COUNT measure, <code>sum(total)</code> or <code>sum(n)</code> from the <code>kv_</code> view equals the same aggregate run directly on the source for the last 30 days.</li>
+</ul>
+<h2 id="s11">11. Decisions for the owner</h2>
+<ol>
+<li><strong>D1 — View prefix.</strong> <code>kv_</code> (KPI view), decided 3 Oct 2026. <code>rm_</code> read too close to <code>rv_</code> and <code>rh_</code>, and <code>mv_</code> would be confused with materialized views, which already end in <code>_mv</code>. Support views use <code>kv__</code>. Each <code>kv_</code> view holds one measure; the KPI is the metric formula over them.</li>
+<li><strong>D2 — Default detail level.</strong> Hour (default). 1 minute allowed for event sources only.</li>
+<li><strong>D3 — When views are built.</strong> On save in the Config UI, with step 60 for rebuilds (default). The other option is step 60 only, run by hand.</li>
+<li><strong>D4 — When to pre-aggregate.</strong> When a card's default window takes over 2 seconds at the 95th percentile (default).</li>
+<li><strong>D5 — Tenant id in pre-aggregated tables.</strong> Either add internal views that keep <code>tenant_id</code>, or build pre-aggregated tables straight from <code>ct_master.v_&lt;t&gt;</code>. Must be decided before phase 7.</li>
+<li><strong>D6 — Power BI delivery.</strong> DAX file first (default), full Power BI project template later.</li>
+<li><strong>D7 — Time zone.</strong> Bucket in the tenant's local zone, <code>Africa/Johannesburg</code> for Clicks (default).</li>
+</ol>
+<h2 id="s12">12. Alternatives considered</h2>
+<ul>
+<li><strong>Metric logic in the UI only.</strong> Quickest. Rejected: Power BI would compute its own numbers and they would drift from Beacon.</li>
+<li><strong>Hand-written ClickHouse views only.</strong> Fast and Power BI can read them. Rejected: every new measure needs a SQL change and a release.</li>
+<li><strong>An off-the-shelf metrics layer (Cube and similar).</strong> Rejected for now. It adds a service and a second definition format, and Power BI support varies. Revisit if many BI tools need the same metrics.</li>
+<li><strong>One view per metric.</strong> Rejected. See 6.1.</li>
+<li><strong>Insert-triggered materialized views.</strong> Rejected. They double-count redelivered rows (6.6).</li>
+<li><strong>Store ratios and averages in the view.</strong> Rejected. They cannot be added up across days or warehouses (6.3, rule 1).</li>
+</ul>
+</main>
+</body>
+</html>

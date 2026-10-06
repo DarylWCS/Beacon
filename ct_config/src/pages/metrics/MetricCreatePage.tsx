@@ -15,7 +15,7 @@ export function MetricCreatePage() {
   async function handleSubmit(data: MetricFormValues) {
     try {
       const hasThresholds = data.thresholds_red || data.thresholds_amber || data.thresholds_green;
-      await createMutation.mutateAsync({
+      const saved = await createMutation.mutateAsync({
         id: data.id,
         display_name: data.display_name,
         description: data.description || undefined,
@@ -26,8 +26,14 @@ export function MetricCreatePage() {
           : undefined,
         tags: data.tags,
         benchmarks: data.benchmarks,
+        compare_last_year: data.compare_last_year,
+        owner: data.owner || null,
+        standard_ref: data.standard_ref || null,
       });
       addNotification({ type: 'success', message: `Metric "${data.id}" created.` });
+      if (saved.rebuilt_measures?.length) {
+        addNotification({ type: 'info', message: `Now pre-aggregated, because this metric uses them: ${saved.rebuilt_measures.join(', ')}.` });
+      }
       navigate('/metrics');
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to create metric.' });

@@ -171,7 +171,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 4. **Consumers** on `ct.events`:
    - `ct-router` re-publishes to `ct.events.<type>`; `ct-writer` lands each type in a typed ClickHouse table `ct_events.<type>_raw` (and an optional `<type>_current`)
    - `ct-event-store-clickhouse` persists the schema-agnostic audit log `ct_events.events`
-5. **Measures and metrics** are evaluated at query time: `GET /values` compiles a measure (aggregate + event sources + row filter) into ClickHouse SQL over `<type>_raw FINAL` for the requested window/buckets, then evaluates the metric formula. Atlas cards poll it. No service maintains running totals.
+5. **Measures and metrics.** Each measure is a ClickHouse view, `ct_reporting.kv_<id>`, built by `ct-api` when the measure is saved. It reads a curated `dv_`/`rv_` replica view or event `_raw` tables, grouped by a time bucket (tenant-local wall-clock) and the measure's breakdowns, and stores only additive parts (sums, counts, distinct keys). A measure that any metric uses is pre-aggregated into `ct_metric.agg_<id>` by a refreshable materialized view behind the same view name. `GET /values` re-aggregates the `kv_` views for a card's window and applies the metric formula; Power BI reads the same views and gets the same formulas as generated DAX (`/api/v1/metrics/export/powerbi.dax`). `kv__status` reports each measure's last refresh, so cards and reports show how fresh they are. Plan: `docs/superpowers/plans/2026-10-02-metric-definitions.md`.
 
 ### Entity Lifecycles (ClickHouse views)
 

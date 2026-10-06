@@ -1,6 +1,9 @@
 """Seed every enabled cdc replica feed through ct-batch, N at a time.
 
-Usage: python scripts/seed_cdc_feeds.py [concurrency=3] [--include-pilots]
+Usage: python scripts/seed_cdc_feeds.py [concurrency=3] [--include-pilots] [--only=NAME,NAME]
+
+--only seeds just the named feeds. Use it for feeds added later: re-seeding a feed that
+is already seeded adds a second copy of every row to its <table>_raw history.
 
 Equivalent to pressing "Seed Now" on each feed's edit page. Seed rows carry version 0,
 so re-seeding never overwrites a change captured by CDC. Requires ct-api (:8001) and
@@ -21,7 +24,14 @@ CONCURRENCY = int(args[0]) if args else 3
 SKIP = set() if "--include-pilots" in sys.argv else {"SCWT_ITEM", "SCWT_ITEM_PACK", "SCWT_LOCATION", "scwt_task_replica"}
 
 feeds = requests.get(f"{API}/batch-feeds", params={"enabled": "true", "load_mode": "cdc"}, timeout=30).json()
-todo = [f for f in feeds if f["name"] not in SKIP]
+ONLY = {n.strip() for a in sys.argv[1:] if a.startswith("--only=") for n in a[7:].split(",") if n.strip()}
+if ONLY:
+    missing = ONLY - {f["name"] for f in feeds}
+    if missing:
+        sys.exit(f"no enabled cdc feed named: {', '.join(sorted(missing))}")
+    todo = [f for f in feeds if f["name"] in ONLY]
+else:
+    todo = [f for f in feeds if f["name"] not in SKIP]
 print(f"seeding {len(todo)} feeds, {CONCURRENCY} at a time", flush=True)
 
 

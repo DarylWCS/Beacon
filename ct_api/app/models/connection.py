@@ -8,7 +8,7 @@ class Connection(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("name", name="connections_name_key"),
         CheckConstraint(
-            "conn_type in ('db2','postgres','snowflake','clickhouse')",
+            "conn_type in ('db2','postgres','snowflake','clickhouse','csv')",
             name="connections_conn_type_check",
         ),
     )

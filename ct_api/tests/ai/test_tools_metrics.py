@@ -48,7 +48,7 @@ async def seeded(db_session):
 
     db_session.add(Accumulator(id="pick_count", display_name="Picks", type="COUNT",
                                event_sources=[{"event_type": "Perform a Pick", "field": ""}],
-                               filter="", group_by=[]))
+                               filter="", group_by=[], build_status="live", built_mode="view"))
     db_session.add(Metric(id="picks", display_name="Picks", formula="pick_count", unit=""))
 
     # Catalogue row so the numeric guard can see the real ClickHouse type.
@@ -109,7 +109,7 @@ async def test_create_measure_happy_path(seeded):
 async def test_create_measure_rejects_rate_with_an_alternative(seeded):
     out = await create_measure(ctx_for(seeded), id="r", display_name="R", type="RATE",
                                event_sources=[{"event_type": "Perform a Pick", "field": ""}])
-    assert "RATE is not supported" in out["error"]
+    assert "RATE is not a measure type" in out["error"]
 
 
 @pytest.mark.asyncio

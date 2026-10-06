@@ -98,6 +98,10 @@ def _coerce_string(value):
 
 
 def _coerce_date(value):
+    # A csv seed (CSVSource) hands every value over as text. clickhouse-connect parses
+    # text for Int/Decimal/DateTime64 columns but not for Date, so parse it here.
+    if isinstance(value, str):
+        value = date.fromisoformat(value[:10])
     if isinstance(value, datetime):
         value = value.date()
     if isinstance(value, date):
@@ -106,6 +110,8 @@ def _coerce_date(value):
 
 
 def _coerce_datetime(value):
+    if isinstance(value, str):
+        value = datetime.fromisoformat(value)
     if isinstance(value, datetime):
         naive = value.replace(tzinfo=None) if value.tzinfo is not None else value
         clamped = min(max(naive, _DT64_MIN), _DT64_MAX)

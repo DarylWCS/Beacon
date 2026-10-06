@@ -1,11 +1,14 @@
+import { useMemo } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
+import { metricsApi } from '../../api/metrics';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { metricSchema, type MetricFormValues } from '../../lib/schemas/metric';
 import { Input } from '../common/Input';
 import { TextArea } from '../common/TextArea';
 import { Button } from '../common/Button';
 import { Plus, X } from 'lucide-react';
-import { TAG_COLORS } from '../../lib/constants';
+import { DETAIL_LEVEL_LABELS, TAG_COLORS } from '../../lib/constants';
 import { useAccumulators } from '../../hooks/useAccumulators';
 import { useTags } from '../../hooks/useTags';
 import type { Metric } from '../../types/metric';
@@ -20,7 +23,7 @@ interface MetricFormProps {
 export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: MetricFormProps) {
   const { data: accData } = useAccumulators();
   const { data: tagData } = useTags();
-  const accumulators = accData?.data ?? [];
+  const accumulators = useMemo(() => accData?.data ?? [], [accData]);
   const tags = tagData?.data ?? [];
 
   const { register, control, handleSubmit, watch, setValue, formState: { errors } } = useForm<MetricFormValues>({
@@ -37,11 +40,14 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
           thresholds_green: defaultValues.thresholds?.green || '',
           tags: defaultValues.tags,
           benchmarks: defaultValues.benchmarks,
+          compare_last_year: defaultValues.compare_last_year ?? false,
+          owner: defaultValues.owner ?? '',
+          standard_ref: defaultValues.standard_ref ?? '',
         }
       : {
           id: '', display_name: '', description: '', formula: '', unit: '',
           thresholds_red: '', thresholds_amber: '', thresholds_green: '',
-          tags: [], benchmarks: [],
+          tags: [], benchmarks: [], compare_last_year: false, owner: '', standard_ref: '',
         },
   });
 
@@ -51,6 +57,30 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
   });
 
   const selectedTags = watch('tags') || [];
+  const formula = watch('formula') || '';
+
+  // What a card can do with this metric, worked out from the measures as the formula is
+  // typed: the breakdowns every measure shares, and the coarsest detail level.
+  const shape = useMemo(() => {
+    const ids = new Set(formula.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []);
+    const used = accumulators.filter((a) => ids.has(a.id));
+    if (used.length === 0) return null;
+    let shared: string[] | null = null;
+    for (const a of used) {
+      const names = a.group_by.map((b) => b.as || b.field);
+      shared = shared === null ? names : shared.filter((n) => names.includes(n));
+    }
+    const order = ['1m', '15m', '1h', '1d'];
+    const level = used.map((a) => a.detail_level).sort((x, y) => order.indexOf(y) - order.indexOf(x))[0];
+    return { breakdowns: (shared ?? []).sort(), level, measures: used };
+  }, [formula, accumulators]);
+
+  const daxQuery = useQuery({
+    queryKey: ['metrics', defaultValues?.id, 'dax', defaultValues?.definition_version],
+    queryFn: () => metricsApi.dax(defaultValues!.id),
+    enabled: !!defaultValues?.id,
+    retry: false,
+  });
 
   function toggleTag(tagId: string) {
     const current = selectedTags;
@@ -103,6 +133,43 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
             )}
           </div>
           <Input label="Unit" error={errors.unit?.message} {...register('unit')} placeholder="e.g., %, $, score" />
+          {shape && (
+            <div style={{ fontSize: 12, color: 'var(--c-text-muted)', display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span>
+                <strong style={{ color: 'var(--c-text-secondary)' }}>Breakdowns: </strong>
+                {shape.breakdowns.length ? shape.breakdowns.join(', ') : 'none shared by all its measures'}
+              </span>
+              <span>
+                <strong style={{ color: 'var(--c-text-secondary)' }}>Finest card bucket: </strong>
+                {DETAIL_LEVEL_LABELS[shape.level] ?? shape.level}
+              </span>
+              {shape.measures.some((a) => a.build_status !== 'live') && (
+                <span style={{ color: '#ca8a04' }}>
+                  Not live yet: {shape.measures.filter((a) => a.build_status !== 'live').map((a) => a.id).join(', ')}.
+                  Cards on this metric will fail until they build.
+                </span>
+              )}
+            </div>
+          )}
+          <label className="flex items-start" style={{ gap: 10, cursor: 'pointer' }}>
+            <input type="checkbox" {...register('compare_last_year')} style={{ marginTop: 3 }} />
+            <span>
+              <span style={{ fontSize: 13, color: 'var(--c-text)' }}>Show last year</span>
+              <span style={{ display: 'block', fontSize: 12, color: 'var(--c-text-muted)' }}>
+                Cards add the same period a year earlier; the Power BI export adds LY and YoY % measures.
+              </span>
+            </span>
+          </label>
+          <div className="flex" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ flex: 2, minWidth: 200 }}><Input label="Owner" {...register('owner')} placeholder="Who answers questions about it" /></div>
+            <div style={{ flex: 1, minWidth: 140 }}><Input label="Standard reference" error={errors.standard_ref?.message} {...register('standard_ref')} placeholder="e.g. M-073" /></div>
+          </div>
+          {defaultValues && (
+            <p style={{ fontSize: 12, color: 'var(--c-text-label)', margin: 0 }}>
+              Version {defaultValues.definition_version ?? 1}
+              {defaultValues.changed_at ? `, formula last changed ${new Date(defaultValues.changed_at).toLocaleDateString()}` : ''}.
+            </p>
+          )}
         </div>
       </div>
 
@@ -120,7 +187,8 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
           Thresholds
         </h3>
         <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
-          Define conditions for RAG (Red/Amber/Green) status indicators. Leave empty if not needed.
+          An operator and a number per colour, e.g. red &lt; 95, amber &lt; 98, green &gt;= 98. The first that holds wins.
+          Beacon and Power BI use the same rules. Leave empty if not needed.
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
           <div>
@@ -128,21 +196,21 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444' }} />
               <label style={{ fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Red</label>
             </div>
-            <Input placeholder="> 15" {...register('thresholds_red')} />
+            <Input placeholder="< 95" error={errors.thresholds_red?.message} {...register('thresholds_red')} />
           </div>
           <div>
             <div className="flex items-center" style={{ gap: 6, marginBottom: 4 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#eab308' }} />
               <label style={{ fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Amber</label>
             </div>
-            <Input placeholder="> 5" {...register('thresholds_amber')} />
+            <Input placeholder="< 98" error={errors.thresholds_amber?.message} {...register('thresholds_amber')} />
           </div>
           <div>
             <div className="flex items-center" style={{ gap: 6, marginBottom: 4 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#10b981' }} />
               <label style={{ fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Green</label>
             </div>
-            <Input placeholder="<= 5" {...register('thresholds_green')} />
+            <Input placeholder=">= 98" error={errors.thresholds_green?.message} {...register('thresholds_green')} />
           </div>
         </div>
       </div>
@@ -253,6 +321,19 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
           Add Benchmark
         </Button>
       </div>
+
+      {defaultValues && (
+        <div style={{ background: 'var(--c-bg-card)', borderRadius: 12, border: '1px solid var(--c-border)', padding: 24, marginTop: 16 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)', marginBottom: 4 }}>Power BI (DAX)</h3>
+          <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
+            Generated from the saved definition. Paste into a Power BI model, or download every metric at once from
+            /api/v1/metrics/export/powerbi.dax.
+          </p>
+          <pre style={{ padding: 12, background: 'var(--c-bg-subtle)', borderRadius: 8, fontSize: 11, overflowX: 'auto', whiteSpace: 'pre', margin: 0 }}>
+            {daxQuery.isLoading ? 'Loading…' : daxQuery.isError ? (daxQuery.error as Error).message : daxQuery.data}
+          </pre>
+        </div>
+      )}
 
       {/* Submit */}
       <div

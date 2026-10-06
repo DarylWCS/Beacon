@@ -45,7 +45,7 @@ docker compose up -d ct-replica-raw ct-replica-current
 | 10 | `reporting_10_generate_views.py` | every `rv_` and `rh_` view |
 | 20 | `reporting_20_dictionaries.sql` | 9 label dictionaries |
 | 30 | `reporting_30_calendar.sql` | `dv_calendar` |
-| 40 | `reporting_40_curated_views.sql` | 14 `dv_` business views |
+| 40 | `reporting_40_curated_views.sql` | 19 `dv_` business views (4 FRD measure views added 5 Oct 2026) |
 | 50 | `reporting_50_roles_grants.sql` | 2 roles, granted on `ct_reporting` |
 | 60 | `reporting_60_metrics.py` | every `kv_` measure view and the `kv__` support views, through the Config API |
 | 90 | `reporting_90_smoke_tests.sql` | nothing — checks the result |
@@ -76,9 +76,19 @@ When the file looks right:
 python reporting_10_generate_views.py generate --apply
 ```
 
-If the defaults do not match your setup, override them by environment variable:
-`CT_API_URL`, `CLICKHOUSE_HOST`, `CLICKHOUSE_PORT`, `CLICKHOUSE_USER`,
-`CLICKHOUSE_PASSWORD`, `CLICKHOUSE_SECURE`.
+Steps 10 and 60 default to the ClickHouse Cloud service that every cdc feed
+targets (`eel0w2zdr2.eu-west-2.aws.clickhouse.cloud:8443`, user `default`,
+secure). Set the password first, every time:
+
+```powershell
+$env:CLICKHOUSE_PASSWORD = "<Clickhouse-Cloud password>"
+```
+
+The script stops with a message if it is not set. The Docker container
+(`localhost:8123`, user `ct`) is **not** the data server. Only override
+`CLICKHOUSE_HOST` / `CLICKHOUSE_PORT` / `CLICKHOUSE_USER` / `CLICKHOUSE_SECURE`
+when you really mean another server. `CT_API_URL` still defaults to
+`http://localhost:8001/api/v1`.
 
 ### Steps 20, 30, 40, 50
 

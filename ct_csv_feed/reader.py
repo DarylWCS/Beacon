@@ -16,6 +16,7 @@ heapq.merge. Peak memory is one run, not one table.
 """
 
 import csv
+import errno
 import glob
 import gzip
 import heapq
@@ -23,6 +24,7 @@ import io
 import json
 import logging
 import os
+import shutil
 from typing import Iterable, Iterator
 
 from diff import key_of
@@ -267,8 +269,33 @@ def promote_baseline(staging: str, baseline: str) -> None:
     acknowledged by Redis, the same way the CDC poller advances its offset only after
     publishing (ct_csnx/service.py:_poll_cd_table). A crash before this line re-diffs
     the same day and re-publishes -- at-least-once, never lost.
+
+    Staging lives in the container-local work dir and the baseline in the bind-mounted
+    state dir, so the rename can cross file systems, which os.replace refuses (EXDEV).
+    Then: copy to <baseline>.tmp beside the baseline, fsync, and os.replace that -- the
+    final step is still an atomic rename on the baseline's own file system. copyfile, not
+    copy2: the new baseline must get a fresh mtime, because _needs_run compares it with
+    the drop's, and a copied older mtime would reprocess the same drop for ever.
     """
-    os.replace(staging, baseline)
+    try:
+        os.replace(staging, baseline)
+        return
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+    tmp = baseline + ".tmp"
+    try:
+        shutil.copyfile(staging, tmp)
+        with open(tmp, "rb+") as fh:
+            os.fsync(fh.fileno())
+        os.replace(tmp, baseline)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except FileNotFoundError:
+            pass
+        raise
+    os.remove(staging)
 
 
 def read_baseline(path: str) -> Iterator[dict]:

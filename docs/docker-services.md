@@ -202,6 +202,34 @@ Both tables carry the same plumbing columns: `tenant_id` (always 1 today, and th
 
 ---
 
+### 3b. ct-csv-feed
+
+Turns the customer's daily CSV snapshots in `data/csv/` into `ct.replica` changes, so they
+land in the same `<t>_raw` / `<t>_current` tables as the DB2 CDC feeds. Each drop is sorted
+by primary key, merge-joined against the previous snapshot (the baseline), and only the
+inserts, updates and deletes are published. The first load of a table is Seed Now
+(`ct-batch`), never this service. Design: `docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md`
+and, for the worker pool, `2026-10-06-csv-feed-parallel-design.md`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `CSV_WORKERS` | `3` | feeds processed at once, each in its own process, largest drop first |
+| `CSV_WORK_DIR` | `/work` | sort chunks, staging and merged files; the `ct-csv-work` volume, emptied at startup |
+| `CSV_STATE_DIR` | `/data/csv/.state` | baselines only, on the bind mount; must survive restarts |
+| `SORT_CHUNK_ROWS` | `200000` | rows sorted in memory at a time, per worker |
+| `CSV_STREAM_HIGH_WATER` | `2000000` | publishing pauses while the replica writers' backlog is above this |
+
+- **Disk.** `/work` peaks at about `CSV_WORKERS` x 3 x the JSON size of the largest tables in
+  flight: 24 GB worst case. It is on Docker Desktop's virtual disk; give that at least 64 GB.
+- **Memory.** About 1-1.5 GB per worker; `mem_limit: 6g`. Docker Desktop needs at least 8 GB.
+  If the container is OOM-killed, lower `CSV_WORKERS` or `SORT_CHUNK_ROWS`.
+- **After a restart** the service empties `/work` and clears staging, merged, `.tmp` and
+  `tmp*` leftovers from `.state`; it never touches a baseline.
+- **Status.** `HGETALL ct.csv.status` shows each feed's last action: `running` while it is in
+  progress, then `publish`, `adopt`, `interrupted` or `error`.
+- **Commands.** `docker compose exec ct-csv-feed python service.py run-once [FEED]` or
+  `adopt [FEED]` run through the same worker pool. Both exit 1 if any feed failed.
+
 ### 4. postgres
 
 **Role:** PostgreSQL 18 for `ct_config` (all configuration) and `ct_data` (Postgres-targeted batch feed tables). Replaced Cloud SQL on 2026-09-13; design in `docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`.

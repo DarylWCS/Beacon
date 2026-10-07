@@ -112,7 +112,7 @@ This is a single service that combines CDC polling, event mapping, and enrichmen
 | `MAPPING_REFRESH_INTERVAL_S` | Seconds between mapping / feed reloads and table reconcile | `30` |
 | `REPLICA_STREAM` | Redis Stream for replica rows (cdc feeds) | `ct.replica` |
 | `REPLICA_BATCH_ROWS` | Max CD rows fetched per table per poll (trimmed to a commit boundary) | `5000` |
-| `REPLICA_STREAM_MAXLEN` | Approximate `MAXLEN` applied on `XADD` to `ct.replica` | `5000000` |
+| `REPLICA_STREAM_MAXLEN` | Approximate `MAXLEN` applied on `XADD` to `ct.replica`. Same value on `ct-csv-feed`. Consumed entries stay until this trims them, about 1.7 KB each: 5,000,000 reached 8.4 GB and Redis was OOM-killed on 2026-10-07 | `1000000` |
 | `OFFSETS_KEY` | Redis hash holding per-CD-table offsets | `ct.cdc.offsets` |
 | `STATUS_KEY` | Redis hash holding per-CD-table poll status | `ct.cdc.status` |
 
@@ -217,7 +217,8 @@ and, for the worker pool, `2026-10-06-csv-feed-parallel-design.md`.
 | `CSV_WORK_DIR` | `/work` | sort chunks, staging and merged files; the `ct-csv-work` volume, emptied at startup |
 | `CSV_STATE_DIR` | `/data/csv/.state` | baselines only, on the bind mount; must survive restarts |
 | `SORT_CHUNK_ROWS` | `200000` | rows sorted in memory at a time, per worker |
-| `CSV_STREAM_HIGH_WATER` | `2000000` | publishing pauses while the replica writers' backlog is above this |
+| `REPLICA_STREAM_MAXLEN` | `1000000` | the stream cap; must match `cdc-service`'s, and stay above the high-water mark |
+| `CSV_STREAM_HIGH_WATER` | `500000` | publishing pauses while the replica writers' unread backlog is above this |
 
 - **Disk.** `/work` peaks at about `CSV_WORKERS` x 3 x the JSON size of the largest tables in
   flight: 24 GB worst case. It is on Docker Desktop's virtual disk; give that at least 64 GB.

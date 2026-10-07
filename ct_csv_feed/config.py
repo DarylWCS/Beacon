@@ -20,13 +20,15 @@ class Config:
     # REPLICA_STREAM -- all three are the same stream.
     redis_url: str = field(default_factory=lambda: os.getenv("REDIS_URL", "redis://localhost:6379"))
     replica_stream: str = field(default_factory=lambda: os.getenv("REPLICA_STREAM", "ct.replica"))
-    replica_stream_maxlen: int = field(default_factory=lambda: int(os.getenv("REPLICA_STREAM_MAXLEN", "5000000")))
+    # 1,000,000, not 5,000,000: consumed entries stay until MAXLEN trims them, at about 1.7 KB each, and 5M of them (8.4 GB) got Redis OOM-killed on 2026-10-07.
+    # Must match cdc-service, which publishes to the same stream.
+    replica_stream_maxlen: int = field(default_factory=lambda: int(os.getenv("REPLICA_STREAM_MAXLEN", "1000000")))
     status_key: str = field(default_factory=lambda: os.getenv("STATUS_KEY", "ct.csv.status"))
 
     # Publish pacing. high_water is deliberately well under maxlen: the point is to stop
     # long before the stream would trim anything unconsumed.
     publish_chunk_rows: int = field(default_factory=lambda: int(os.getenv("PUBLISH_CHUNK_ROWS", "5000")))
-    stream_high_water: int = field(default_factory=lambda: int(os.getenv("CSV_STREAM_HIGH_WATER", "2000000")))
+    stream_high_water: int = field(default_factory=lambda: int(os.getenv("CSV_STREAM_HIGH_WATER", "500000")))
     backpressure_poll_s: float = field(default_factory=lambda: float(os.getenv("BACKPRESSURE_POLL_S", "5")))
     sort_chunk_rows: int = field(default_factory=lambda: int(os.getenv("SORT_CHUNK_ROWS", "200000")))
 

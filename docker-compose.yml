@@ -170,7 +170,10 @@ services:
       # commit-aligned polls, offsets persisted in Redis so a restart loses nothing.
       REPLICA_STREAM: ct.replica
       REPLICA_BATCH_ROWS: "5000"
-      REPLICA_STREAM_MAXLEN: "5000000"
+      # Must match ct-csv-feed: every XADD trims the shared stream to its own MAXLEN.
+      # 1,000,000 (about 1.8 GB in Redis), not 5,000,000: consumed entries stay until
+      # MAXLEN trims them, and 5M of them (8.4 GB) got Redis OOM-killed on 2026-10-07.
+      REPLICA_STREAM_MAXLEN: "1000000"
       OFFSETS_KEY: ct.cdc.offsets
       STATUS_KEY: ct.cdc.status
     restart: unless-stopped
@@ -344,10 +347,12 @@ services:
       CSV_RETAIN_DAYS: "7"
       REDIS_URL: redis://redis:6379
       REPLICA_STREAM: ct.replica
-      REPLICA_STREAM_MAXLEN: "5000000"
+      # Must match cdc-service; see the note there (5M entries got Redis OOM-killed).
+      REPLICA_STREAM_MAXLEN: "1000000"
       STATUS_KEY: ct.csv.status
-      # Stall publishing well before the stream would trim anything unconsumed.
-      CSV_STREAM_HIGH_WATER: "2000000"
+      # Stall publishing well before the stream would trim anything unconsumed: the
+      # writers' unread backlog, kept to half of MAXLEN.
+      CSV_STREAM_HIGH_WATER: "500000"
       PUBLISH_CHUNK_ROWS: "5000"
       # Rows each worker sorts in memory at a time. CSV_WORKERS x SORT_CHUNK_ROWS is the
       # knob if the container is OOM-killed.

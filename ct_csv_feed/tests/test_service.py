@@ -283,6 +283,11 @@ def test_day_two_drop_is_picked_up_and_diffed_against_day_one(glob_env):
     svc.adopt(feed)
 
     drop(root, "T_2026-09-30.csv", "K,NAME\n1,a\n2,B\n3,c\n")
+    # The drop must be newer than the baseline adopt just wrote. Written in the same
+    # clock tick it is not, and the test failed about half the time on Windows; in
+    # production a day separates the two.
+    baseline_mtime = os.path.getmtime(svc._baseline_path(feed))
+    os.utime(root / "T_2026-09-30.csv", (baseline_mtime + 1, baseline_mtime + 1))
     assert svc.scan() == 1
 
     assert published_ops(r) == ["U", "I"]

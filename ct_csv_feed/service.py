@@ -24,16 +24,20 @@ Usage:
 See docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md.
 """
 
+import functools
 import glob
 import json
 import logging
+import multiprocessing
 import os
 import shutil
 import signal
 import sys
 import tempfile
 import time
+from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
 from datetime import datetime, timezone
+from typing import Callable
 
 import redis
 
@@ -76,13 +80,25 @@ def business_date(feed: CsvFeed, path: str) -> datetime:
 
 
 class CsvFeedService:
-    def __init__(self, cfg: Config, redis_client, loader: FeedLoader):
+    def __init__(self, cfg: Config, redis_client, loader: FeedLoader | None,
+                 should_run: Callable[[], bool] | None = None):
         self._cfg = cfg
         self._r = redis_client
         self._loader = loader
         self._publisher = Publisher(redis_client, cfg)
         self._last_refresh = 0.0
-        self.running = True
+        self._running = True
+        # In a worker process, the parent's stop Event (see _init_worker): the parent
+        # handles SIGTERM, and every worker stops at its next chunk boundary.
+        self._should_run = should_run
+
+    @property
+    def running(self) -> bool:
+        return self._running and (self._should_run is None or self._should_run())
+
+    @running.setter
+    def running(self, value: bool) -> None:
+        self._running = value
 
     # -- paths ---
 
@@ -289,42 +305,274 @@ class CsvFeedService:
         self._last_refresh = now
         return self._loader.refresh()
 
+    def _size_of(self, feed: CsvFeed) -> int:
+        """Bytes in the feed's current drop; 0 when there is none."""
+        try:
+            return os.path.getsize(self._source_path(feed))
+        except (CSVReadError, OSError):
+            return 0
+
+    def _run_mode(self, feed: CsvFeed, mode: str) -> dict:
+        """The work for one feed, in this process. The pool runs _run_feed instead."""
+        if mode == "process":
+            return self.process(feed)
+        if mode == "adopt":
+            return self.adopt(feed)
+        raise ValueError(f"unknown mode {mode!r}")
+
+    def _select(self, only: str | None) -> list[CsvFeed]:
+        return [f for f in self._loader.snapshot().values()
+                if not only or f.name == only or f.id == only]
+
+    def _dispatcher(self, executor, workers: int, run_fn, stop_event=None,
+                    retry_after_s: float = 0.0) -> "Dispatcher":
+        return Dispatcher(executor, workers, run_fn, self._write_status, self._size_of, stop_event,
+                          retry_after_s=retry_after_s)
+
     def scan(self, only: str | None = None, force: bool = False) -> int:
-        """One pass over every csv feed. Returns how many were processed."""
-        processed = 0
-        for feed in self._loader.snapshot().values():
-            if not self.running:
-                break
-            if only and feed.name != only and feed.id != only:
-                continue
-            try:
-                if not force and not self._needs_run(feed):
-                    continue
-                self.process(feed)
-                processed += 1
-            except Exception as exc:
-                logger.exception("csv feed %s failed", feed.name)
-                self._write_status(feed, action="error", error=str(exc)[:2000])
-        return processed
+        """One pass over every csv feed, in this process. Returns how many succeeded.
+
+        The same Dispatcher as the worker pool, with an executor that runs each feed
+        inline: one code path for ordering, error status and stopping.
+        """
+        needs = (lambda f: True) if force else self._needs_run
+        d = self._dispatcher(InlineExecutor(), 1, self._run_mode)
+        done = d.run_all(self._select(only), "process", needs, should_continue=lambda: self.running)
+        return sum(1 for _, ok, _ in done if ok)
+
+    def _pool(self, stop_event) -> ProcessPoolExecutor:
+        # spawn, not the platform default: fork would copy the parent's Redis connection
+        # into every worker, and Python 3.14 changed the Linux default anyway. Workers
+        # build their own state in _init_worker / _worker_service.
+        ctx = multiprocessing.get_context("spawn")
+        return ProcessPoolExecutor(
+            max_workers=self._cfg.workers, mp_context=ctx,
+            initializer=_init_worker, initargs=(stop_event,),
+        )
+
+    def run_pool(self, feeds: list[CsvFeed], mode: str) -> list[tuple[CsvFeed, bool, object]]:
+        """run-once and adopt: every given feed through the worker pool, largest first;
+        returns (feed, succeeded, result or exception) for each feed that ran."""
+        stop_event = multiprocessing.get_context("spawn").Event()
+        with self._pool(stop_event) as ex:
+            d = self._dispatcher(ex, self._cfg.workers, functools.partial(_run_feed, self._cfg), stop_event)
+            return d.run_all(feeds, mode, lambda f: True, should_continue=lambda: self.running)
 
     def run(self) -> None:
+        """The container's main loop: watch for drops and keep up to CSV_WORKERS feeds
+        running at once, largest file first."""
         os.makedirs(self._cfg.state_dir, exist_ok=True)
         logger.info(
-            "ct-csv-feed watching %s (state=%s, stream=%s)",
-            self._cfg.csv_root, self._cfg.state_dir, self._cfg.replica_stream,
+            "ct-csv-feed watching %s (state=%s, work=%s, workers=%d, stream=%s)",
+            self._cfg.csv_root, self._cfg.state_dir, self._cfg.work_dir,
+            self._cfg.workers, self._cfg.replica_stream,
         )
-        while self.running:
-            self.refresh_feeds()
-            self.scan()
-            # Sleep in slices so SIGTERM is honoured promptly rather than after a
-            # whole scan interval.
-            deadline = time.monotonic() + self._cfg.scan_interval_s
-            while self.running and time.monotonic() < deadline:
-                time.sleep(min(1.0, max(0.0, deadline - time.monotonic())))
+        stop_event = multiprocessing.get_context("spawn").Event()
+        with self._pool(stop_event) as ex:
+            d = self._dispatcher(ex, self._cfg.workers, functools.partial(_run_feed, self._cfg), stop_event,
+                                 retry_after_s=self._cfg.scan_interval_s)
+            next_scan = 0.0
+            while self.running:
+                # Look for new drops every scan interval, and as soon as a worker frees
+                # a slot -- without globbing the drop folder every second.
+                if time.monotonic() >= next_scan or d.any_done():
+                    self.refresh_feeds()
+                    d.tick(list(self._loader.snapshot().values()), self._needs_run)
+                    next_scan = time.monotonic() + self._cfg.scan_interval_s
+                time.sleep(1.0)
+            logger.info("Stopping: %d feed(s) in flight will stop at their next chunk", len(d.in_flight))
+            d.stop()
+            d.drain()
 
     def stop(self, *_):
         logger.info("Shutting down; will finish the current chunk and stop")
         self.running = False
+
+
+# -- the dispatcher ---
+
+
+class InlineExecutor:
+    """An executor that runs each task at submit time, in this process. Lets scan() and
+    the tests use the Dispatcher without processes."""
+
+    def submit(self, fn, *args, **kwargs) -> Future:
+        fut: Future = Future()
+        try:
+            fut.set_result(fn(*args, **kwargs))
+        except BaseException as exc:  # noqa: BLE001 -- handed to the dispatcher, as a pool would
+            fut.set_exception(exc)
+        return fut
+
+
+class Dispatcher:
+    """Keeps up to `workers` feeds running, largest drop first, never one feed twice.
+
+    Knows nothing about processes: `executor` is a ProcessPoolExecutor in the service,
+    an InlineExecutor in scan(), and a fake in the tests. `run_fn(feed, mode)` is the
+    work; its exceptions become an `error` status entry, exactly as scan() wrote them
+    before the pool existed.
+    """
+
+    def __init__(self, executor, workers: int, run_fn, write_status, size_of, stop_event=None,
+                 retry_after_s: float = 0.0, clock=time.monotonic):
+        self._ex = executor
+        self._slots = workers
+        self._run_fn = run_fn
+        self._write_status = write_status
+        self._size_of = size_of
+        self._stop_event = stop_event
+        self._stopping = False
+        # A failed feed keeps its old baseline, so it still "needs a run". Without a
+        # back-off, a feed that fails at once (not seeded, a bad file) would be
+        # resubmitted every time a slot frees -- every second in run(). Wait one scan
+        # interval, as the serial service did.
+        self._retry_after_s = retry_after_s
+        self._clock = clock
+        self._not_before: dict[str, float] = {}
+        self.in_flight: dict[str, tuple[CsvFeed, Future, str]] = {}
+        self.finished: list[tuple[CsvFeed, bool, object]] = []
+
+    @property
+    def free_slots(self) -> int:
+        return self._slots - len(self.in_flight)
+
+    def any_done(self) -> bool:
+        return any(fut.done() for _, fut, _ in self.in_flight.values())
+
+    def submit(self, feed: CsvFeed, mode: str = "process") -> None:
+        if feed.id in self.in_flight:
+            raise RuntimeError(f"{feed.name} is already in flight")
+        self.in_flight[feed.id] = (feed, self._ex.submit(self._run_fn, feed, mode), mode)
+
+    def _record(self, feed: CsvFeed, fut: Future, mode: str) -> None:
+        exc = fut.exception()
+        if exc is None:
+            result = fut.result()
+            logger.info("%s %s: %s", feed.name, mode, result)
+            self.finished.append((feed, True, result))
+            return
+        logger.error("csv feed %s failed (%s): %s", feed.name, mode, exc, exc_info=exc)
+        self._write_status(feed, action="error", error=str(exc)[:2000])
+        self.finished.append((feed, False, exc))
+        if self._retry_after_s:
+            self._not_before[feed.id] = self._clock() + self._retry_after_s
+
+    def collect(self) -> int:
+        """Record every finished future and free its slot. Returns how many finished."""
+        done = [fid for fid, (_, fut, _) in self.in_flight.items() if fut.done()]
+        for fid in done:
+            feed, fut, mode = self.in_flight.pop(fid)
+            self._record(feed, fut, mode)
+        return len(done)
+
+    def _pending(self, feeds: list[CsvFeed], needs_run) -> list[CsvFeed]:
+        pending = []
+        now = self._clock()
+        for feed in feeds:
+            if feed.id in self.in_flight or self._not_before.get(feed.id, 0.0) > now:
+                continue
+            try:
+                if needs_run(feed):
+                    pending.append(feed)
+            except Exception as exc:  # noqa: BLE001 -- one bad feed must not stop the rest
+                logger.exception("csv feed %s: could not check for a new drop", feed.name)
+                self._write_status(feed, action="error", error=str(exc)[:2000])
+        # Largest drop first: the big tables start at once and the small ones fill the
+        # other slots, so a run ends when its largest table ends, not after it.
+        pending.sort(key=self._size_of, reverse=True)
+        return pending
+
+    def tick(self, feeds: list[CsvFeed], needs_run, mode: str = "process") -> list[CsvFeed]:
+        """Collect finished feeds, then start pending ones while slots are free."""
+        self.collect()
+        if self._stopping:
+            return []
+        submitted = []
+        for feed in self._pending(feeds, needs_run):
+            if self.free_slots <= 0:
+                break
+            self.submit(feed, mode)
+            submitted.append(feed)
+        return submitted
+
+    def run_all(self, feeds: list[CsvFeed], mode: str, needs_run, should_continue=lambda: True):
+        """Run every feed that needs it, refilling slots as feeds finish, and wait for
+        all of them. Stops submitting when should_continue turns false."""
+        queue = self._pending(feeds, needs_run)
+        start = len(self.finished)
+        while queue or self.in_flight:
+            if not should_continue():
+                self.stop()
+            while queue and self.free_slots > 0 and not self._stopping:
+                self.submit(queue.pop(0), mode)
+            if not self.in_flight:
+                break
+            wait([fut for _, fut, _ in self.in_flight.values()], return_when=FIRST_COMPLETED)
+            self.collect()
+        return self.finished[start:]
+
+    def stop(self) -> None:
+        """Submit nothing more, and tell running workers to stop at their next chunk."""
+        self._stopping = True
+        if self._stop_event is not None:
+            self._stop_event.set()
+
+    def drain(self) -> None:
+        """Wait for every feed in flight and record it."""
+        if self.in_flight:
+            wait([fut for _, fut, _ in self.in_flight.values()])
+        self.collect()
+
+
+# -- worker processes ---
+
+LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
+
+# Per worker process. A spawned worker imports this module fresh, so these start empty
+# in each one; the dict is keyed by pid so a test can stand in for several processes.
+_STOP = None
+_SERVICES: dict[int, CsvFeedService] = {}
+
+
+def _init_worker(stop_event) -> None:
+    """Runs once in each worker process as it starts."""
+    global _STOP
+    # The parent alone handles SIGTERM and Ctrl-C, and stops the workers through the
+    # Event; a worker that died on the signal itself would lose its chunk boundary.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    _STOP = stop_event
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
+                        format=LOG_FORMAT.replace("[%(name)s]", "[%(name)s pid=%(process)d]"))
+
+
+def _worker_should_run() -> bool:
+    return _STOP is None or not _STOP.is_set()
+
+
+def _worker_service(cfg: Config) -> CsvFeedService:
+    """This process's service: its own Redis client and publisher, built on first use."""
+    pid = os.getpid()
+    svc = _SERVICES.get(pid)
+    if svc is None:
+        svc = CsvFeedService(cfg, redis.from_url(cfg.redis_url, decode_responses=True),
+                             loader=None, should_run=_worker_should_run)
+        _SERVICES[pid] = svc
+    return svc
+
+
+def _run_feed(cfg: Config, feed: CsvFeed, mode: str) -> dict:
+    """The pool's task: process or adopt one feed in this worker process. Returns the
+    status dict or raises; the dispatcher in the parent records either."""
+    if mode not in ("process", "adopt"):
+        raise ValueError(f"unknown mode {mode!r}")
+    return _worker_service(cfg)._run_mode(feed, mode)
+
+
+def _ping() -> tuple[int, bool]:
+    """(pid, initializer ran) -- for the spawn smoke test."""
+    return os.getpid(), _STOP is not None
 
 
 def build(cfg: Config) -> CsvFeedService:
@@ -334,10 +582,7 @@ def build(cfg: Config) -> CsvFeedService:
 
 
 def main(argv: list[str]) -> int:
-    logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO"),
-        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
-    )
+    logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"), format=LOG_FORMAT)
     cfg = Config()
     os.makedirs(cfg.state_dir, exist_ok=True)
     os.makedirs(cfg.work_dir, exist_ok=True)
@@ -358,21 +603,26 @@ def main(argv: list[str]) -> int:
         return 2
 
     if command == "run-once":
-        count = svc.scan(only=target, force=True)
-        logger.info("run-once processed %d feed(s)", count)
-        return 0
+        feeds = svc._select(target)
+        if target and not feeds:
+            logger.error("No csv feed matches %r", target)
+            return 2
+        done = svc.run_pool(feeds, "process")
+        ok = sum(1 for _, succeeded, _ in done if succeeded)
+        logger.info("run-once processed %d feed(s), %d failed", ok, len(done) - ok)
+        return 0 if ok == len(done) else 1
 
     if command == "adopt":
-        feeds = [f for f in svc._loader.snapshot().values() if not target or f.name == target or f.id == target]
+        feeds = svc._select(target)
         if not feeds:
             logger.error("No csv feed matches %r", target)
             return 2
-        for feed in feeds:
-            try:
-                svc.adopt(feed)
-            except Exception:
-                logger.exception("adopt failed for %s", feed.name)
-                return 1
+        # Every feed is attempted; a failure no longer stops the rest (plan P9).
+        done = svc.run_pool(feeds, "adopt")
+        failed = [f.name for f, succeeded, _ in done if not succeeded]
+        if failed:
+            logger.error("adopt failed for %s", ", ".join(failed))
+            return 1
         return 0
 
     logger.error("Unknown command %r. Use: watch | run-once [FEED] | adopt [FEED]", command)

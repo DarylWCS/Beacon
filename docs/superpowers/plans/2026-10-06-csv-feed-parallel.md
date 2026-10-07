@@ -1,6 +1,6 @@
 # CSV Feed Service — Parallel Feeds and Faster Disk — Implementation Plan
 
-> Steps use checkbox (`- [ ]`) syntax. Nothing in this plan has been implemented yet.
+> Steps use checkbox (`- [ ]`) syntax. Tasks 1-9 were built on 2026-10-07 (see the implementation record at the end); Task 10, the rollout, is open.
 
 **Goal:** Process the CSV feeds in a pool of worker processes, largest file first. Keep sort chunks, staging and merged files on container-local disk. Skip the baseline merge when no row went missing. Show running feeds in `ct.csv.status`.
 
@@ -64,15 +64,15 @@
 
 ### Task 1: configuration
 
-- [ ] `Config.workers: int` from `CSV_WORKERS`, default `3`; `ValueError` below 1.
-- [ ] `Config.work_dir: str` from `CSV_WORK_DIR`, default `/work`.
-- [ ] `__post_init__`: refuse `work_dir` equal to, inside, or containing `state_dir` or `csv_root`, compared as resolved absolute paths (P5).
-- [ ] Tests (`test_service.py` or a small `test_config.py`): defaults; `CSV_WORKERS=0` refused; `CSV_WORK_DIR=<state_dir>`, `<state_dir>/x` and a parent of `state_dir` each refused.
+- [x] `Config.workers: int` from `CSV_WORKERS`, default `3`; `ValueError` below 1.
+- [x] `Config.work_dir: str` from `CSV_WORK_DIR`, default `/work`.
+- [x] `__post_init__`: refuse `work_dir` equal to, inside, or containing `state_dir` or `csv_root`, compared as resolved absolute paths (P5).
+- [x] Tests (`test_service.py` or a small `test_config.py`): defaults; `CSV_WORKERS=0` refused; `CSV_WORK_DIR=<state_dir>`, `<state_dir>/x` and a parent of `state_dir` each refused.
 
 ### Task 2: cross-device promote (`reader.py`)
 
-- [ ] `promote_baseline(staging, baseline)`: try `os.replace`; on `OSError` with `errno.EXDEV`, copy to `baseline + ".tmp"` with `shutil.copyfile`, open and fsync it, `os.replace(tmp, baseline)`, then remove `staging`. On any failure during the fallback, remove the `.tmp` and re-raise. Other `OSError`s propagate unchanged.
-- [ ] Tests (`test_reader.py`), with a monkeypatched `os.replace` that raises `OSError(errno.EXDEV, …)` on the first call from a different directory:
+- [x] `promote_baseline(staging, baseline)`: try `os.replace`; on `OSError` with `errno.EXDEV`, copy to `baseline + ".tmp"` with `shutil.copyfile`, open and fsync it, `os.replace(tmp, baseline)`, then remove `staging`. On any failure during the fallback, remove the `.tmp` and re-raise. Other `OSError`s propagate unchanged.
+- [x] Tests (`test_reader.py`), with a monkeypatched `os.replace` that raises `OSError(errno.EXDEV, …)` on the first call from a different directory:
   - the baseline lands intact (same lines as staging) and `<baseline>.tmp` is gone;
   - the staging file is removed;
   - the new baseline's mtime is not older than the staging file's (P7);
@@ -82,37 +82,37 @@
 
 ### Task 3: temporary files to `work_dir` (`service.py`)
 
-- [ ] `_staging_path` → `work_dir/<slug>.staging.jsonl`; the merged file stays `staging + ".merged"`, so it lands in `work_dir` too.
-- [ ] Both `tempfile.TemporaryDirectory(dir=…)` calls (in `adopt` and `process`) use `work_dir`.
-- [ ] `_baseline_path` unchanged (`state_dir`).
-- [ ] `startup_cleanup()`: create `work_dir`; empty it; remove the leftover patterns from `state_dir` (P6). Called once from `main()` before any feed runs, never from workers.
-- [ ] Tests (`test_service.py`):
+- [x] `_staging_path` → `work_dir/<slug>.staging.jsonl`; the merged file stays `staging + ".merged"`, so it lands in `work_dir` too.
+- [x] Both `tempfile.TemporaryDirectory(dir=…)` calls (in `adopt` and `process`) use `work_dir`.
+- [x] `_baseline_path` unchanged (`state_dir`).
+- [x] `startup_cleanup()`: create `work_dir`; empty it; remove the leftover patterns from `state_dir` (P6). Called once from `main()` before any feed runs, never from workers.
+- [x] Tests (`test_service.py`):
   - after `process`, `state_dir` contains only `*.baseline.jsonl`;
   - a staging file appears in `work_dir` during the run (spy on `stage_snapshot`);
   - `startup_cleanup` removes leftover staging, merged, `.tmp` and `tmp*` directories from `state_dir` and leaves baselines, and empties `work_dir`.
 
 ### Task 4: skip the merge when nothing went missing
 
-- [ ] In `process()`, keep mode: if `stats.deletes == 0`, `promote_baseline(staging, baseline)`; else merge as today.
-- [ ] The log line prints `missing_kept=N` in keep mode, instead of the `DiffStats` default `deletes=N`. The status entry is unchanged.
-- [ ] Tests (`test_service.py`), patching `service.merge_baseline` with a spy:
+- [x] In `process()`, keep mode: if `stats.deletes == 0`, `promote_baseline(staging, baseline)`; else merge as today.
+- [x] The log line prints `missing_kept=N` in keep mode, instead of the `DiffStats` default `deletes=N`. The status entry is unchanged.
+- [x] Tests (`test_service.py`), patching `service.merge_baseline` with a spy:
   - keep mode, today contains every baseline row (inserts and updates only): the spy is not called, and the baseline equals the staging content;
   - keep mode, a row missing from today: the spy is called once, and the baseline is the union (the existing `test_keep_mode_baseline_is_everything_seen` still passes);
   - delete mode: the spy is never called.
 
 ### Task 5: running status
 
-- [ ] `_write_status(feed, action="running", started_at=<iso>, file=<basename>)` at the start of `process()` and `adopt()`, after the source file resolves.
-- [ ] Test: with a publisher stub that records `r.hashes` at its first call, the feed's status is `running` mid-run and `publish` after.
+- [x] `_write_status(feed, action="running", started_at=<iso>, file=<basename>)` at the start of `process()` and `adopt()`, after the source file resolves.
+- [x] Test: with a publisher stub that records `r.hashes` at its first call, the feed's status is `running` mid-run and `publish` after.
 
 ### Task 6: worker entry point and per-process state
 
-- [ ] Module-level `_WORKER: dict[int, CsvFeedService]` and `_STOP: Event | None`.
-- [ ] `_init_worker(stop_event, cfg)`: ignore SIGINT and SIGTERM (P3); store the Event.
-- [ ] `_worker_service(cfg) -> CsvFeedService`: build once per `os.getpid()` with `redis.from_url(cfg.redis_url, decode_responses=True)` and no loader; its `running` is a property reading `not _STOP.is_set()` when `_STOP` is set.
-- [ ] `_run_feed(cfg, feed, mode) -> dict`: `mode` is `"process"` or `"adopt"`; returns the method's dict and lets exceptions propagate (the dispatcher records them).
-- [ ] `CsvFeedService.running` becomes a property backed by a callable, so the parent (flag) and workers (Event) share one code path.
-- [ ] Tests (`test_worker.py`), with `redis.from_url` monkeypatched to a factory that returns a new fake per call:
+- [x] Module-level `_WORKER: dict[int, CsvFeedService]` and `_STOP: Event | None`.
+- [x] `_init_worker(stop_event, cfg)`: ignore SIGINT and SIGTERM (P3); store the Event.
+- [x] `_worker_service(cfg) -> CsvFeedService`: build once per `os.getpid()` with `redis.from_url(cfg.redis_url, decode_responses=True)` and no loader; its `running` is a property reading `not _STOP.is_set()` when `_STOP` is set.
+- [x] `_run_feed(cfg, feed, mode) -> dict`: `mode` is `"process"` or `"adopt"`; returns the method's dict and lets exceptions propagate (the dispatcher records them).
+- [x] `CsvFeedService.running` becomes a property backed by a callable, so the parent (flag) and workers (Event) share one code path.
+- [x] Tests (`test_worker.py`), with `redis.from_url` monkeypatched to a factory that returns a new fake per call:
   - two calls under the same pid return the same service and client; the factory is called once;
   - a different `os.getpid()` (monkeypatched) gets a new service and a new client;
   - `running` turns false when the Event is set;
@@ -122,15 +122,15 @@
 
 ### Task 7: dispatcher
 
-- [ ] `Dispatcher(executor_factory, workers, size_of, submit_fn)`, separated from `CsvFeedService`, so tests can drive it with a fake executor and fake futures:
+- [x] `Dispatcher(executor_factory, workers, size_of, submit_fn)`, separated from `CsvFeedService`, so tests can drive it with a fake executor and fake futures:
   - `tick(feeds, needs_run)`: collect done futures (log result; on exception, write `error` status exactly as `scan()` does now); build pending = not in flight and `needs_run`; sort by `size_of(feed)` descending (missing file = size 0, last); submit while slots are free and not stopping. Returns the feeds submitted.
   - `stop()`: no more submissions; set the Event.
   - `drain()`: wait for every in-flight future, recording results.
-- [ ] `size_of(feed)`: `os.path.getsize(resolve_snapshot(...))`, 0 on `CSVReadError` or `OSError`.
-- [ ] `CsvFeedService.run()` becomes: startup cleanup is done in `main`; create the spawn pool with the initializer; loop `refresh_feeds()`, `dispatcher.tick(…)`, sleep in 1 s slices; on stop, `dispatcher.stop()` then `drain()`, then shut the pool down.
-- [ ] `run-once [FEED]`: submit every matching feed (force, ignoring mtimes) through the same dispatcher, then `drain()`. `adopt [FEED]`: same with `mode="adopt"`; exit 1 if any failed (P9).
-- [ ] Keep one code path. `scan()` becomes a thin wrapper that runs the dispatcher with an in-process synchronous executor. The existing `test_scan_*` tests then exercise the same logic as production, and `CSV_WORKERS=1` is just a pool of one.
-- [ ] Tests (`test_dispatcher.py`) with a `FakeExecutor` whose `submit` returns controllable futures:
+- [x] `size_of(feed)`: `os.path.getsize(resolve_snapshot(...))`, 0 on `CSVReadError` or `OSError`.
+- [x] `CsvFeedService.run()` becomes: startup cleanup is done in `main`; create the spawn pool with the initializer; loop `refresh_feeds()`, `dispatcher.tick(…)`, sleep in 1 s slices; on stop, `dispatcher.stop()` then `drain()`, then shut the pool down.
+- [x] `run-once [FEED]`: submit every matching feed (force, ignoring mtimes) through the same dispatcher, then `drain()`. `adopt [FEED]`: same with `mode="adopt"`; exit 1 if any failed (P9).
+- [x] Keep one code path. `scan()` becomes a thin wrapper that runs the dispatcher with an in-process synchronous executor. The existing `test_scan_*` tests then exercise the same logic as production, and `CSV_WORKERS=1` is just a pool of one.
+- [x] Tests (`test_dispatcher.py`) with a `FakeExecutor` whose `submit` returns controllable futures:
   - 2 slots, 5 pending with sizes 10, 50, 30, 40, 20: submits the 50 and 40 feeds first;
   - a feed already in flight is never submitted again, even though `needs_run` is still true for it;
   - completing one future frees a slot: the next tick submits the next largest (30);
@@ -142,21 +142,21 @@
 
 ### Task 8: compose and docs
 
-- [ ] `docker-compose.yml`, `ct-csv-feed`: `CSV_WORKERS: "3"`, `CSV_WORK_DIR: /work`, volume `ct-csv-work:/work` beside the existing bind mount, `mem_limit: 6g`; add `ct-csv-work:` under the top-level `volumes:`. Comment the disk (about 3 × 3 × JSON size of the largest tables in flight) and memory knobs.
-- [ ] `data/csv/README.md`: `.state/` holds only `*.baseline.jsonl`; staging and sort files are in the container's `/work`; disk sizing; `CSV_WORKERS=2` if short of disk or memory.
-- [ ] `docs/docker-services.md`: the `ct-csv-feed` entry gains the worker pool, `/work`, disk and memory notes, and the Docker Desktop resource checks (P12, P13).
-- [ ] `docker compose config -q` passes.
+- [x] `docker-compose.yml`, `ct-csv-feed`: `CSV_WORKERS: "3"`, `CSV_WORK_DIR: /work`, volume `ct-csv-work:/work` beside the existing bind mount, `mem_limit: 6g`; add `ct-csv-work:` under the top-level `volumes:`. Comment the disk (about 3 × 3 × JSON size of the largest tables in flight) and memory knobs.
+- [x] `data/csv/README.md`: `.state/` holds only `*.baseline.jsonl`; staging and sort files are in the container's `/work`; disk sizing; `CSV_WORKERS=2` if short of disk or memory.
+- [x] `docs/docker-services.md`: the `ct-csv-feed` entry gains the worker pool, `/work`, disk and memory notes, and the Docker Desktop resource checks (P12, P13).
+- [x] `docker compose config -q` passes.
 
 ### Task 9: run the tests
 
-- [ ] Locally: `pytest -q ct_csv_feed/tests` (scratch venv from `requirements.txt`). Expected: the 113 existing tests and the new ones pass, with the `slow` spawn test included.
-- [ ] Container Python, matching production:
+- [x] Locally: `pytest -q ct_csv_feed/tests` (scratch venv from `requirements.txt`). Expected: the 113 existing tests and the new ones pass, with the `slow` spawn test included.
+- [x] Container Python, matching production:
   ```
   docker run --rm -v "${PWD}/ct_csv_feed:/app" -w /app python:3.12-slim \
     sh -c "pip install -q -r requirements.txt && python -m pytest -q tests"
   ```
-- [ ] `test_publisher.py` (envelope tests) passes unchanged, which is the check that the `ct.replica` format did not move.
-- [ ] `git diff --stat` shows nothing under `ct_replica_writer/` and no change to `build_message`.
+- [x] `test_publisher.py` (envelope tests) passes unchanged, which is the check that the `ct.replica` format did not move.
+- [x] `git diff --stat` shows nothing under `ct_replica_writer/` and no change to `build_message`.
 
 ### Task 10: rollout (after review, not part of the code change)
 
@@ -178,3 +178,24 @@ Tasks 1 → 2 → 3 → 4 → 5 are independent of the pool and can be reviewed 
 - **Disk in Docker Desktop's VM.** Three of the largest tables in flight can need up to 24 GB in `/work`, as JSON chunks, staging and merged files. Mitigation: largest-first ordering puts the three biggest together at the start, so the check in Task 10 is the real test. `CSV_WORKERS=2` is the fallback.
 - **Behaviour change for `adopt`.** It now attempts every feed rather than stopping at the first failure (P9).
 - **Empty baselines.** 39 of the 117 baselines are 0 bytes. That is likely tables with header-only CSVs, but worth confirming separately; this change does not touch it.
+
+---
+
+## Implementation record (2026-10-07)
+
+Built on branch `feat/csv-feed-parallel`, one commit per task group.
+
+| Task | Commit | Notes |
+|---|---|---|
+| 1 Config | `de80866` | Also fixed `test_day_two_drop_is_picked_up_and_diffed_against_day_one`: it failed about half the time on Windows because the drop and the adopted baseline could share a clock tick. The test now stamps the drop a second later; the service is unchanged. |
+| 2 Cross-device promote | `dc51737` | |
+| 3-5 Work dir, merge skip, running status | `4a8c670` | Startup cleanup runs only for `watch`, not for `run-once` or `adopt`: one started with `docker compose exec` beside the running service must not delete its files. |
+| 6-7 Workers and dispatcher | `21ce80c` | **Added: a failed feed waits one scan interval before it is retried.** A failed feed keeps its old baseline, so it still needs a run, and slots now refill as soon as a feed finishes: without the back-off, a feed that fails at once (not seeded, a bad file) would be resubmitted every second. The watch loop re-checks the drop folder each scan interval or when a worker finishes, not every second. `run-once` now exits 1 when any feed failed (it always returned 0). |
+| 8 Compose and docs | `7f2f807` | `docs/docker-services.md` had no `ct-csv-feed` section; one was added. |
+| 9 Tests | — | **155 pass** locally (Python 3.14) and in `python:3.12-slim` with `ct_replica_writer` mounted, so the four envelope tests ran against the real decoder (without it they skip). No change under `ct_replica_writer/` or to `publisher.py`, `diff.py`, `sequence.py`, `feeds.py`. The image builds and imports. |
+
+New tests: `test_config.py` (6), `test_dispatcher.py` (11), `test_worker.py` (6, including a real spawn pool of two), and in `test_reader.py` (5) and `test_service.py` (13).
+
+Docker Desktop on the dev PC: 12.4 GB memory, 16 CPUs (enough for `mem_limit: 6g`). Its disk limit was not checked; see Task 10.
+
+**Open: Task 10, the rollout.** It restarts `ct-csv-feed`, which interrupts any feed in flight; by design that feed's baseline does not advance, so it is redone on the next run.

@@ -92,11 +92,12 @@ services:
       CLICKHOUSE_PASSWORD: ct_local_pw
       CLICKHOUSE_DATABASE: ct_events
       CLICKHOUSE_SECURE: "false"
-      # Beacon assistant: a separate read-only ClickHouse user (clickhouse/users.d/ct-ai-user.xml)
-      # with hard caps and a three-database allowlist. Model-authored SQL only ever runs as this
+      # Beacon assistant: a separate read-only ClickHouse user (clickhouse/access/ct_ai_user.sql)
+      # with hard caps and a database allowlist. Model-authored SQL only ever runs as this
       # user, never as `ct` above.
       CLICKHOUSE_AI_USER: ct_ai
-      CLICKHOUSE_AI_PASSWORD: ct_ai_local_pw
+      # From .env (a strong value, also used on ClickHouse Cloud); the default matches the local access file.
+      CLICKHOUSE_AI_PASSWORD: ${CLICKHOUSE_AI_PASSWORD:-ct_ai_local_pw}
       # Measure views: ct_metric_builder (clickhouse/access/ct_metric_builder.sql) builds
       # ct_reporting.kv_<id> and the ct_metric pre-aggregation tables, and is their definer.
       CLICKHOUSE_BUILDER_USER: ct_metric_builder

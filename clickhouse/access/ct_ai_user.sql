@@ -23,6 +23,14 @@ CREATE SETTINGS PROFILE IF NOT EXISTS ct_ai_profile SETTINGS
     max_rows_to_read = 500000000,
     max_bytes_to_read = 20000000000;
 
+-- The password below is only the local default. ct-api uses CLICKHOUSE_AI_PASSWORD from
+-- the repo-root .env when it is set (a strong value since 2026-10-09), and the user must
+-- have that password on every server Beacon reaches, local and ClickHouse Cloud. On
+-- Cloud, apply this file as `default` with the password swapped in:
+--   CREATE USER ct_ai IDENTIFIED WITH sha256_password BY '<value from .env>' ...
+--   ALTER USER ct_ai IDENTIFIED WITH sha256_password BY '<value from .env>';
+-- Never put the .env value in this file. Without the user, every assistant preview and
+-- query card fails with code 516 (authentication failed).
 CREATE USER IF NOT EXISTS ct_ai
     IDENTIFIED WITH plaintext_password BY 'ct_ai_local_pw'
     SETTINGS PROFILE ct_ai_profile;
@@ -45,8 +53,11 @@ REVOKE ALL ON default.* FROM ct_ai;
 -- which reads ct_reporting.kv_<id>; ct_app_reader (reporting step 50) grants exactly that.
 GRANT ct_app_reader TO ct_ai;
 
--- Query cache for metric previews: the same card query the dashboards run. ct_ai is
--- readonly = 1 and may not set these per query, so they live in its profile.
+-- No query cache in this profile. Newer ClickHouse (Cloud, 2026-10) refuses
+-- use_query_cache together with result_overflow_mode = 'break' (code 731, on every query
+-- including SELECT 1), and 'break' is the one that matters: a capped result instead of
+-- an error. An earlier revision set use_query_cache here; this statement removes it on
+-- servers that still have it (ALTER ... SETTINGS replaces the whole list).
 ALTER SETTINGS PROFILE ct_ai_profile SETTINGS
     readonly = 1,
     max_execution_time = 15,
@@ -54,7 +65,4 @@ ALTER SETTINGS PROFILE ct_ai_profile SETTINGS
     result_overflow_mode = 'break',
     max_memory_usage = 2000000000,
     max_rows_to_read = 500000000,
-    max_bytes_to_read = 20000000000,
-    use_query_cache = 1,
-    query_cache_ttl = 30,
-    query_cache_share_between_users = 1;
+    max_bytes_to_read = 20000000000;

@@ -64,8 +64,11 @@ def connect(cfg, target: ClickHouseTarget | None = None):
         # A 20,000-row JSONEachRow batch of a wide table is tens of MB; over a slow or
         # flaky uplink to ClickHouse Cloud the default socket timeout tripped mid-upload
         # ("The write operation timed out", 4 Oct 2026) and the batch retried for ever.
+        # urllib3 sends the request body under the *connect* timeout, not the read one,
+        # so connect_timeout must be as generous as send_receive_timeout or a slow
+        # upload still dies at 30s and the retried batch only grows (9 Oct 2026).
         send_receive_timeout=int(os.getenv("CLICKHOUSE_TIMEOUT_S", "900")),
-        connect_timeout=30,
+        connect_timeout=int(os.getenv("CLICKHOUSE_TIMEOUT_S", "900")),
     )
 
 

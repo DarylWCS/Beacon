@@ -23,6 +23,7 @@ def test_override_used_when_set(monkeypatch):
     clickhouse._get_client()
     assert captured["host"] == "cloud.example"
     assert captured["secure"] is True
+    assert captured["autogenerate_session_id"] is False    # cards query in parallel
 
 
 def test_env_used_when_override_cleared(monkeypatch):
@@ -33,3 +34,4 @@ def test_env_used_when_override_cleared(monkeypatch):
     clickhouse.set_clickhouse_params(None)
     clickhouse._get_client()
     assert captured["host"] == "clickhouse"
+    assert captured["autogenerate_session_id"] is False

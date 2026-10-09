@@ -25,11 +25,15 @@ def set_clickhouse_params(params: dict | None) -> None:
     _get_client.cache_clear()
 
 
+# No session: a session admits one query at a time, and cards refresh in parallel
+# ("Attempt to execute concurrent queries within the same session"). Nothing here
+# relies on session state, and without one the client is safe across threads.
 @lru_cache(maxsize=1)
 def _get_client():
     if _override is not None:
-        return clickhouse_connect.get_client(**_override)
+        return clickhouse_connect.get_client(**_override, autogenerate_session_id=False)
     return clickhouse_connect.get_client(
+        autogenerate_session_id=False,
         host=os.getenv("CLICKHOUSE_HOST", "clickhouse"),
         port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
         username=os.getenv("CLICKHOUSE_USER", "ct"),

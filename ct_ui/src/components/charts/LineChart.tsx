@@ -11,9 +11,11 @@ function niceMax(v: number): number {
 }
 
 export function LineChart({
-  labels, series, yfmt = (v) => String(v), sparse = false, height = 190,
+  labels, series, yfmt = (v) => String(v), sparse = false, height = 190, tipLabels,
 }: {
   labels: (string | number)[]
+  /** Fuller labels for the tooltip; the axis labels otherwise. */
+  tipLabels?: string[]
   series: SeriesItem[]
   yfmt?: (v: number) => string
   sparse?: boolean
@@ -66,11 +68,11 @@ export function LineChart({
         ))}
         {series.map((s, si) => {
           const d = s.values.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
-          const col = s.accent ? ACCENT : 'var(--gray-300)'
+          const col = s.color ?? (s.accent ? ACCENT : 'var(--gray-300)')
           return (
             <g key={si}>
               {s.accent && <path d={d + ` L ${x(n - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill={`url(#${fillId})`} />}
-              <path d={d} fill="none" stroke={col} strokeWidth={s.accent ? 2.4 : 1.6}
+              <path d={d} fill="none" stroke={col} strokeWidth={s.accent ? 2.4 : s.color ? 2 : 1.6}
                 strokeDasharray={s.dashed ? '4 4' : 'none'} strokeLinecap="round" strokeLinejoin="round" />
             </g>
           )
@@ -78,7 +80,7 @@ export function LineChart({
         {hover != null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--accent)" strokeWidth="1" strokeOpacity="0.35" />
-            {series.map((s, si) => <circle key={si} cx={x(hover)} cy={y(s.values[hover])} r="3.5" fill="var(--surface)" stroke={s.accent ? ACCENT : 'var(--gray-400)'} strokeWidth="2" />)}
+            {series.map((s, si) => <circle key={si} cx={x(hover)} cy={y(s.values[hover])} r="3.5" fill="var(--surface)" stroke={s.color ?? (s.accent ? ACCENT : 'var(--gray-400)')} strokeWidth="2" />)}
           </g>
         )}
       </svg>
@@ -86,7 +88,7 @@ export function LineChart({
         <div style={{ position: 'absolute', left: Math.min(Math.max(x(hover) - 60, 4), w - 124), top: 4,
           background: 'var(--gray-900)', color: '#fff', padding: '7px 10px', borderRadius: 8,
           fontSize: 11, pointerEvents: 'none', boxShadow: 'var(--shadow-pop)', minWidth: 96 }}>
-          <div style={{ opacity: 0.6, marginBottom: 3, fontFamily: 'var(--font-mono)' }}>{labels[hover]}</div>
+          <div style={{ opacity: 0.6, marginBottom: 3, fontFamily: 'var(--font-mono)' }}>{tipLabels?.[hover] ?? labels[hover]}</div>
           {series.map((s, si) => (
             <div key={si} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
               <span style={{ opacity: 0.8 }}>{s.name}</span>
@@ -95,10 +97,10 @@ export function LineChart({
           ))}
         </div>
       )}
-      <div style={{ display: 'flex', gap: 14, marginTop: 6, paddingLeft: 40 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 6, paddingLeft: 40 }}>
         {series.map((s, si) => (
           <div key={si} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-soft)' }}>
-            <span style={{ width: 14, height: 0, borderTop: `2px ${s.dashed ? 'dashed' : 'solid'} ${s.accent ? 'var(--accent)' : 'var(--gray-300)'}` }} />
+            <span style={{ width: 14, height: 0, borderTop: `2px ${s.dashed ? 'dashed' : 'solid'} ${s.color ?? (s.accent ? 'var(--accent)' : 'var(--gray-300)')}` }} />
             {s.name}
           </div>
         ))}

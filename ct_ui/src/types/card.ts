@@ -7,8 +7,12 @@ export interface KpiData {
   /** Threshold colour for the value, from the metric's thresholds. */
   rag?: Rag | null
 }
-export interface SeriesItem { name: string; values: number[]; accent?: boolean; dashed?: boolean }
-export interface LineData { labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean }
+export interface SeriesItem { name: string; values: number[]; accent?: boolean; dashed?: boolean; color?: string }
+export interface LineData {
+  labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean
+  /** Fuller labels for the hover tooltip; the axis labels otherwise. */
+  tipLabels?: string[]
+}
 export interface BarData { labels: string[]; values: number[]; yfmt?: string; accent?: number }
 export interface DonutSegment { name: string; value: number }
 export interface DonutData { segments: DonutSegment[] }
@@ -20,7 +24,11 @@ export interface FormData { submitLabel: string; fields: FormField[] }
 
 export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData
 
-export interface MetricBinding { metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string }
+export interface MetricBinding {
+  metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string
+  /** Breakdown -> value: the card shows the metric for these values only. */
+  filters?: Record<string, string> | null
+}
 
 /** How a chart reads a stored-query result; every field optional (server convention otherwise). */
 export interface QueryShape {
@@ -34,6 +42,10 @@ export interface MetricValue {
   value?: number | null; delta?: number; delta_label?: string; spark?: number[]
   bucket_labels?: string[]
   groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[] }
+  /** One series per group: a line card with a group_by. */
+  series?: { name: string; values: number[] }[]
+  /** The filters applied, keyed by breakdown column. */
+  filters?: Record<string, string>
   /** The last bucket is still in progress (the window includes "now"). */
   partial_last_bucket?: boolean
   /** When the slowest of the metric's measures last refreshed, warehouse-local time. */
@@ -55,7 +67,8 @@ export interface Card {
   title: string
   subtitle?: string | null
   icon?: string | null
-  span: 1 | 2
+  /** Columns of the 4-column board grid. */
+  span: 1 | 2 | 3 | 4
   position: number
   data: CardData
   metric_binding?: MetricBinding | null

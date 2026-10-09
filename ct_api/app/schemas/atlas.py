@@ -8,6 +8,8 @@ class MetricBinding(BaseModel):
     bucket: str
     good: Literal["up", "down"] = "up"
     group_by: str | None = None
+    # {breakdown: value}: the card shows the metric for these values only.
+    filters: dict[str, str] | None = None
 
 
 class TableCol(BaseModel):
@@ -108,7 +110,7 @@ class CardUpdate(BaseModel):
     type: Literal["kpi", "line", "bar", "donut", "table"] | None = None
     title: str | None = None
     subtitle: str | None = None
-    span: int | None = Field(default=None, ge=1, le=2)
+    span: int | None = Field(default=None, ge=1, le=4)   # columns of the 4-column board
     refresh: bool = False
     metric_binding: MetricBinding | None = None
     query_binding: QueryBinding | None = None

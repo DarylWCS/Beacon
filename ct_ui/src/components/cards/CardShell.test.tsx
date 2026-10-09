@@ -84,4 +84,13 @@ describe('CardShell', () => {
     expect(screen.getByText('Edit metric…')).toBeInTheDocument()
     expect(screen.getByText('Disconnect')).toBeInTheDocument()
   })
+
+  it('sets the card width from the menu', () => {
+    const onResize = vi.fn()
+    renderShell({ card: makeCard({ span: 2 }), onResize })
+    fireEvent.click(screen.getByRole('button', { name: 'Card options' }))
+    expect(screen.getByRole('button', { name: 'Width 2 of 4' })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Width 4 of 4' }))
+    expect(onResize).toHaveBeenCalledWith(4)
+  })
 })

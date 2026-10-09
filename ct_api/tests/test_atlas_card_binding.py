@@ -25,10 +25,10 @@ async def test_patch_card_sets_binding_and_roundtrips(client, db_session):
     binding = {"metric_id": "pick_count", "window": "24h", "bucket": "1h"}
     resp = await client.patch("/api/v1/cards/c1", json={"metric_binding": binding})
     assert resp.status_code == 200, resp.text
-    assert resp.json()["metric_binding"] == {**binding, "good": "up", "group_by": None}
+    assert resp.json()["metric_binding"] == {**binding, "good": "up", "group_by": None, "filters": None}
 
     again = await client.get("/api/v1/boards")
-    assert again.json()[0]["cards"][0]["metric_binding"] == {**binding, "good": "up", "group_by": None}
+    assert again.json()[0]["cards"][0]["metric_binding"] == {**binding, "good": "up", "group_by": None, "filters": None}
 
 
 @pytest.mark.asyncio
@@ -40,7 +40,7 @@ async def test_patch_other_field_preserves_binding(client, db_session):
     await client.patch("/api/v1/cards/c1", json={"title": "Updated"})
     again = await client.get("/api/v1/boards")
     card = again.json()[0]["cards"][0]
-    assert card["metric_binding"] == {**binding, "good": "up", "group_by": None}
+    assert card["metric_binding"] == {**binding, "good": "up", "group_by": None, "filters": None}
     assert card["title"] == "Updated"
 
 

@@ -181,4 +181,49 @@ describe('BindMetricDialog', () => {
     expect(windows).toContain('12M')
     expect(screen.getByText(/This metric is daily/)).toBeTruthy()
   })
+
+  describe('splitting and filters', () => {
+    const split: MetricSummary[] = [{ id: 'ps', display_name: 'Picks (shippers)', unit: '', formula: 'p',
+      breakdowns: ['employee', 'section', 'warehouse'] }]
+    const lineCard = { ...card, type: 'line' } as Card
+
+    it('lets a line card split into one line per group, or not', () => {
+      const { onSubmit } = setup({ card: lineCard, metrics: split })
+      fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'ps' } })
+      expect(screen.getByRole('button', { name: /connect/i })).toBeEnabled()   // a single line is fine
+      fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'warehouse' } })
+      fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+      expect(onSubmit.mock.calls[0][0].binding.group_by).toBe('warehouse')
+    })
+
+    it('adds filters to the binding and suggests values', async () => {
+      const load = vi.fn().mockResolvedValue(['01', '02'])
+      const { onSubmit } = setup({ card: lineCard, metrics: split, loadDimensionValues: load })
+      fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'ps' } })
+      fireEvent.click(screen.getByRole('button', { name: /add filter/i }))
+      fireEvent.change(screen.getByLabelText('Filter 1 dimension'), { target: { value: 'warehouse' } })
+      await waitFor(() => expect(load).toHaveBeenCalledWith('ps', 'warehouse'))
+      await waitFor(() => expect(document.querySelectorAll('#bm-filter-values-0 option')).toHaveLength(2))
+      expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()  // no value yet
+      fireEvent.change(screen.getByLabelText('Filter 1 value'), { target: { value: '01' } })
+      fireEvent.click(screen.getByRole('button', { name: /add filter/i }))
+      fireEvent.change(screen.getByLabelText('Filter 2 dimension'), { target: { value: 'section' } })
+      fireEvent.change(screen.getByLabelText('Filter 2 value'), { target: { value: '03' } })
+      // a filtered dimension is no longer offered to split by
+      const groupOpts = Array.from((screen.getByLabelText('Group by') as HTMLSelectElement).options).map((o) => o.value)
+      expect(groupOpts).toEqual(['', 'employee'])
+      fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+      expect(onSubmit.mock.calls[0][0].binding.filters).toEqual({ warehouse: '01', section: '03' })
+    })
+
+    it('pre-fills filters from an existing binding and can remove one', () => {
+      const bound = { ...lineCard, metric_binding: { metric_id: 'ps', window: '24h', bucket: '1h',
+        filters: { warehouse: '01' } } } as Card
+      const { onSubmit } = setup({ card: bound, metrics: split })
+      expect((screen.getByLabelText('Filter 1 value') as HTMLInputElement).value).toBe('01')
+      fireEvent.click(screen.getByRole('button', { name: 'Remove filter 1' }))
+      fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+      expect(onSubmit.mock.calls[0][0].binding.filters).toBeUndefined()
+    })
+  })
 })

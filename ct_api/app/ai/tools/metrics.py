@@ -31,6 +31,25 @@ SUPPORTED_TYPES = ("COUNT", "SUM", "AVG", "MIN", "MAX", "LAST", "DISTINCT")
 VALUE_TYPES = ("SUM", "AVG", "MIN", "MAX")
 CHART_TYPES = ("kpi", "line", "bar", "donut")
 GROUPED_TYPES = ("bar", "donut")
+# A line card may also take group_by: one line per group.
+SPLITTABLE_TYPES = ("bar", "donut", "line")
+
+FILTERS_SCHEMA = {
+    "type": "array",
+    "description": "Narrow the metric to breakdown values, e.g. warehouse 01 and section 03. "
+                   "Each breakdown at most once; it must be one the metric offers "
+                   "(list_metrics shows them).",
+    "items": {
+        "type": "object",
+        "properties": {"breakdown": {"type": "string"}, "value": {"type": "string"}},
+        "required": ["breakdown", "value"],
+        "additionalProperties": False,
+    },
+}
+
+
+def _filters_dict(filters: list | None) -> dict[str, str] | None:
+    return {f["breakdown"]: str(f["value"]) for f in filters} if filters else None
 
 
 # --------------------------------------------------------------------- reading
@@ -314,13 +333,19 @@ async def create_metric(ctx: ToolContext, id: str, display_name: str, formula: s
             "window": {"type": "string", "description": "e.g. 24h, 7d, 30d."},
             "bucket": {"type": "string", "description": "e.g. 1h, 1d. Must divide window."},
             "group_by": {"type": "string",
-                         "description": "Dimension for bar/donut. Omit for kpi/line."},
+                         "description": "Dimension for bar/donut, or for a line with one "
+                                        "line per group. Omit for kpi."},
+            "group_series": {"type": "boolean",
+                             "description": "With group_by: one series per group, as a "
+                                            "line card shows it. Default false (totals)."},
+            "filters": FILTERS_SCHEMA,
         },
         "required": ["metric_id", "window", "bucket"],
     },
 )
 async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: str,
-                         group_by: str | None = None) -> dict:
+                         group_by: str | None = None, group_series: bool = False,
+                         filters: list | None = None) -> dict:
     from app.metrics.service import compute_values
     try:
         # ch_ai_query returns a ChResult (columns + rows); the metric engine wants rows.
@@ -330,14 +355,19 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
         def rows(sql, params=None):
             res = ctx.ch_ai(sql, params)
             return res.rows if hasattr(res, "rows") else res
-        out = await compute_values(ctx.db, rows, metric_id, window, bucket, group_by, cache=False)
+        out = await compute_values(ctx.db, rows, metric_id, window, bucket, group_by, cache=False,
+                                   filters=_filters_dict(filters),
+                                   group_series=bool(group_series and group_by))
     except HTTPException as e:
         return {"error": f"{e.detail}"}
     except Exception as e:
         return {"error": f"The metric could not be evaluated: {e}"}
 
     # A verdict, so the model does not have to infer emptiness from a list of zeros.
-    if group_by:
+    if group_by and "series" in out:
+        n = len(out["series"])
+        out["verdict"] = f"{n} series" if n else "no groups — the query matched no rows"
+    elif group_by:
         n = len(out.get("groups", {}).get("labels", []))
         out["verdict"] = f"{n} group(s)" if n else "no groups — the query matched no rows"
     else:
@@ -358,7 +388,8 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
 @register(
     "bind_card",
     "Add a chart card to a board, bound to a metric. Use for kpi, line, bar and donut. "
-    "bar and donut need group_by; kpi and line must not have it.",
+    "bar and donut need group_by; a line may take it (one line per group); kpi must not. "
+    "filters narrows any card to breakdown values.",
     {
         "type": "object",
         "properties": {
@@ -372,6 +403,7 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
             "subtitle": {"type": "string"},
             "good": {"type": "string", "enum": ["up", "down"],
                      "description": "Which direction is good. Default up."},
+            "filters": FILTERS_SCHEMA,
         },
         "required": ["board_id", "type", "title", "metric_id", "window", "bucket"],
         "additionalProperties": False,
@@ -382,15 +414,18 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
 async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
                     metric_id: str, window: str, bucket: str,
                     group_by: str | None = None, subtitle: str | None = None,
-                    good: str = "up") -> dict:
+                    good: str = "up", filters: list | None = None) -> dict:
     if type not in CHART_TYPES:
         return {"error": f"type must be one of {', '.join(CHART_TYPES)}. "
                          f"For a card over a replica table use create_query_card."}
     if type in GROUPED_TYPES and not group_by:
         return {"error": f"A {type} card needs group_by — the dimension to break the "
                          f"metric down by."}
-    if type not in GROUPED_TYPES and group_by:
-        return {"error": f"A {type} card is a single series; remove group_by."}
+    if type not in SPLITTABLE_TYPES and group_by:
+        return {"error": f"A {type} card is a single value; remove group_by."}
+    flt = _filters_dict(filters)
+    if flt and len(flt) != len(filters):
+        return {"error": "Each breakdown can be filtered only once."}
 
     metric = (await ctx.db.execute(
         select(Metric).where(Metric.id == metric_id))).scalar_one_or_none()
@@ -407,6 +442,8 @@ async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
     binding = {"metric_id": metric_id, "window": window, "bucket": bucket, "good": good}
     if group_by:
         binding["group_by"] = group_by
+    if flt:
+        binding["filters"] = flt
 
     card = Card(
         board_id=board.id, key="ai_metric", type=type, title=title, subtitle=subtitle,

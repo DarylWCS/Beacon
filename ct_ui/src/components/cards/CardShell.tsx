@@ -6,13 +6,15 @@ import { CardBody } from './CardBody'
 import { useToastStore } from '../../store/toast'
 import type { Card } from '../../types/card'
 
+const WIDTHS: Card['span'][] = [1, 2, 3, 4]
+
 const TYPE_ICON: Record<Card['type'], IconName> = {
   kpi: 'kpi', line: 'line', bar: 'bar', donut: 'donut', table: 'table', form: 'form',
 }
 
 export function CardShell({
   card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
-  onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect,
+  onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
 }: {
   card: Card
   aiBadge?: boolean
@@ -25,6 +27,7 @@ export function CardShell({
   onRefresh?: () => void
   onConnect: () => void
   onDisconnect: () => void
+  onResize?: (span: Card['span']) => void
 }) {
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
@@ -71,6 +74,17 @@ export function CardShell({
                   </>
                 ) : (
                   <button type="button" onClick={() => { setMenu(false); onConnect() }}><Icon name="kpi" size={15} />Connect to metric…</button>
+                )}
+                {onResize && (
+                  <div className="menu-width" role="group" aria-label="Card width">
+                    <Icon name="expand" size={15} />
+                    <span>Width</span>
+                    {WIDTHS.map((w) => (
+                      <button key={w} type="button" aria-label={`Width ${w} of 4`} aria-pressed={card.span === w}
+                        className={card.span === w ? 'is-on' : ''}
+                        onClick={() => { setMenu(false); if (w !== card.span) onResize(w) }}>{w}</button>
+                    ))}
+                  </div>
                 )}
                 <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />
                 <button type="button" className="danger" onClick={() => { setMenu(false); onRemove() }}><Icon name="trash" size={15} />Remove</button>

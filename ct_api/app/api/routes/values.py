@@ -4,14 +4,28 @@ The computation lives in app/metrics/service.py so the assistant can preview a m
 without calling its own API over HTTP. This module is now just the HTTP surface.
 """
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clickhouse import get_ch_query
 from app.db import get_db
-from app.metrics.service import compute_values
+from app.metrics.service import compute_values, dimension_values
 
 router = APIRouter(prefix="/values", tags=["values"])
+
+
+def parse_filters(raw: list[str]) -> dict[str, str] | None:
+    """`filter=warehouse:01` (repeatable) -> {"warehouse": "01"}. Split on the first
+    colon, so a value may itself contain one."""
+    out: dict[str, str] = {}
+    for item in raw:
+        name, sep, value = item.partition(":")
+        if not sep or not name.strip() or not value.strip():
+            raise HTTPException(422, f"filter must be breakdown:value, got {item!r}")
+        if name.strip() in out:
+            raise HTTPException(422, f"breakdown {name.strip()!r} is filtered twice")
+        out[name.strip()] = value.strip()
+    return out or None
 
 
 @router.get("")
@@ -21,9 +35,25 @@ async def get_values(
     bucket: str,
     group_by: str | None = None,
     compare: str | None = None,
+    filter: list[str] = Query(default=[]),  # noqa: A002 -- the query parameter's name
+    group_series: bool = False,
     db: AsyncSession = Depends(get_db),
     ch=Depends(get_ch_query),
 ):
     """`compare=last_year` adds value_ly and delta_yoy; `compare=none` suppresses them
-    for a metric that has Show last year ticked."""
-    return await compute_values(db, ch, metric, window, bucket, group_by, compare)
+    for a metric that has Show last year ticked. `filter=warehouse:01` (repeatable)
+    narrows every measure to one breakdown value; `group_series=true` with group_by
+    returns one series per group, for a line card."""
+    return await compute_values(db, ch, metric, window, bucket, group_by, compare,
+                                filters=parse_filters(filter), group_series=group_series)
+
+
+@router.get("/dimensions")
+async def get_dimension_values(
+    metric: str,
+    breakdown: str,
+    db: AsyncSession = Depends(get_db),
+    ch=Depends(get_ch_query),
+):
+    """The values one breakdown of a metric has taken recently, for a card's filter picker."""
+    return await dimension_values(db, ch, metric, breakdown)

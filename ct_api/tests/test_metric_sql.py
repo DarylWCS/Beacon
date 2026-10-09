@@ -76,3 +76,41 @@ def test_latest_bucket():
     sql, params = build_latest_bucket_sql(V, E)
     assert sql.startswith("SELECT max(bucket) FROM ct_reporting.kv_shipped_qty WHERE bucket < {end:DateTime}")
     assert params == {"end": E}
+
+
+def test_filters_bind_each_value_as_a_string():
+    sql, params = build_total_sql(V, "SUM", S, E, filters=[("warehouse_code", "01"), ("section_code", "03")])
+    assert "toString(warehouse_code) = {f0:String}" in sql
+    assert "toString(section_code) = {f1:String}" in sql
+    assert params["f0"] == "01" and params["f1"] == "03"
+
+
+def test_filters_reach_the_snapshot_subquery_and_series():
+    sql, _ = build_total_sql(V, "SUM", S, E, is_snapshot=True, filters=[("warehouse_code", "01")])
+    assert sql.count("toString(warehouse_code) = {f0:String}") == 2
+    sql, params = build_series_sql(V, "SUM", parse_bucket("1h"), S, E, filters=[("warehouse_code", "01")])
+    assert "toString(warehouse_code) = {f0:String}" in sql and params["f0"] == "01"
+    sql, params = build_latest_bucket_sql(V, E, filters=[("warehouse_code", "01")])
+    assert "toString(warehouse_code) = {f0:String}" in sql and params["f0"] == "01"
+
+
+def test_filter_column_must_be_safe():
+    with pytest.raises(MetricSqlError):
+        build_total_sql(V, "SUM", S, E, filters=[("x; DROP TABLE y", "1")])
+
+
+def test_grouped_series_sql():
+    from app.metrics.sql import build_grouped_series_sql
+    sql, params = build_grouped_series_sql(V, "SUM", "warehouse_code", parse_bucket("1h"), S, E,
+                                           ["01", "02"], filters=[("section_code", "03")])
+    assert "SELECT toString(warehouse_code) AS g, toStartOfInterval(bucket, INTERVAL 3600 SECOND) AS b" in sql
+    assert "toString(warehouse_code) IN {groups:Array(String)}" in sql
+    assert "GROUP BY g, b" in sql and "WITH FILL" not in sql
+    assert params["groups"] == ["01", "02"] and params["f0"] == "03"
+
+
+def test_dimension_values_sql():
+    from app.metrics.sql import build_dimension_values_sql
+    sql, params = build_dimension_values_sql(V, "warehouse_code", S)
+    assert "SELECT DISTINCT toString(warehouse_code) AS g FROM ct_reporting.kv_shipped_qty" in sql
+    assert params == {"since": S}

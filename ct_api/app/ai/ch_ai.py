@@ -52,6 +52,9 @@ def set_ch_ai_location(params: dict | None) -> None:
     _get_client.cache_clear()
 
 
+# No session: a session admits one query at a time, and cards refresh in parallel
+# ("Attempt to execute concurrent queries within the same session"). Nothing here
+# relies on session state, and without one the client is safe across threads.
 @lru_cache(maxsize=1)
 def _get_client():
     where = _location or {
@@ -61,6 +64,7 @@ def _get_client():
         "secure": os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true",
     }
     return clickhouse_connect.get_client(
+        autogenerate_session_id=False,
         username=os.getenv("CLICKHOUSE_AI_USER", "ct_ai"),
         password=os.getenv("CLICKHOUSE_AI_PASSWORD", ""),
         **where,

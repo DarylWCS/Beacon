@@ -206,3 +206,94 @@ async def test_errors(client, db_session):
     assert (await _get(client, "/api/v1/values?metric=pc3&window=banana&bucket=1h", Recorder())).status_code == 422
     assert (await _get(client, "/api/v1/values?metric=pc3&window=24h&bucket=1h&group_by=", Recorder())).status_code == 422
     assert (await _get(client, "/api/v1/values?metric=pc3&window=24h&bucket=1h&compare=x", Recorder())).status_code == 422
+
+
+class SplitRecorder:
+    """For filtered and per-group requests: answers each query shape explicitly."""
+
+    def __init__(self, groups=(), filled=(), cells=(), dims=()):
+        self.groups, self.filled, self.cells, self.dims = list(groups), list(filled), list(cells), list(dims)
+        self.sql: list[tuple[str, dict]] = []
+
+    def __call__(self, sql, params):
+        self.sql.append((sql, params))
+        if "kv__status" in sql:
+            return []
+        if "SELECT DISTINCT" in sql:
+            return self.dims
+        if "max(bucket)" in sql:
+            return [(datetime(2026, 10, 3, 9),)]
+        if "GROUP BY g, b" in sql:
+            return self.cells
+        if "GROUP BY g" in sql:
+            return self.groups
+        if "WITH FILL" in sql:
+            return self.filled
+        return [(5,)]
+
+
+@pytest.mark.asyncio
+async def test_filters_narrow_every_query(client, db_session):
+    db_session.add_all([measure("fp", group_by=[{"field": "Warehouse", "as": "warehouse_code"},
+                                                 {"field": "Section", "as": "section_code"}]),
+                        Metric(id="fpm", display_name="FP", formula="fp", unit="")])
+    await db_session.commit()
+    rec = SplitRecorder()
+    r = await _get(client, "/api/v1/values?metric=fpm&window=2h&bucket=1h"
+                           "&filter=warehouse:01&filter=Section:03", rec)
+    assert r.status_code == 200, r.text
+    assert r.json()["filters"] == {"warehouse_code": "01", "section_code": "03"}
+    reads = [(s, p) for s, p in rec.sql if "kv__status" not in s]
+    assert reads and all("toString(warehouse_code) = {f0:String}" in s
+                         and "toString(section_code) = {f1:String}" in s for s, _ in reads)
+    assert all(p["f0"] == "01" and p["f1"] == "03" for _, p in reads)
+
+
+@pytest.mark.asyncio
+async def test_bad_filters_are_422(client, db_session):
+    db_session.add_all([measure("bf"), Metric(id="bfm", display_name="BF", formula="bf", unit="")])
+    await db_session.commit()
+    base = "/api/v1/values?metric=bfm&window=2h&bucket=1h"
+    r = await _get(client, base + "&filter=warehouse", SplitRecorder())
+    assert r.status_code == 422 and "breakdown:value" in r.text
+    r = await _get(client, base + "&filter=aisle:7", SplitRecorder())
+    assert r.status_code == 422 and "not offered by measure 'bf'" in r.text
+    r = await _get(client, base + "&filter=warehouse:1&filter=Warehouse:2", SplitRecorder())
+    assert r.status_code == 422 and "only once" in r.text
+    r = await _get(client, base + "&group_series=true", SplitRecorder())
+    assert r.status_code == 422 and "group_series needs group_by" in r.text
+
+
+@pytest.mark.asyncio
+async def test_group_series_one_line_per_group(client, db_session):
+    db_session.add_all([measure("gs", type="SUM"), measure("gd", type="SUM"),
+                        Metric(id="gsm", display_name="GS", formula="gs / gd", unit="")])
+    await db_session.commit()
+    b1, b2 = datetime(2026, 10, 3, 8), datetime(2026, 10, 3, 9)
+    rec = SplitRecorder(groups=[("01", 30), ("02", 10)],
+                        filled=[(b1, 0), (b2, 0)],
+                        cells=[("01", b1, 20), ("01", b2, 10), ("02", b2, 10)])
+    r = await _get(client, "/api/v1/values?metric=gsm&window=2h&bucket=1h"
+                           "&group_by=warehouse&group_series=true", rec)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["group_by"] == "warehouse_code"
+    assert body["bucket_labels"] == ["2026-10-03T08:00:00", "2026-10-03T09:00:00"]
+    # gs / gd with both measures answering the same cells: 1.0 where there is data
+    assert [s["name"] for s in body["series"]] == ["01", "02"]
+    assert body["series"][0]["values"] == [1.0, 1.0]
+    assert body["series"][1]["values"] == [0.0, 1.0]       # 0 / 0 in the empty bucket
+    split = [p for s, p in rec.sql if "GROUP BY g, b" in s]
+    assert split and all(p["groups"] == ["01", "02"] for p in split)
+    assert "groups" not in body and "spark" not in body
+
+
+@pytest.mark.asyncio
+async def test_dimension_values(client, db_session):
+    db_session.add_all([measure("dv"), Metric(id="dvm", display_name="DV", formula="dv", unit="")])
+    await db_session.commit()
+    rec = SplitRecorder(dims=[("02",), ("01",), ("",)])
+    r = await _get(client, "/api/v1/values/dimensions?metric=dvm&breakdown=warehouse", rec)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"metric": "dvm", "breakdown": "warehouse", "column": "warehouse_code",
+                        "values": ["01", "02"]}

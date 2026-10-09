@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Modal } from '../ui/Modal'
 import { Button } from '../ui/Button'
 import { WINDOW_PRESETS, bucketFitsDetail, isValidCustomWindow } from '../../lib/windowPresets'
@@ -14,8 +14,50 @@ const CHART_TYPES = ['kpi', 'line', 'bar', 'donut'] as const
 type ChartType = (typeof CHART_TYPES)[number]
 const CHART_TYPE_LABELS: Record<ChartType, string> = { kpi: 'KPI', line: 'Line', bar: 'Bar', donut: 'Donut' }
 
+type FilterRow = { breakdown: string; value: string }
+
+/** One filter: a breakdown and a value, the value suggested from what the data holds. */
+function FilterRowEditor({
+  row, index, options, metricId, loadValues, field, onChange, onRemove,
+}: {
+  row: FilterRow
+  index: number
+  options: string[]
+  metricId: string
+  loadValues?: (metricId: string, breakdown: string) => Promise<string[]>
+  field: React.CSSProperties
+  onChange: (r: FilterRow) => void
+  onRemove: () => void
+}) {
+  const [values, setValues] = useState<string[]>([])
+  useEffect(() => {
+    setValues([])
+    if (!loadValues || !metricId || !row.breakdown) return
+    let live = true
+    loadValues(metricId, row.breakdown).then((v) => { if (live) setValues(v) }).catch(() => {})
+    return () => { live = false }
+  }, [loadValues, metricId, row.breakdown])
+  const listId = `bm-filter-values-${index}`
+  return (
+    <div style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'center' }}>
+      <select aria-label={`Filter ${index + 1} dimension`} style={field} value={row.breakdown}
+        onChange={(e) => onChange({ breakdown: e.target.value, value: '' })}>
+        <option value="" disabled>Dimension…</option>
+        {options.map((f) => <option key={f} value={f}>{f}</option>)}
+      </select>
+      <span style={{ color: 'var(--text-faint)', fontSize: 13 }}>=</span>
+      <input aria-label={`Filter ${index + 1} value`} style={field} value={row.value} list={listId}
+        placeholder="value" disabled={!row.breakdown}
+        onChange={(e) => onChange({ ...row, value: e.target.value })} />
+      <datalist id={listId}>{values.map((v) => <option key={v} value={v} />)}</datalist>
+      <Button size="sm" variant="outline" aria-label={`Remove filter ${index + 1}`} onClick={onRemove}>✕</Button>
+    </div>
+  )
+}
+
 export function BindMetricDialog({
   card, metrics, accumulators, eventTypeFields, onSubmit, onCreateMetric, onClose, busy = false, error = null,
+  loadDimensionValues,
 }: {
   card: Card
   metrics: MetricSummary[]
@@ -26,6 +68,8 @@ export function BindMetricDialog({
   onClose: () => void
   busy?: boolean
   error?: string | null
+  /** Suggests values for a filter; without it the value is typed freely. */
+  loadDimensionValues?: (metricId: string, breakdown: string) => Promise<string[]>
 }) {
   const existing = card.metric_binding ?? null
   const [extraMetrics, setExtraMetrics] = useState<MetricSummary[]>([])
@@ -41,6 +85,9 @@ export function BindMetricDialog({
   const [cw, setCw] = useState(existing?.window ?? '12h')
   const [cb, setCb] = useState(existing?.bucket ?? '1h')
   const [groupBy, setGroupBy] = useState(existing?.group_by ?? '')
+  const [filters, setFilters] = useState<FilterRow[]>(
+    Object.entries(existing?.filters ?? {}).map(([breakdown, value]) => ({ breakdown, value })),
+  )
 
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
@@ -60,17 +107,26 @@ export function BindMetricDialog({
   const hiddenPresets = WINDOW_PRESETS.length - presets.length
   const customOk = !isCustom || (isValidCustomWindow(cw, cb) && bucketFitsDetail(cb, detailLevel))
   const needsGroup = chartType === 'bar' || chartType === 'donut'
+  // A line may split into one line per group; it does not have to.
+  const canGroup = needsGroup || chartType === 'line'
   const selectedMetric = allMetrics.find((mm) => mm.id === metricId)
   // The API lists the breakdowns every measure of the metric shares; an older API does
   // not, so fall back to the event-field intersection worked out here.
-  const groupOptions = needsGroup && selectedMetric
+  const breakdowns = selectedMetric
     ? (selectedMetric.breakdowns ?? groupableFields(selectedMetric.formula, accumulators, eventTypeFields))
     : []
-  const canConnect = !isNew && metricId !== '' && customOk && !busy && (!needsGroup || (groupBy !== '' && groupOptions.includes(groupBy)))
+  const filtered = new Set(filters.map((f) => f.breakdown).filter(Boolean))
+  // Splitting by a dimension that is pinned to one value would draw a single group.
+  const groupOptions = canGroup ? breakdowns.filter((b) => !filtered.has(b)) : []
+  const filtersOk = filters.every((f) => f.breakdown !== '' && f.value.trim() !== '' && breakdowns.includes(f.breakdown))
+    && filtered.size === filters.length
+  const groupOk = groupBy === '' ? !needsGroup : groupOptions.includes(groupBy)
+  const canConnect = !isNew && metricId !== '' && customOk && !busy && filtersOk && (!canGroup || groupOk)
 
   function selectMetric(id: string) {
     setMetricId(id)
     setGroupBy('')
+    setFilters([])
     const m = allMetrics.find((x) => x.id === id)
     if (m) setTitle(m.display_name)
   }
@@ -85,6 +141,7 @@ export function BindMetricDialog({
       setExtraMetrics((prev) => [...prev, m])
       setMetricId(m.id)
       setGroupBy('')
+      setFilters([])
       setTitle(m.display_name)
       setNewName('')
       setNewFormula('')
@@ -100,7 +157,8 @@ export function BindMetricDialog({
     const resolvedWindow = isCustom ? cw : preset
     const resolvedBucket = isCustom ? cb : (presets.find((p) => p.window === preset)?.bucket ?? '1h')
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
-    if (needsGroup && groupBy) binding.group_by = groupBy
+    if (canGroup && groupBy) binding.group_by = groupBy
+    if (filters.length) binding.filters = Object.fromEntries(filters.map((f) => [f.breakdown, f.value.trim()]))
     onSubmit({ type: chartType, title, binding })
   }
 
@@ -181,9 +239,9 @@ export function BindMetricDialog({
           </div>
         )}
 
-        {needsGroup && (
+        {canGroup && (
           <div style={row}>
-            <label style={label} htmlFor="bm-group">Group by</label>
+            <label style={label} htmlFor="bm-group">{needsGroup ? 'Group by' : 'One line per'}</label>
             {groupOptions.length === 0 ? (
               <>
                 <select id="bm-group" aria-label="Group by" style={field} value="" disabled>
@@ -194,9 +252,33 @@ export function BindMetricDialog({
             ) : (
               <select id="bm-group" aria-label="Group by" style={field} value={groupBy}
                 onChange={(e) => setGroupBy(e.target.value)}>
-                <option value="" disabled>Choose a dimension…</option>
+                {needsGroup
+                  ? <option value="" disabled>Choose a dimension…</option>
+                  : <option value="">Nothing — a single line</option>}
                 {groupOptions.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
+            )}
+          </div>
+        )}
+
+        {selectedMetric && breakdowns.length > 0 && (
+          <div style={row}>
+            <span style={label}>Filters</span>
+            {filters.map((f, i) => (
+              <FilterRowEditor key={i} row={f} index={i} metricId={metricId} field={field}
+                options={breakdowns.filter((b) => b === f.breakdown || (!filtered.has(b) && b !== groupBy))}
+                loadValues={loadDimensionValues}
+                onChange={(r) => setFilters((prev) => prev.map((x, j) => (j === i ? r : x)))}
+                onRemove={() => setFilters((prev) => prev.filter((_, j) => j !== i))} />
+            ))}
+            {filtered.size < breakdowns.length && (
+              <Button size="sm" variant="outline"
+                onClick={() => setFilters((prev) => [...prev, { breakdown: '', value: '' }])}>＋ Add filter</Button>
+            )}
+            {filters.length === 0 && (
+              <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 5 }}>
+                Optional: show the metric for one warehouse, section or other dimension only.
+              </div>
             )}
           </div>
         )}

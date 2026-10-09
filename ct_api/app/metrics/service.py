@@ -9,11 +9,16 @@ unsupported type is a configuration problem (500); a window, bucket or breakdown
 card asked for that the measures cannot serve is the request's fault (422); anything
 else from ClickHouse is transport (503). Collapsing them would report a bad definition
 as the database being down.
+
+A card can narrow a metric with `filters` ({breakdown: value}, e.g. warehouse 01 and
+section 03); every query of every measure then carries them. A line card with a
+`group_by` asks for `group_series`: one line per group (the top TOP_SERIES by total)
+instead of one total per group.
 """
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -24,8 +29,9 @@ from app.metrics import ddl, thresholds
 from app.metrics.definition import normalise_breakdowns
 from app.metrics.formula import FormulaError, evaluate, referenced_accumulator_ids
 from app.metrics.sql import (
-    MetricSqlError, build_grouped_sql, build_latest_bucket_sql, build_series_sql,
-    build_status_sql, build_total_sql, slug,
+    Filters, MetricSqlError, build_dimension_values_sql, build_grouped_series_sql,
+    build_grouped_sql, build_latest_bucket_sql, build_series_sql, build_status_sql,
+    build_total_sql, slug,
 )
 from app.metrics.tz import ZoneError, tenant_tz
 from app.metrics.window import (
@@ -36,6 +42,10 @@ from app.models.accumulator import Accumulator
 from app.models.metric import Metric
 
 TOP_N = 12
+# Lines get hard to tell apart well before bars do.
+TOP_SERIES = 8
+# How far back the filter picker looks for a breakdown's values.
+DIMENSION_LOOKBACK_DAYS = 90
 
 
 def view_of(acc: Accumulator) -> str:
@@ -62,6 +72,21 @@ def resolve_breakdown(group_by: str, accs: list[Accumulator]) -> str:
         raise HTTPException(422, f"breakdown {group_by!r} means different columns in this metric's "
                                  f"measures ({', '.join(sorted(names))})")
     return names.pop()
+
+
+def resolve_filters(filters: dict[str, str] | None, accs: list[Accumulator]) -> Filters:
+    """{breakdown: value} -> [(conformed column, value)], each breakdown checked the same
+    way as group_by."""
+    out: Filters = []
+    for name, value in (filters or {}).items():
+        if not str(name).strip():
+            raise HTTPException(422, "filter needs a breakdown name")
+        if value is None or not str(value).strip():
+            raise HTTPException(422, f"filter {name!r} needs a value")
+        out.append((resolve_breakdown(name, accs), str(value)))
+    if len({c for c, _ in out}) != len(out):
+        raise HTTPException(422, "each breakdown can be filtered only once")
+    return out
 
 
 def _local_from_utc(value, tz: str):
@@ -93,11 +118,51 @@ async def _freshness(ch, accs: list[Accumulator], tz: str, now_local: datetime) 
             "stale": any(bool(r[4]) for r in preagg)}
 
 
+async def _metric_measures(db: AsyncSession, metric: str) -> tuple[Metric, list[Accumulator]]:
+    m = (await db.execute(select(Metric).where(Metric.id == metric))).scalar_one_or_none()
+    if not m:
+        raise HTTPException(404, "Metric not found")
+    try:
+        ids = referenced_accumulator_ids(m.formula)
+    except FormulaError as e:
+        raise HTTPException(500, f"Invalid metric formula: {e}")
+    accs = (await db.execute(select(Accumulator).where(Accumulator.id.in_(ids)))).scalars().all()
+    missing = ids - {a.id for a in accs}
+    if missing:
+        raise HTTPException(500, f"Metric references unknown accumulators: {sorted(missing)}")
+    return m, list(accs)
+
+
+async def dimension_values(db: AsyncSession, ch, metric: str, breakdown: str,
+                           cache: bool = True) -> dict:
+    """The values a breakdown of `metric` has taken recently, for the card filter picker:
+    the union across the metric's measures."""
+    m, accs = await _metric_measures(db, metric)
+    column = resolve_breakdown(breakdown, accs)
+    try:
+        tz = await tenant_tz(db)
+    except ZoneError as e:
+        raise HTTPException(500, f"Tenant time zone: {e}")
+    since = local_now(tz) - timedelta(days=DIMENSION_LOOKBACK_DAYS)
+    values: set[str] = set()
+    try:
+        for a in accs:
+            rows = await _run(ch, build_dimension_values_sql(view_of(a), column, since, cache=cache))
+            values |= {str(r[0]) for r in rows if r and r[0] is not None and str(r[0]) != ""}
+    except MetricSqlError as e:
+        raise HTTPException(500, f"Invalid accumulator definition: {e}")
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"ClickHouse query failed: {e}")
+    return {"metric": m.id, "breakdown": breakdown, "column": column, "values": sorted(values)}
+
+
 async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket: str,
                          group_by: str | None = None, compare: str | None = None,
-                         cache: bool = True) -> dict:
+                         cache: bool = True, filters: dict[str, str] | None = None,
+                         group_series: bool = False) -> dict:
     """`cache` adds the query-cache SETTINGS clause; pass False for a read-only ClickHouse
-    user (ct_ai), which may not change settings and gets them from its profile instead."""
+    user (ct_ai), which may not change settings and gets them from its profile instead.
+    `group_series` (with group_by) returns one series per group for a line card."""
     try:
         span, bkt = parse_span(window), parse_bucket(bucket)
         n = bucket_count(span, bkt)
@@ -107,20 +172,12 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
         raise HTTPException(422, "group_by must be a non-empty field name")
     if compare not in (None, "", "none", "last_year"):
         raise HTTPException(422, "compare must be last_year or none")
+    if group_series and group_by is None:
+        raise HTTPException(422, "group_series needs group_by")
 
-    m = (await db.execute(select(Metric).where(Metric.id == metric))).scalar_one_or_none()
-    if not m:
-        raise HTTPException(404, "Metric not found")
-    try:
-        ids = referenced_accumulator_ids(m.formula)
-    except FormulaError as e:
-        raise HTTPException(500, f"Invalid metric formula: {e}")
-
-    accs = (await db.execute(select(Accumulator).where(Accumulator.id.in_(ids)))).scalars().all()
+    m, accs = await _metric_measures(db, metric)
     by_id = {a.id: a for a in accs}
-    missing = ids - by_id.keys()
-    if missing:
-        raise HTTPException(500, f"Metric references unknown accumulators: {sorted(missing)}")
+    flt = resolve_filters(filters, accs)
     for a in accs:
         if a.build_status != "live" and a.built_mode is None:
             raise HTTPException(500, f"Measure {a.id!r} has no live view (status: {a.build_status}"
@@ -144,11 +201,16 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
               "window": window_info, "definition_version": m.definition_version or 1}
     common.update(await _freshness(ch, list(accs), tz, now))
 
+    if flt:
+        common["filters"] = {c: v for c, v in flt}
     if group_by is not None:
         column = resolve_breakdown(group_by, list(accs))
-        return {**common, **await _grouped(m, by_id, ch, bounds, column, cache)}
+        if group_series:
+            return {**common, **await _grouped_series(m, by_id, ch, bounds, bkt, n, column,
+                                                      cache, flt)}
+        return {**common, **await _grouped(m, by_id, ch, bounds, column, cache, flt)}
     with_ly = compare == "last_year" or (compare in (None, "") and bool(m.compare_last_year))
-    return {**common, **await _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache)}
+    return {**common, **await _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt)}
 
 
 async def _run(ch, sql_params):
@@ -156,12 +218,14 @@ async def _run(ch, sql_params):
     return await asyncio.to_thread(ch, sql, params)
 
 
-async def _grouped(m, by_id, ch, bounds, column, cache):
+async def _group_totals(m, by_id, ch, bounds, column, cache, flt) -> list[tuple[str, float]]:
+    """(group, metric value over the window) for every group, highest first."""
     per_acc: dict[str, dict[str, float | None]] = {}
     try:
         for aid, acc in by_id.items():
             rows = await _run(ch, build_grouped_sql(view_of(acc), acc.type, column, bounds.cur_start,
-                                                    bounds.cur_end, is_snapshot=acc.is_snapshot, cache=cache))
+                                                    bounds.cur_end, is_snapshot=acc.is_snapshot,
+                                                    cache=cache, filters=flt))
             per_acc[aid] = {str(r[0]): r[1] for r in rows if r[0] is not None}
     except MetricSqlError as e:
         raise HTTPException(500, f"Invalid accumulator definition: {e}")
@@ -181,14 +245,64 @@ async def _grouped(m, by_id, ch, bounds, column, cache):
                 scored.append((cat, r))
     except FormulaError as e:
         raise HTTPException(500, f"Invalid metric formula: {e}")
-    scored.sort(key=lambda x: x[1], reverse=True)
-    top = scored[:TOP_N]
+    scored.sort(key=lambda x: (-x[1], x[0]))      # ties by name, so the order is stable
+    return scored
+
+
+async def _grouped(m, by_id, ch, bounds, column, cache, flt):
+    top = (await _group_totals(m, by_id, ch, bounds, column, cache, flt))[:TOP_N]
     return {"group_by": column,
             "groups": {"labels": [c for c, _ in top], "values": [v for _, v in top],
                        "rag": [thresholds.evaluate(v, m.thresholds) for _, v in top]}}
 
 
-async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache):
+async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt):
+    """One line per group: the top TOP_SERIES groups by their total over the window, each
+    lined up on the buckets of the (filled) ungrouped series; a bucket with no rows is 0."""
+    top = [g for g, _ in (await _group_totals(m, by_id, ch, bounds, column, cache, flt))[:TOP_SERIES]]
+    keys: list = []
+    labels: list[str] = []
+    latest = None
+    cells: dict[str, dict[tuple[str, object], float]] = {}
+    try:
+        for aid, acc in by_id.items():
+            view, snap = view_of(acc), acc.is_snapshot
+            if not keys:
+                filled = await _run(ch, build_series_sql(view, acc.type, bkt, bounds.cur_start,
+                                                         bounds.cur_end, is_snapshot=snap,
+                                                         cache=cache, filters=flt))
+                keys = ([None] * max(0, n - len(filled)) + [r[0] for r in filled])[-n:]
+                labels = to_labels(filled, n)
+            cells[aid] = {}
+            if top:
+                rows = await _run(ch, build_grouped_series_sql(
+                    view, acc.type, column, bkt, bounds.cur_start, bounds.cur_end, top,
+                    is_snapshot=snap, cache=cache, filters=flt))
+                cells[aid] = {(str(r[0]), r[1]): float(r[2]) for r in rows if r[2] is not None}
+            lb = await _run(ch, build_latest_bucket_sql(view, bounds.cur_end, cache=cache, filters=flt))
+            if lb and lb[0] and isinstance(lb[0][0], datetime) and lb[0][0].year > 1970:
+                latest = lb[0][0] if latest is None else max(latest, lb[0][0])
+    except MetricSqlError as e:
+        raise HTTPException(500, f"Invalid accumulator definition: {e}")
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"ClickHouse query failed: {e}")
+
+    series = []
+    try:
+        for g in top:
+            values = [evaluate(m.formula, {aid: cells[aid].get((g, k), 0.0) for aid in by_id})
+                      for k in keys]
+            series.append({"name": g, "values": [v if v is not None else 0.0 for v in values]})
+    except FormulaError as e:
+        raise HTTPException(500, f"Invalid metric formula: {e}")
+    return {"group_by": column, "series": series, "bucket_labels": labels,
+            "partial_last_bucket": bounds.partial,
+            "latest_bucket": latest.isoformat() if latest else None}
+
+
+async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt):
     cur, prev, ly = {}, {}, {}
     series: dict[str, list[float]] = {}
     series_rows = None
@@ -197,19 +311,23 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache):
         for aid, acc in by_id.items():
             view, snap = view_of(acc), acc.is_snapshot
             cur[aid] = first_scalar(await _run(ch, build_total_sql(
-                view, acc.type, bounds.cur_start, bounds.cur_end, is_snapshot=snap, cache=cache)))
+                view, acc.type, bounds.cur_start, bounds.cur_end, is_snapshot=snap, cache=cache,
+                filters=flt)))
             prev[aid] = first_scalar(await _run(ch, build_total_sql(
-                view, acc.type, bounds.prev_start, bounds.prev_end, is_snapshot=snap, cache=cache)))
+                view, acc.type, bounds.prev_start, bounds.prev_end, is_snapshot=snap, cache=cache,
+                filters=flt)))
             if with_ly:
                 ly_start, ly_end = last_year_bounds(bounds)
                 ly[aid] = first_scalar(await _run(ch, build_total_sql(
-                    view, acc.type, ly_start, ly_end, is_snapshot=snap, cache=cache)))
+                    view, acc.type, ly_start, ly_end, is_snapshot=snap, cache=cache, filters=flt)))
             rows = await _run(ch, build_series_sql(view, acc.type, bkt, bounds.cur_start,
-                                                   bounds.cur_end, is_snapshot=snap, cache=cache))
+                                                   bounds.cur_end, is_snapshot=snap, cache=cache,
+                                                   filters=flt))
             series[aid] = to_spark(rows, n)
             if series_rows is None:
                 series_rows = rows
-            lb = await _run(ch, build_latest_bucket_sql(view, bounds.cur_end, cache=cache))
+            lb = await _run(ch, build_latest_bucket_sql(view, bounds.cur_end, cache=cache,
+                                                        filters=flt))
             if lb and lb[0] and isinstance(lb[0][0], datetime) and lb[0][0].year > 1970:
                 latest = lb[0][0] if latest is None else max(latest, lb[0][0])
     except MetricSqlError as e:

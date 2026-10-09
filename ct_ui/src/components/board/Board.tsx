@@ -14,6 +14,7 @@ import type { Card } from '../../types/card'
 
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
+  onResizeCard,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -24,6 +25,7 @@ export function Board({
   onRefreshCard: (cardId: string) => void
   onReorder: (items: { id: string; position: number }[]) => void
   onUnbindCard: (cardId: string) => void
+  onResizeCard?: (cardId: string, span: Card['span']) => void
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
@@ -92,6 +94,7 @@ export function Board({
                     onDuplicate={() => duplicate(c.id)}
                     onRemove={() => remove(c.id)}
                     onRefresh={() => refresh(c.id)}
+                    onResize={onResizeCard ? (span) => onResizeCard(c.id, span) : undefined}
                     onConnect={() => setConnecting(c)}
                     onDisconnect={() => { onUnbindCard(c.id); push('Metric disconnected', 'neutral') }}
                   />

@@ -48,6 +48,16 @@
 .menu-pop button.danger:hover { background: var(--neg-soft); }
 .menu-pop button svg { color: var(--text-faint); }
 .menu-pop button.danger svg { color: var(--neg); }
+.menu-pop .menu-width {
+  display: flex; align-items: center; gap: 4px; padding: 5px 5px 5px 9px; font-size: 13px; color: var(--text);
+}
+.menu-pop .menu-width > svg { color: var(--text-faint); margin-right: 6px; }
+.menu-pop .menu-width > span { flex: 1; }
+.menu-pop .menu-width button {
+  width: 26px; height: 26px; padding: 0; justify-content: center; font-size: 12px;
+  font-family: var(--font-mono); color: var(--text-soft); border: 1px solid var(--border);
+}
+.menu-pop .menu-width button.is-on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 .lib-pop {
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 45; width: 320px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); overflow: hidden;

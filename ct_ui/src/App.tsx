@@ -10,7 +10,7 @@ import { applyTheme } from './lib/theme'
 import { ALERTS_BOARD_ID } from './lib/constants'
 import {
   useBoards, useLibrary, useCreateBoard, useRenameBoard, useDeleteBoard, useMoveBoard,
-  useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards,
+  useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards, useResizeCard,
 } from './hooks/useBoards'
 import { useUnbindCard } from './hooks/useMetrics'
 import { useGroups, useCreateGroup, useRenameGroup, useDeleteGroup } from './hooks/useGroups'
@@ -37,6 +37,7 @@ export default function App() {
   const removeCard = useRemoveCard()
   const duplicateCard = useDuplicateCard()
   const refreshCard = useRefreshCard()
+  const resizeCard = useResizeCard()
   const reorder = useReorderCards()
   const unbindCard = useUnbindCard()
   const updatePrefs = useUpdatePrefs()
@@ -125,6 +126,7 @@ export default function App() {
             onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}
             onDuplicateCard={(id) => duplicateCard.mutate(id, { onError: mutErr })}
             onRefreshCard={(id) => refreshCard.mutate(id, { onError: mutErr })}
+            onResizeCard={(id, span) => resizeCard.mutate({ cardId: id, span }, { onError: mutErr })}
             onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
             onUnbindCard={(id) => unbindCard.mutate(id, { onError: mutErr })}
           />

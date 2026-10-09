@@ -14,6 +14,10 @@ async def test_patch_card_edits_title_and_span(client, board_with_card):
     assert r.status_code == 200
     body = r.json()
     assert body["title"] == "Renamed" and body["span"] == 2
+    r = await client.patch(f"/api/v1/cards/{card['id']}", json={"span": 4})
+    assert r.status_code == 200 and r.json()["span"] == 4
+    r = await client.patch(f"/api/v1/cards/{card['id']}", json={"span": 5})
+    assert r.status_code == 422
 
 
 async def test_patch_card_refresh_reseeds_data(client, board_with_card):

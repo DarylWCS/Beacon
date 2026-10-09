@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { atlasApi } from '../api/atlas'
 import type { ReorderItem } from '../types/board'
+import type { Card } from '../types/card'
 
 const BOARDS = 'boards'
 const LIBRARY = 'library'
@@ -29,4 +30,6 @@ export const useAddCard = () => useBoardsMutation(({ boardId, key }: { boardId: 
 export const useRemoveCard = () => useBoardsMutation((cardId: string) => atlasApi.removeCard(cardId))
 export const useDuplicateCard = () => useBoardsMutation((cardId: string) => atlasApi.duplicateCard(cardId))
 export const useRefreshCard = () => useBoardsMutation((cardId: string) => atlasApi.refreshCard(cardId))
+export const useResizeCard = () =>
+  useBoardsMutation(({ cardId, span }: { cardId: string; span: Card['span'] }) => atlasApi.resizeCard(cardId, span))
 export const useReorderCards = () => useBoardsMutation(({ boardId, items }: { boardId: string; items: ReorderItem[] }) => atlasApi.reorderCards(boardId, items))

@@ -36,6 +36,11 @@ async def lifespan(app: FastAPI):
         # their absence on SQLite changes nothing.
         for sql in (
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
+            # Cards may span 1-4 columns of the board (was 1-2); create_all does not
+            # change the check on an existing table.
+            "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_span_check",
+            "ALTER TABLE atlas_cards ADD CONSTRAINT atlas_cards_span_check "
+            "CHECK (span BETWEEN 1 AND 4)",
             "CREATE INDEX IF NOT EXISTS ai_catalog_tables_search_idx "
             "ON ai_catalog_tables USING gin (to_tsvector('english', search_text))",
             "CREATE INDEX IF NOT EXISTS ai_catalog_columns_search_idx "

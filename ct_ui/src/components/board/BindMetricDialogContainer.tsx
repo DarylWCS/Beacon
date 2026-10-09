@@ -1,6 +1,7 @@
 import { BindMetricDialog } from './BindMetricDialog'
 import { useMetrics, useAccumulators, useCreateMetric, useBindCard, useEventTypes } from '../../hooks/useMetrics'
 import { useToastStore } from '../../store/toast'
+import { getDimensionValues } from '../../api/metrics'
 import type { Card, MetricBinding } from '../../types/card'
 
 export function BindMetricDialogContainer({ card, onClose }: { card: Card; onClose: () => void }) {
@@ -24,6 +25,7 @@ export function BindMetricDialogContainer({ card, onClose }: { card: Card; onClo
       busy={bindCard.isPending}
       error={metricsQ.isError ? 'Could not load metrics' : null}
       onCreateMetric={(m) => createMetric.mutateAsync(m)}
+      loadDimensionValues={getDimensionValues}
       onSubmit={({ type, title, binding }: { type: string; title: string; binding: MetricBinding }) => {
         bindCard.mutate({ cardId: card.id, type, title, binding }, {
           onSuccess: () => { push('Metric connected', 'ok'); onClose() },

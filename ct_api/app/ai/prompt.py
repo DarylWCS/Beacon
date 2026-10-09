@@ -187,6 +187,9 @@ def render_board_context(board, cards) -> str:
                 bound = f"metric {c.metric_binding.get('metric_id')}"
                 if c.metric_binding.get("group_by"):
                     bound += f" by {c.metric_binding['group_by']}"
+                if c.metric_binding.get("filters"):
+                    bound += " where " + ", ".join(
+                        f"{k}={v}" for k, v in c.metric_binding["filters"].items())
             elif c.query_binding:
                 bound = "stored query"
             else:

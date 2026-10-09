@@ -265,7 +265,22 @@ async def test_bar_card_requires_group_by(seeded):
 async def test_kpi_card_rejects_group_by(seeded):
     out = await bind_card(ctx_for(seeded), board_id="b1", type="kpi", title="Picks",
                           metric_id="picks", window="24h", bucket="1h", group_by="warehouse")
-    assert "single series" in out["error"]
+    assert "single value" in out["error"]
+
+
+@pytest.mark.asyncio
+async def test_line_card_may_split_and_any_card_may_filter(seeded):
+    out = await bind_card(ctx_for(seeded), board_id="b1", type="line", title="By whse",
+                          metric_id="picks", window="24h", bucket="1h", group_by="warehouse",
+                          filters=[{"breakdown": "section", "value": "03"}])
+    assert "error" not in out, out
+    assert out["metric_binding"]["group_by"] == "warehouse"
+    assert out["metric_binding"]["filters"] == {"section": "03"}
+    dup = await bind_card(ctx_for(seeded), board_id="b1", type="kpi", title="K",
+                          metric_id="picks", window="24h", bucket="1h",
+                          filters=[{"breakdown": "section", "value": "03"},
+                                   {"breakdown": "section", "value": "04"}])
+    assert "only once" in dup["error"]
 
 
 @pytest.mark.asyncio

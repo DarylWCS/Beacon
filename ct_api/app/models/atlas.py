@@ -36,7 +36,8 @@ class Card(Base, TimestampMixin):
     __tablename__ = "atlas_cards"
     __table_args__ = (
         CheckConstraint("type in ('kpi','line','bar','donut','table','form')", name="atlas_cards_type_check"),
-        CheckConstraint("span in (1,2)", name="atlas_cards_span_check"),
+        # Columns of the 4-column board grid a card spans.
+        CheckConstraint("span between 1 and 4", name="atlas_cards_span_check"),
     )
 
     id: Mapped[str] = mapped_column(String(50), primary_key=True, default=gen_uuid)

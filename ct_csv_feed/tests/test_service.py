@@ -65,10 +65,13 @@ class FakeLoader:
 def env(tmp_path, monkeypatch):
     root = tmp_path / "drop"
     state = tmp_path / "state"
+    work = tmp_path / "work"
     root.mkdir()
     state.mkdir()
+    work.mkdir()
     monkeypatch.setenv("CSV_ROOT", str(root))
     monkeypatch.setenv("CSV_STATE_DIR", str(state))
+    monkeypatch.setenv("CSV_WORK_DIR", str(work))
     cfg = Config()
     feed = CsvFeed(
         id="f1", name="T", source_schema="CSV", source_table="t",
@@ -283,6 +286,11 @@ def test_day_two_drop_is_picked_up_and_diffed_against_day_one(glob_env):
     svc.adopt(feed)
 
     drop(root, "T_2026-09-30.csv", "K,NAME\n1,a\n2,B\n3,c\n")
+    # The drop must be newer than the baseline adopt just wrote. Written in the same
+    # clock tick it is not, and the test failed about half the time on Windows; in
+    # production a day separates the two.
+    baseline_mtime = os.path.getmtime(svc._baseline_path(feed))
+    os.utime(root / "T_2026-09-30.csv", (baseline_mtime + 1, baseline_mtime + 1))
     assert svc.scan() == 1
 
     assert published_ops(r) == ["U", "I"]
@@ -348,3 +356,188 @@ def test_keep_mode_baseline_is_everything_seen(env):
     svc.process(feed)
     assert published_ops(r) == []
     assert not os.path.exists(svc._staging_path(feed))
+
+
+# -- temporary files on the work dir, baselines only in the state dir (plan Task 3) ---
+
+
+def test_state_dir_holds_only_baselines_after_a_run(env):
+    svc, feed, r, root, state = env
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,B\n")
+    svc.process(feed)
+    assert sorted(os.listdir(state)) == [f"{feed.slug}.baseline.jsonl"]
+
+
+def test_keep_mode_merge_also_stays_off_the_state_dir(env):
+    svc, feed, r, root, state = _keep(env)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")         # key 2 missing: merge runs
+    svc.process(feed)
+    assert sorted(os.listdir(state)) == [f"{feed.slug}.baseline.jsonl"]
+
+
+def test_staging_and_sort_chunks_are_written_in_the_work_dir(env, monkeypatch):
+    import service as service_mod
+    svc, feed, r, root, state = env
+    seen = []
+    real_stage = service_mod.stage_snapshot
+    real_sorted = service_mod.sorted_rows
+
+    def stage(rows, path):
+        seen.append(("stage", os.path.dirname(path)))
+        return real_stage(rows, path)
+
+    def sort(rows, pk, tmpdir, chunk_rows):
+        seen.append(("sort", os.path.dirname(tmpdir)))
+        return real_sorted(rows, pk, tmpdir, chunk_rows)
+
+    monkeypatch.setattr(service_mod, "stage_snapshot", stage)
+    monkeypatch.setattr(service_mod, "sorted_rows", sort)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    svc.adopt(feed)
+    work = svc._cfg.work_dir
+    assert seen == [("sort", work), ("stage", work)]
+
+
+def test_startup_cleanup(env):
+    svc, feed, r, root, state = env
+    work = svc._cfg.work_dir
+    baseline = state / "f1.baseline.jsonl"
+    baseline.write_text("{}\n")
+    for name in ("f1.staging.jsonl", "f2.staging.jsonl.merged", "f3.baseline.jsonl.tmp"):
+        (state / name).write_text("x")
+    (state / "tmpab12cd").mkdir()
+    (state / "tmpab12cd" / "run-0.jsonl").write_text("x")
+    os.makedirs(os.path.join(work, "tmpzz"))
+    open(os.path.join(work, "f9.staging.jsonl"), "w").write("x")
+
+    svc.startup_cleanup()
+
+    assert sorted(os.listdir(state)) == ["f1.baseline.jsonl"]
+    assert baseline.read_text() == "{}\n"
+    assert os.listdir(work) == []
+
+
+def test_startup_cleanup_creates_a_missing_work_dir(env):
+    import shutil as _shutil
+    svc, *_ = env
+    _shutil.rmtree(svc._cfg.work_dir)
+    svc.startup_cleanup()
+    assert os.path.isdir(svc._cfg.work_dir)
+
+
+# -- skip the merge when nothing went missing (plan Task 4) ---
+
+
+@pytest.fixture
+def merge_spy(monkeypatch):
+    import service as service_mod
+    calls = []
+    real = service_mod.merge_baseline
+
+    def spy(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(service_mod, "merge_baseline", spy)
+    return calls
+
+
+def test_keep_mode_with_nothing_missing_promotes_staging_without_merging(env, merge_spy, monkeypatch):
+    import service as service_mod
+    svc, feed, r, root, _ = _keep(env)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+    promoted = []
+    real_promote = service_mod.promote_baseline
+
+    def promote(staging, baseline):
+        promoted.append((staging, list(open(staging, encoding="utf-8"))))
+        return real_promote(staging, baseline)
+
+    monkeypatch.setattr(service_mod, "promote_baseline", promote)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,B\n3,c\n")   # every baseline row present
+    svc.process(feed)
+
+    assert merge_spy == []
+    assert published_ops(r) == ["U", "I"]
+    assert promoted[0][0] == svc._staging_path(feed)                # staging itself, not .merged
+    assert list(open(svc._baseline_path(feed), encoding="utf-8")) == promoted[0][1]
+    from reader import read_baseline
+    assert [row["K"] for row in read_baseline(svc._baseline_path(feed))] == ["1", "2", "3"]
+
+
+def test_keep_mode_with_a_row_missing_still_merges(env, merge_spy):
+    svc, feed, r, root, _ = _keep(env)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    svc.process(feed)
+    assert merge_spy == [1]
+    from reader import read_baseline
+    assert [row["K"] for row in read_baseline(svc._baseline_path(feed))] == ["1", "2"]
+
+
+def test_delete_mode_never_merges(env, merge_spy):
+    svc, feed, r, root, _ = env
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    svc.process(feed)
+    assert merge_spy == []
+    assert published_ops(r) == ["D"]
+
+
+def test_keep_mode_log_line_says_missing_kept(env, caplog):
+    import logging
+    svc, feed, r, root, _ = _keep(env)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n2,b\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    with caplog.at_level(logging.INFO, logger="service"):
+        svc.process(feed)
+    line = next(m for m in caplog.messages if "published in" in m)
+    assert "missing_kept=1" in line and "D=" not in line
+
+
+# -- running status (plan Task 5) ---
+
+
+def test_status_is_running_while_a_feed_is_processed(env, monkeypatch):
+    svc, feed, r, root, _ = env
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,b\n")
+    during = []
+    real_publish = svc._publisher.publish
+
+    def publish(msgs, should_continue=lambda: True):
+        during.append(json.loads(r.hashes[svc._cfg.status_key][feed.name]))
+        return real_publish(msgs, should_continue)
+
+    monkeypatch.setattr(svc._publisher, "publish", publish)
+    svc.process(feed)
+
+    assert during[0]["action"] == "running"
+    assert during[0]["file"] == "T_2026-09-29.csv" and during[0]["started_at"]
+    assert json.loads(r.hashes[svc._cfg.status_key][feed.name])["action"] == "publish"
+
+
+def test_adopt_marks_the_feed_running_then_adopted(env, monkeypatch):
+    import service as service_mod
+    svc, feed, r, root, _ = env
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    during = []
+    real_promote = service_mod.promote_baseline
+
+    def promote(staging, baseline):
+        during.append(json.loads(r.hashes[svc._cfg.status_key][feed.name])["action"])
+        return real_promote(staging, baseline)
+
+    monkeypatch.setattr(service_mod, "promote_baseline", promote)
+    svc.adopt(feed)
+    assert during == ["running"]
+    assert json.loads(r.hashes[svc._cfg.status_key][feed.name])["action"] == "adopt"

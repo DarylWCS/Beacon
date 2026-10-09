@@ -31,7 +31,9 @@ class Config:
     # Replica feeds (batch feeds with load_mode=cdc) -- one shared stream, one entry per CD row
     replica_stream: str = field(default_factory=lambda: os.getenv("REPLICA_STREAM", "ct.replica"))
     replica_batch_rows: int = field(default_factory=lambda: int(os.getenv("REPLICA_BATCH_ROWS", "5000")))
-    replica_stream_maxlen: int = field(default_factory=lambda: int(os.getenv("REPLICA_STREAM_MAXLEN", "5000000")))
+    # 1,000,000, not 5,000,000: consumed entries stay until MAXLEN trims them, at about 1.7 KB each, and 5M of them (8.4 GB) got Redis OOM-killed on 2026-10-07.
+    # Must match ct-csv-feed, which publishes to the same stream.
+    replica_stream_maxlen: int = field(default_factory=lambda: int(os.getenv("REPLICA_STREAM_MAXLEN", "1000000")))
 
     # Per-CD-table offsets and status, persisted in Redis hashes
     offsets_key: str = field(default_factory=lambda: os.getenv("OFFSETS_KEY", "ct.cdc.offsets"))

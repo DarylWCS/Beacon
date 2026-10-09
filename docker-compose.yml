@@ -170,7 +170,10 @@ services:
       # commit-aligned polls, offsets persisted in Redis so a restart loses nothing.
       REPLICA_STREAM: ct.replica
       REPLICA_BATCH_ROWS: "5000"
-      REPLICA_STREAM_MAXLEN: "5000000"
+      # Must match ct-csv-feed: every XADD trims the shared stream to its own MAXLEN.
+      # 1,000,000 (about 1.8 GB in Redis), not 5,000,000: consumed entries stay until
+      # MAXLEN trims them, and 5M of them (8.4 GB) got Redis OOM-killed on 2026-10-07.
+      REPLICA_STREAM_MAXLEN: "1000000"
       OFFSETS_KEY: ct.cdc.offsets
       STATUS_KEY: ct.cdc.status
     restart: unless-stopped
@@ -344,21 +347,37 @@ services:
       CSV_RETAIN_DAYS: "7"
       REDIS_URL: redis://redis:6379
       REPLICA_STREAM: ct.replica
-      REPLICA_STREAM_MAXLEN: "5000000"
+      # Must match cdc-service; see the note there (5M entries got Redis OOM-killed).
+      REPLICA_STREAM_MAXLEN: "1000000"
       STATUS_KEY: ct.csv.status
-      # Stall publishing well before the stream would trim anything unconsumed.
-      CSV_STREAM_HIGH_WATER: "2000000"
+      # Stall publishing well before the stream would trim anything unconsumed: the
+      # writers' unread backlog, kept to half of MAXLEN.
+      CSV_STREAM_HIGH_WATER: "500000"
       PUBLISH_CHUNK_ROWS: "5000"
+      # Rows each worker sorts in memory at a time. CSV_WORKERS x SORT_CHUNK_ROWS is the
+      # knob if the container is OOM-killed.
       SORT_CHUNK_ROWS: "200000"
       SCAN_INTERVAL_S: "60"
       CT_API_URL: http://ct-api:8001/api/v1
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
       REFRESH_INTERVAL_S: "30"
+      # Feeds processed at once, largest drop first, each in its own process. Set 2 if
+      # the host is short of memory or of disk in /work.
+      CSV_WORKERS: "3"
+      # Sort chunks, staging and merged files: container-local disk, emptied at startup.
+      # Peak use is about CSV_WORKERS x 3 x the JSON size of the largest tables in flight
+      # (24 GB worst case for three of the biggest), on Docker Desktop's virtual disk.
+      CSV_WORK_DIR: /work
     volumes:
       # Same host folder ct-batch mounts. The baselines live in .state/ underneath it,
       # so they survive a container rebuild -- losing one means the next run cannot tell
-      # a change from a delete, and it refuses to guess.
+      # a change from a delete, and it refuses to guess. Only baselines are written here;
+      # everything temporary goes to /work, because the Windows bind mount is slow.
       - ./data/csv:/data/csv
+      - ct-csv-work:/work
+    # Three workers sorting wide tables need about 3-4 GB. Docker Desktop's own memory
+    # limit (Settings > Resources) must be above this.
+    mem_limit: 6g
     restart: unless-stopped
 
   # ct-accumulator and ct-entity were retired 2026-09-13: their Postgres tables were never
@@ -436,5 +455,8 @@ services:
 
 volumes:
   redis-data:
+  # ct-csv-feed scratch space (CSV_WORK_DIR). Not a bind mount: container-local disk is
+  # many times faster than the Windows bind mount. Safe to delete; rebuilt from the CSVs.
+  ct-csv-work:
   clickhouse-data:
   pgdata:

@@ -180,6 +180,98 @@ def test_promote_replaces_an_existing_baseline(tmp_path):
     assert list(read_baseline(baseline)) == [{"K": "new"}]
 
 
+# -- promote across file systems (work dir on container disk, baseline on the bind mount) ---
+
+
+@pytest.fixture
+def cross_device(tmp_path, monkeypatch):
+    """Two directories, with os.replace refusing any rename between them (EXDEV), as it
+    does between the /work volume and the /data/csv bind mount. Renames inside one
+    directory still work, so the final .tmp -> baseline step is real."""
+    import errno as _errno
+    work, state = tmp_path / "work", tmp_path / "state"
+    work.mkdir()
+    state.mkdir()
+    real_replace = os.replace
+    calls = []
+
+    def replace(src, dst):
+        calls.append((str(src), str(dst)))
+        if os.path.dirname(os.path.abspath(src)) != os.path.dirname(os.path.abspath(dst)):
+            raise OSError(_errno.EXDEV, "Invalid cross-device link")
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", replace)
+    return work, state, calls
+
+
+def test_promote_across_devices_lands_the_baseline_intact(cross_device):
+    work, state, calls = cross_device
+    staging, baseline = str(work / "f.staging.jsonl"), str(state / "f.baseline.jsonl")
+    rows = [{"K": "1", "NAME": None}, {"K": "2", "NAME": "b"}]
+    stage_snapshot(rows, staging)
+
+    promote_baseline(staging, baseline)
+
+    assert list(read_baseline(baseline)) == rows
+    assert not os.path.exists(baseline + ".tmp")
+    assert not os.path.exists(staging)
+    assert calls[0] == (staging, baseline)                 # tried the plain rename first
+    assert calls[-1] == (baseline + ".tmp", baseline)      # then renamed beside the baseline
+
+
+def test_promote_across_devices_replaces_an_existing_baseline(cross_device):
+    work, state, _ = cross_device
+    baseline = str(state / "f.baseline.jsonl")
+    stage_snapshot([{"K": "old"}], baseline)
+    staging = str(work / "f.staging.jsonl")
+    stage_snapshot([{"K": "new"}], staging)
+    promote_baseline(staging, baseline)
+    assert list(read_baseline(baseline)) == [{"K": "new"}]
+
+
+def test_promote_across_devices_gives_the_baseline_a_fresh_mtime(cross_device):
+    """_needs_run compares the drop's mtime with the baseline's; a copied old mtime
+    would make the same drop look new for ever."""
+    work, state, _ = cross_device
+    staging, baseline = str(work / "f.staging.jsonl"), str(state / "f.baseline.jsonl")
+    stage_snapshot([{"K": "1"}], staging)
+    os.utime(staging, (1_000_000, 1_000_000))              # an mtime long in the past
+    promote_baseline(staging, baseline)
+    assert os.path.getmtime(baseline) > 1_000_000
+
+
+def test_failed_copy_keeps_the_old_baseline_and_leaves_no_tmp(cross_device, monkeypatch):
+    import shutil as _shutil
+    work, state, _ = cross_device
+    baseline = str(state / "f.baseline.jsonl")
+    stage_snapshot([{"K": "old"}], baseline)
+    staging = str(work / "f.staging.jsonl")
+    stage_snapshot([{"K": "new"}], staging)
+
+    def broken_copy(src, dst):
+        open(dst, "w").write("partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(_shutil, "copyfile", broken_copy)
+    with pytest.raises(OSError, match="disk full"):
+        promote_baseline(staging, baseline)
+    assert list(read_baseline(baseline)) == [{"K": "old"}]
+    assert not os.path.exists(baseline + ".tmp")
+    assert os.path.exists(staging)                         # nothing lost: the next run redoes it
+
+
+def test_other_os_errors_are_raised_as_before(tmp_path, monkeypatch):
+    def replace(src, dst):
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "replace", replace)
+    staging = str(tmp_path / "f.staging.jsonl")
+    stage_snapshot([{"K": "1"}], staging)
+    with pytest.raises(PermissionError):
+        promote_baseline(staging, str(tmp_path / "f.baseline.jsonl"))
+
+
 def test_missing_baseline_says_to_seed(tmp_path):
     with pytest.raises(CSVReadError) as e:
         read_baseline(str(tmp_path / "nope.jsonl"))

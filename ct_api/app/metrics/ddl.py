@@ -7,15 +7,20 @@ identifiers, numbers, quoted strings), a validated zone name, and integers.
 
 Shape of every measure SELECT (two levels, on purpose):
 
-    SELECT _b AS bucket, toDate(_b) AS bucket_date, _k0 AS <breakdown>, ...,
-           [warehouse_key,] <value columns over _v / _t>
+    SELECT _tn AS tenant_id, _co AS company_code, _b AS bucket, toDate(_b) AS bucket_date,
+           _k0 AS <breakdown>, ..., [warehouse_key,] <value columns over _v / _t>
     FROM (
-        SELECT <bucket expr> AS _b, <col> AS _k0, ..., <value col> AS _v, <time> AS _t
+        SELECT toUInt16(tenant_id) AS _tn, <company> AS _co, <bucket expr> AS _b,
+               <col> AS _k0, ..., <value col> AS _v, <time> AS _t
         FROM <source> [FINAL]
-        WHERE <time guard> [AND (<filter>)]
+        WHERE <time guard> [AND tenant_id IN (...)] [AND (<filter>)]
         [UNION ALL <next event type> ...]
     )
-    GROUP BY bucket, bucket_date, <breakdowns>[, warehouse_key][, distinct_key]
+    GROUP BY tenant_id, company_code, bucket, bucket_date, <breakdowns>[, warehouse_key][, distinct_key]
+
+tenant_id and company_code are carried from every source row, never stamped, so one view
+holds every tenant (tenancy spec D3/D4). <company> is company_code, else cpy_cd, else ''.
+Event timestamps are shifted by the UTC offset of the row's own tenant (tenant_wallclock).
 
 The inner level renames every source column to an underscore name that no source
 uses, so a breakdown alias such as `whse AS warehouse_code` can never shadow a real
@@ -62,8 +67,10 @@ class MeasureSpec:
     is_snapshot: bool
     filter_sql: str
     breakdowns: tuple[Breakdown, ...]
-    tz: str
-    tenant_id: int = 1
+    tz: str                                       # the deployment tenant's zone: "now" in preview/reconcile
+    # (tenant_id, UTC offset in seconds) for every enabled tenant. Event timestamps are UTC
+    # and each row is shifted by its own tenant's offset; rows of other tenants are left out.
+    tenant_offsets: tuple[tuple[int, int], ...] = ((1, 0),)
     preaggregate: bool = False
     refresh_minutes: int = 2
     reporting_db: str = REPORTING_DB
@@ -71,12 +78,25 @@ class MeasureSpec:
     metric_db: str = METRIC_DB
 
 
-def spec_from_accumulator(acc, *, tz: str, tenant_id: int = 1, preaggregate: bool = False,
-                          refresh_minutes: int = 2) -> MeasureSpec:
+def zone_offset_seconds(tz: str) -> int:
+    """A zone's UTC offset. Constant, because zones with daylight saving are refused (D7);
+    a change in a zone's offset years ago is not followed."""
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    return int(datetime.now(ZoneInfo(tz)).utcoffset().total_seconds())
+
+
+def spec_from_accumulator(acc, *, tz: str, tenant_zones: dict[int, str] | None = None,
+                          preaggregate: bool = False, refresh_minutes: int = 2) -> MeasureSpec:
+    """`tenant_zones` is {tenant_id: zone} for every enabled tenant; by default tenant 1 in
+    `tz`. Event measures bucket each row in its own tenant's zone."""
+    zones = tenant_zones if tenant_zones else {1: tz}
     try:
-        validate_zone(tz)
+        for zone in {tz, *zones.values()}:
+            validate_zone(zone)
     except ZoneError as e:
         raise MeasureDdlError(str(e)) from e
+    offsets = tuple(sorted((int(t), zone_offset_seconds(z)) for t, z in zones.items()))
     is_event = acc.source_kind == "event"
     sources = tuple((f"{slug(s['event_type'])}_raw", slug(s.get("field") or ""))
                     for s in (acc.event_sources or [])) if is_event else ()
@@ -88,7 +108,7 @@ def spec_from_accumulator(acc, *, tz: str, tenant_id: int = 1, preaggregate: boo
         detail_level=acc.detail_level, is_snapshot=bool(acc.is_snapshot),
         filter_sql=compile_filter(acc.filter or ""),
         breakdowns=tuple(normalise_breakdowns(acc.group_by, slug_fields=is_event)),
-        tz=tz, tenant_id=int(tenant_id), preaggregate=preaggregate,
+        tz=tz, tenant_offsets=offsets, preaggregate=preaggregate,
         refresh_minutes=int(refresh_minutes),
     )
 
@@ -138,6 +158,16 @@ def local_wallclock(expr: str, tz: str) -> str:
     return f"toDateTime({expr} + toIntervalSecond(timeZoneOffset(toTimeZone({expr}, '{tz}'))))"
 
 
+def tenant_wallclock(expr: str, spec: MeasureSpec) -> str:
+    """A UTC instant as wall-clock in the zone of the row's tenant. ClickHouse needs a
+    constant zone in toTimeZone, so each tenant's (constant) offset is looked up instead."""
+    ids = ", ".join(str(t) for t, _ in spec.tenant_offsets)
+    secs = ", ".join(str(o) for _, o in spec.tenant_offsets)
+    offset = (f"transform(toUInt16(tenant_id), CAST([{ids}] AS Array(UInt16)), "
+              f"CAST([{secs}] AS Array(Int32)), toInt32(0))")
+    return f"toDateTime({expr} + toIntervalSecond({offset}))"
+
+
 def effective_detail_level(spec: MeasureSpec, time_type: str) -> str:
     return "1d" if spec.source_kind == "view" and is_date(time_type) else spec.detail_level
 
@@ -146,7 +176,7 @@ def _time_value(spec: MeasureSpec, time_type: str) -> str:
     """The time column as a non-null local DateTime (used for LAST's last_at)."""
     col = spec.time_column
     if spec.source_kind == "event":
-        return local_wallclock(col, spec.tz)
+        return tenant_wallclock(col, spec)
     base = f"assumeNotNull({col})" if time_type.startswith("Nullable(") else col
     return f"toDateTime({base})" if is_date(time_type) else base
 
@@ -170,6 +200,10 @@ _DATETIME_GUARD = ("toDateTime('1970-01-02 00:00:00')", "toDateTime('2106-02-07 
 def time_where(spec: MeasureSpec, time_type: str) -> str:
     col = spec.time_column
     parts = [f"{col} IS NOT NULL"]
+    if spec.source_kind == "event":
+        # Only tenants with a known zone: a row of an unknown or disabled tenant would
+        # otherwise be bucketed in UTC.
+        parts.append(f"tenant_id IN ({', '.join(str(t) for t, _ in spec.tenant_offsets)})")
     if spec.source_kind == "view":
         lo, hi = _DATE_GUARD if is_date(time_type) else _DATETIME_GUARD
         parts.append(f"{col} > {lo} AND {col} < {hi}")
@@ -191,6 +225,8 @@ def _check(spec: MeasureSpec, sources: list[tuple[str, dict[str, str]]]) -> None
         if b.as_ in RESERVED_COLUMNS:
             raise MeasureDdlError(f"breakdown name {b.as_!r} is reserved")
     for table, cols in sources:
+        if "tenant_id" not in cols:
+            raise MeasureDdlError(f"{table} has no column 'tenant_id'; every measure source must carry it")
         if spec.time_column not in cols:
             raise MeasureDdlError(f"{table} has no column {spec.time_column!r}")
         if not is_temporal(cols[spec.time_column]):
@@ -198,6 +234,15 @@ def _check(spec: MeasureSpec, sources: list[tuple[str, dict[str, str]]]) -> None
         for b in spec.breakdowns:
             if b.field not in cols:
                 raise MeasureDdlError(f"{table} has no column {b.field!r} (breakdown {b.as_!r})")
+
+
+def company_expr(cols: dict[str, str]) -> str:
+    """The source's company as a non-null String: company_code (dv_ views, event tables),
+    else cpy_cd (rv_ views), else '' for a source with no company."""
+    for name in ("company_code", "cpy_cd"):
+        if name in cols:
+            return f"ifNull(toString({name}), '')"
+    return "''"
 
 
 def _sources(spec: MeasureSpec, columns: dict[str, dict[str, str]]) -> list[tuple[str, str, str, dict[str, str]]]:
@@ -229,7 +274,8 @@ def build_select(spec: MeasureSpec, columns: dict[str, dict[str, str]]) -> str:
     branches = []
     for table, final, value_col, cols in srcs:
         time_type = cols[spec.time_column]
-        sel = [f"{bucket_expr(spec, time_type)} AS _b"]
+        sel = ["toUInt16(tenant_id) AS _tn", f"{company_expr(cols)} AS _co",
+               f"{bucket_expr(spec, time_type)} AS _b"]
         sel += [f"{pbi_safe(b.field, cols[b.field])} AS _k{i}" for i, b in enumerate(spec.breakdowns)]
         if needs_value:
             if not value_col or value_col not in cols:
@@ -247,13 +293,13 @@ def build_select(spec: MeasureSpec, columns: dict[str, dict[str, str]]) -> str:
             f"        WHERE {time_where(spec, time_type)}")
     inner = "\n        UNION ALL\n        ".join(branches)
 
-    outer = ["_b AS bucket", "toDate(_b) AS bucket_date"]
+    outer = ["_tn AS tenant_id", "_co AS company_code", "_b AS bucket", "toDate(_b) AS bucket_date"]
     outer += [f"_k{i} AS {b.as_}" for i, b in enumerate(spec.breakdowns)]
-    group = ["bucket", "bucket_date"] + [b.as_ for b in spec.breakdowns]
+    group = ["tenant_id", "company_code", "bucket", "bucket_date"] + [b.as_ for b in spec.breakdowns]
     if _has_warehouse_key(spec):
         idx = {b.as_: i for i, b in enumerate(spec.breakdowns)}
-        c, f, w = (idx[p] for p in WAREHOUSE_PARTS)
-        outer.append(f"concat(toString(_k{c}), '|', toString(_k{f}), '|', toString(_k{w})) AS warehouse_key")
+        f, w = (idx[p] for p in WAREHOUSE_PARTS)
+        outer.append(f"concat(_co, '|', toString(_k{f}), '|', toString(_k{w})) AS warehouse_key")
         group.append("warehouse_key")
     outer += _value_columns(spec.type)
     if spec.type == "DISTINCT":
@@ -311,6 +357,40 @@ def build_drop_ddl(spec: MeasureSpec) -> list[str]:
     return [f"DROP VIEW IF EXISTS {view_name(spec)}", *build_drop_preagg_ddl(spec)]
 
 
+# ------------------------------------------------------------------------- tenant scope
+
+# Users that read every tenant: ClickHouse's own background work (refreshable views and
+# dictionary loads run with currentUser() = '', checked on Cloud 2026-10-11; no account
+# can log in with an empty name); ct-api (`default`), which binds the reader's tenant in
+# its own queries; the measure builder; the assistant; and the Cloud SQL console
+# (administrators). Everyone else reading through a ct_reporting view sees only the
+# tenant ct_admin.tenant_of_user maps them to, and nothing if unmapped.
+TENANT_SERVICE_USERS = ("", "default", "ct_metric_builder", "ct_ai")
+TENANT_POLICY_NAME = "tenant_scope"
+# The policy applies TO the definers of the ct_reporting views, not TO the readers: a
+# policy is matched against a SQL SECURITY DEFINER view's definer, while currentUser()
+# inside it is the reader (phase 0 spike, checks A and D). Users reading tables directly
+# (backups, operators, the console) are not subject to it.
+TENANT_POLICY_SUBJECTS = ("default", "ct_metric_builder")
+_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def tenant_policy_predicate() -> str:
+    service = ", ".join(f"'{u}'" for u in TENANT_SERVICE_USERS)
+    return (f"currentUser() IN ({service}) OR startsWith(currentUser(), 'sql-console') "
+            f"OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', "
+            f"currentUser(), toUInt16(0))")
+
+
+def build_tenant_policy_ddl(table: str) -> str:
+    """The row policy that limits readers of `table` (db.table) to their own tenant."""
+    if not _TABLE_RE.match(table):
+        raise MeasureDdlError(f"not a table name: {table!r}")
+    return (f"CREATE ROW POLICY OR REPLACE {TENANT_POLICY_NAME} ON {table} "
+            f"FOR SELECT USING {tenant_policy_predicate()} "
+            f"AS PERMISSIVE TO {', '.join(TENANT_POLICY_SUBJECTS)}")
+
+
 def build_drop_preagg_ddl(spec: MeasureSpec) -> list[str]:
     return [f"DROP VIEW IF EXISTS {agg_mv(spec)}", f"DROP TABLE IF EXISTS {agg_table(spec)}"]
 
@@ -330,23 +410,24 @@ def build_preagg_ddl(spec: MeasureSpec, columns, out_cols: list[tuple[str, str]]
             raise MeasureDdlError(f"unexpected column name {n!r} from the probe")
     typed = ", ".join(f"{n} {t}" for n, t in out_cols)
     cols = ", ".join(names)
-    order = ", ".join(["tenant_id", "bucket"] + [b.as_ for b in spec.breakdowns])
-    tenant = f"toUInt16({int(spec.tenant_id)})"
+    # tenant_id and company_code come from the SELECT (its first two columns), so one
+    # table holds every tenant; readers are limited to theirs outside the view (D5).
+    order = ", ".join(["tenant_id", "company_code", "bucket"] + [b.as_ for b in spec.breakdowns])
     return [
         f"CREATE TABLE IF NOT EXISTS {agg_table(spec)}\n"
-        f"(tenant_id UInt16, {typed})\n"
+        f"({typed})\n"
         f"ENGINE = MergeTree ORDER BY ({order})\n"
         f"SETTINGS allow_nullable_key = 1",
 
         f"CREATE MATERIALIZED VIEW IF NOT EXISTS {agg_mv(spec)}\n"
         f"REFRESH EVERY {int(spec.refresh_minutes)} MINUTE RANDOMIZE FOR {refresh_jitter(spec.refresh_minutes)}"
         f" SETTINGS refresh_retries = 3\n"
-        f"TO {agg_table(spec)} (tenant_id UInt16, {typed})\n"
+        f"TO {agg_table(spec)} ({typed})\n"
         # The explicit alias matters: the builder appends COMMENT 'ddl:<hash>', and
         # ClickHouse 26.6 (Cloud) reads a bare COMMENT after a subquery as its alias.
-        f"AS SELECT {tenant} AS tenant_id, {cols}\nFROM (\n{build_select(spec, columns)}\n) AS measure",
+        f"AS SELECT {cols}\nFROM (\n{build_select(spec, columns)}\n) AS measure",
 
         f"CREATE OR REPLACE VIEW {view_name(spec)}\n"
         f"DEFINER = CURRENT_USER SQL SECURITY DEFINER AS\n"
-        f"SELECT {cols}\nFROM {agg_table(spec)}\nWHERE tenant_id = {tenant}",
+        f"SELECT {cols}\nFROM {agg_table(spec)}",
     ]

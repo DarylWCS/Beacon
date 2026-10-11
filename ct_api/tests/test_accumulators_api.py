@@ -39,7 +39,9 @@ async def test_create_view_measure_builds_it(client, ch):
     assert (body["build_status"], body["built_mode"], body["detail_level"]) == ("live", "view", "1d")
     assert body["view_name"] == "ct_reporting.kv_shipped_qty"
     assert body["effective_preaggregate"] is False
-    assert body["group_by"][2] == {"field": "warehouse_code", "as": "warehouse_code"}
+    # company_code is implied on every measure, so the explicit entry is dropped on save
+    assert body["group_by"] == [{"field": "facility_code", "as": "facility_code"},
+                                {"field": "warehouse_code", "as": "warehouse_code"}]
     assert ch.commands and ch.commands[0].startswith("CREATE OR REPLACE VIEW ct_reporting.kv_shipped_qty")
 
 

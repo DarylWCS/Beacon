@@ -39,7 +39,8 @@ _CATALOG_COLUMNS = [
     ("built_at", "Nullable(DateTime)"),
 ]
 _THRESHOLD_COLUMNS = [
-    ("metric_id", "String"), ("warehouse_key", "String"), ("effective_from", "Date"),
+    ("metric_id", "String"), ("tenant_id", "UInt16"), ("company_code", "String"),
+    ("warehouse_key", "String"), ("effective_from", "Date"),
     ("red_op", "String"), ("red_value", "Nullable(Float64)"),
     ("amber_op", "String"), ("amber_value", "Nullable(Float64)"),
     ("green_op", "String"), ("green_value", "Nullable(Float64)"),
@@ -93,21 +94,29 @@ def catalog_rows(measures: list[Accumulator]) -> list[tuple]:
 
 
 def threshold_rows(metrics: list[Metric]) -> list[tuple]:
+    """One row per metric with thresholds (tenant_id 0, company_code '': every company),
+    plus one per company override. A reader takes its company's row if there is one,
+    else the metric's (app/metrics/thresholds.py thresholds_for, and the DAX status)."""
     rows = []
     for m in sorted(metrics, key=lambda x: x.id):
-        try:
-            rules = parse_thresholds(m.thresholds)
-        except ThresholdError:
-            log.warning("metric %s has a threshold that does not parse; left out of %s", m.id, THRESHOLDS)
-            continue
-        if not rules:
-            continue
-        row: list = [m.id, "", "1970-01-01"]
-        for band in BANDS:
-            op, value = rules.get(band, ("", None))
-            row += [op, value]
-        row.append(int(m.definition_version or 1))
-        rows.append(tuple(row))
+        sets = [(0, "", m.thresholds)]
+        sets += sorted(((int(c.get("tenant_id") or 0), str(c.get("company_code") or ""), c)
+                        for c in (m.company_thresholds or [])), key=lambda x: (x[0], x[1]))
+        for tenant_id, company, thresholds in sets:
+            try:
+                rules = parse_thresholds(thresholds)
+            except ThresholdError:
+                log.warning("metric %s has a threshold that does not parse (tenant %s, company %r); "
+                            "left out of %s", m.id, tenant_id, company, THRESHOLDS)
+                continue
+            if not rules:
+                continue
+            row: list = [m.id, tenant_id, company, "", "1970-01-01"]
+            for band in BANDS:
+                op, value = rules.get(band, ("", None))
+                row += [op, value]
+            row.append(int(m.definition_version or 1))
+            rows.append(tuple(row))
     return rows
 
 

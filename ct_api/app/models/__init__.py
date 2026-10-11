@@ -7,7 +7,7 @@ from app.models.cdc_mapping import CDCMapping, FieldMapping
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
 from app.models.connection import Connection
 from app.models.app_setting import AppSetting
-from app.models.tenant import Tenant, TenantCompany, UserTenant
+from app.models.tenant import Tenant, TenantCompany, TenantReader, UserTenant
 from app.models.api_client import ApiClient  # noqa: F401
 from app.models.api_dataset import ApiDataset  # noqa: F401
 from app.models.report import Report  # noqa: F401
@@ -28,7 +28,7 @@ __all__ = [
     "BatchFeed", "BatchFeedColumn", "BatchFeedRun",
     "Connection",
     "AppSetting",
-    "Tenant", "TenantCompany", "UserTenant",
+    "Tenant", "TenantCompany", "TenantReader", "UserTenant",
     "Board", "Card", "Alert", "AlertRead", "UserPref",
     "AiCatalogTable", "AiCatalogColumn", "AiGlossaryTerm", "AiQueryExample",
     "ChatSession", "ChatMessage",

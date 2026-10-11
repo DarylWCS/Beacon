@@ -31,6 +31,8 @@ def fake_ch(value=42):
 
 @pytest.fixture
 async def seeded(db_session):
+    from app.tenancy import seed_tenants
+    await seed_tenants(db_session)        # preview_metric reads in the asker's tenant
     pick = EventType(name="Perform a Pick", description="A single item pick.")
     pick.fields = [
         EventField(name="Pick Qty", type="number"),

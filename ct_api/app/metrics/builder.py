@@ -25,7 +25,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-import os
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -39,13 +38,13 @@ from app.metrics.definition import normalise_breakdowns
 from app.metrics.formula import FormulaError, referenced_accumulator_ids
 from app.metrics.predicate import PredicateError, validate as validate_predicate
 from app.metrics.tz import ZoneError, tenant_tz
+from app.tenancy import enabled_tenant_zones
 from app.models.accumulator import Accumulator
 from app.models.event_type import EventType
 from app.models.metric import Metric
 
 log = logging.getLogger("ct_api.metrics.builder")
 
-TENANT_ID = int(os.getenv("TENANT_ID", "1"))
 SOURCES_TTL_S = 60.0
 
 
@@ -172,11 +171,12 @@ def _filter_fields(acc, columns: dict[str, dict[str, str]]) -> set[str]:
 async def make_spec(db: AsyncSession, acc, columns, referenced: set[str]) -> MeasureSpec:
     try:
         tz = await tenant_tz(db)
+        zones = await enabled_tenant_zones(db)
     except ZoneError as e:
         raise DefinitionError(str(e)) from e
     try:
         return ddl.spec_from_accumulator(
-            acc, tz=tz, tenant_id=TENANT_ID,
+            acc, tz=tz, tenant_zones=zones,
             preaggregate=effective_preaggregate(acc, referenced),
             refresh_minutes=effective_refresh_minutes(acc, time_type_of(acc, columns)))
     except (MeasureDdlError, PredicateError) as e:
@@ -249,6 +249,9 @@ def _deploy(builder, spec: MeasureSpec, columns, acc: Accumulator) -> None:
     for stmt in ddl.build_drop_preagg_ddl(spec):
         builder.command(stmt)
     builder.command(table_ddl)
+    # Readers of the kv_ view see only their tenant (tenancy phase 4). A failure here is
+    # a build error, so a pre-aggregated measure is never served without its policy.
+    builder.command(ddl.build_tenant_policy_ddl(ddl.agg_table(spec)))
     builder.command(_with_comment(mv_ddl, digest))
     problem = builder.refresh_and_wait(ddl.agg_mv(spec))
     if problem:

@@ -26,6 +26,7 @@ export function MetricCreatePage() {
           : undefined,
         tags: data.tags,
         benchmarks: data.benchmarks,
+        company_thresholds: data.company_thresholds,
         compare_last_year: data.compare_last_year,
         owner: data.owner || null,
         standard_ref: data.standard_ref || null,

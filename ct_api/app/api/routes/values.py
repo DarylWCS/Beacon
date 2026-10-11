@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clickhouse import get_ch_query
 from app.db import get_db
 from app.metrics.service import compute_values, dimension_values
+from app.tenancy import Scope, current_scope
 
 router = APIRouter(prefix="/values", tags=["values"])
 
@@ -39,13 +40,15 @@ async def get_values(
     group_series: bool = False,
     db: AsyncSession = Depends(get_db),
     ch=Depends(get_ch_query),
+    scope: Scope = Depends(current_scope),
 ):
     """`compare=last_year` adds value_ly and delta_yoy; `compare=none` suppresses them
     for a metric that has Show last year ticked. `filter=warehouse:01` (repeatable)
     narrows every measure to one breakdown value; `group_series=true` with group_by
     returns one series per group, for a line card."""
     return await compute_values(db, ch, metric, window, bucket, group_by, compare,
-                                filters=parse_filters(filter), group_series=group_series)
+                                filters=parse_filters(filter), group_series=group_series,
+                                scope=scope)
 
 
 @router.get("/dimensions")
@@ -54,6 +57,7 @@ async def get_dimension_values(
     breakdown: str,
     db: AsyncSession = Depends(get_db),
     ch=Depends(get_ch_query),
+    scope: Scope = Depends(current_scope),
 ):
     """The values one breakdown of a metric has taken recently, for a card's filter picker."""
-    return await dimension_values(db, ch, metric, breakdown)
+    return await dimension_values(db, ch, metric, breakdown, scope=scope)

@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.metrics.definition import CONFORMED_RE, RESERVED_COLUMNS
+from app.metrics.definition import CONFORMED_RE, IMPLIED_BREAKDOWNS, RESERVED_COLUMNS
 from app.metrics.sql import slug
 
 REPORTING_DB = os.getenv("CT_REPORTING_DB", "ct_reporting")
@@ -92,6 +92,9 @@ class AccumulatorDefinition(BaseModel):
             if self.detail_level == "1m":
                 raise ValueError("1-minute detail is for event sources only")
 
+        # company_code is on every measure already (IMPLIED_BREAKDOWNS); listing it again
+        # is harmless, so it is dropped rather than refused.
+        self.group_by = [b for b in self.group_by if (b.as_ or slug(b.field)) not in IMPLIED_BREAKDOWNS]
         seen: set[str] = set()
         for b in self.group_by:
             name = b.as_ or slug(b.field)
@@ -169,7 +172,9 @@ class AccumulatorResponse(BaseModel):
         out = []
         for e in v or []:
             b = _as_breakdown(e)
-            out.append(Breakdown(field=b.field, as_=b.as_ or slug(b.field)))
+            name = b.as_ or slug(b.field)
+            if name not in IMPLIED_BREAKDOWNS:      # stored before company_code was implied
+                out.append(Breakdown(field=b.field, as_=name))
         return out
 
     @model_validator(mode="after")

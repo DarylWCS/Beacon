@@ -48,6 +48,7 @@ docker compose up -d ct-replica-raw ct-replica-current
 | 40 | `reporting_40_curated_views.sql` | 19 `dv_` business views (4 FRD measure views added 5 Oct 2026) |
 | 50 | `reporting_50_roles_grants.sql` | 2 roles, granted on `ct_reporting` |
 | 60 | `reporting_60_metrics.py` | every `kv_` measure view and the `kv__` support views, through the Config API |
+| 70 | `reporting_70_tenant_scope.py` | `ct_admin` tenant mapping, a `tenant_scope` row policy on every tenant table, the reader settings profile. Re-run `policies` after a new replica feed; `check` exits non-zero when a table has no policy |
 | 90 | `reporting_90_smoke_tests.sql` | nothing — checks the result |
 
 Order matters in one place: step 40 calls `dictGet`, so step 20 must run first.

@@ -58,6 +58,23 @@ class UserTenantResponse(BaseModel):
     tenant_id: int
 
 
+class ReaderUpdate(BaseModel):
+    tenant_id: int
+
+
+class ReaderResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    clickhouse_user: str
+    tenant_id: int
+
+
+class ReaderSyncResponse(BaseModel):
+    readers: list[ReaderResponse]
+    synced: bool
+    sync_error: str = ""
+
+
 class ScopeResponse(BaseModel):
     user: str
     tenant_id: int

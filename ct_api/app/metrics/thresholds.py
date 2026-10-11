@@ -50,6 +50,17 @@ def _holds(op: str, value: float, limit: float) -> bool:
     return value == limit
 
 
+def thresholds_for(metric, tenant_id: int | None = None, company_code: str | None = None) -> dict | None:
+    """The rules that apply to one company: its own row in `company_thresholds` if it has
+    one, else the metric's `thresholds`. Without a company (a card over every company),
+    the metric's own."""
+    if tenant_id is not None and company_code:
+        for row in getattr(metric, "company_thresholds", None) or []:
+            if row.get("tenant_id") == tenant_id and row.get("company_code") == company_code:
+                return {band: row.get(band, "") for band in BANDS}
+    return metric.thresholds
+
+
 def evaluate(value: float | None, thresholds: dict | None) -> str | None:
     """'red', 'amber' or 'green' for the first band whose rule holds, else None.
 

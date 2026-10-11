@@ -8,7 +8,7 @@ from app.api.routes import (
     cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups,
-    values, connections, settings, api_clients, api_datasets, reports,
+    values, connections, settings, api_clients, api_datasets, reports, tenants,
 )
 
 
@@ -109,6 +109,8 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS standard_ref VARCHAR(20)",
             "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS definition_version INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ",
+            # per-company thresholds (alembic/versions/014_company_thresholds.py)
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS company_thresholds JSON NOT NULL DEFAULT '[]'",
             # preaggregate becomes three-way: NULL = automatic. One-shot: only while the
             # column is still NOT NULL, so a measure later forced off stays off.
             "DO $$ BEGIN "
@@ -177,7 +179,27 @@ async def lifespan(app: FastAPI):
     except Exception:
         import logging
         logging.getLogger("ct_api").exception("event clickhouse resolve failed (non-fatal)")
+
+    # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored
+    # ClickHouse server gets the mapping without waiting for the next change. After the
+    # event connection is resolved: that is the server the policies live on.
+    try:
+        from app.clickhouse import ch_admin
+        from app.tenant_sync import sync_tenant_readers
+        async with async_session() as session:
+            await sync_tenant_readers(session, ch_admin)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("tenant reader sync failed (non-fatal)")
+
+    # Nightly tenant isolation check (app/tenant_check.py); CT_TENANT_CHECK_AT="" turns it off.
+    import asyncio
+    from app.tenant_check import RUN_AT, nightly_loop
+    from app.clickhouse import ch_query
+    nightly = asyncio.create_task(nightly_loop(async_session, ch_query)) if RUN_AT else None
     yield
+    if nightly:
+        nightly.cancel()
     await engine.dispose()
     await close_connector()
 
@@ -214,6 +236,7 @@ app.include_router(settings.router, prefix="/api/v1")
 app.include_router(api_clients.router, prefix="/api/v1")
 app.include_router(api_datasets.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
+app.include_router(tenants.router, prefix="/api/v1")
 
 
 @app.get("/health")

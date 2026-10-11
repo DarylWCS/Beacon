@@ -23,6 +23,24 @@ class ThresholdSchema(BaseModel):
         return v
 
 
+class CompanyThresholdSchema(ThresholdSchema):
+    """Thresholds for one company of one tenant, overriding the metric's own."""
+    tenant_id: int = Field(ge=1, le=65535)
+    company_code: str = Field(min_length=1, max_length=20)
+
+
+def _company_thresholds(v: list[CompanyThresholdSchema] | None):
+    seen = set()
+    for t in v or []:
+        key = (t.tenant_id, t.company_code)
+        if key in seen:
+            raise ValueError(f"company {t.company_code} of tenant {t.tenant_id} has thresholds twice")
+        seen.add(key)
+        if not (t.red or t.amber or t.green):
+            raise ValueError(f"company {t.company_code}: give at least one band a rule, or remove the row")
+    return v
+
+
 class BenchmarkSchema(BaseModel):
     name: str
     value: float
@@ -42,11 +60,22 @@ class MetricBase(BaseModel):
     formula: str
     unit: str = ""
     thresholds: ThresholdSchema | None = None
+    company_thresholds: list[CompanyThresholdSchema] = []
     tags: list[str] = []
     benchmarks: list[BenchmarkSchema] = []
     compare_last_year: bool = False
     owner: str | None = Field(default=None, max_length=100)
     standard_ref: str | None = Field(default=None, pattern=r"^[A-Z]{1,4}-\d{3,4}$")
+
+    @field_validator("company_thresholds", mode="before")
+    @classmethod
+    def _none_is_empty(cls, v):
+        return [] if v is None else v       # rows saved before the column existed
+
+    @field_validator("company_thresholds")
+    @classmethod
+    def _companies(cls, v):
+        return _company_thresholds(v)
 
 
 class MetricCreate(MetricBase):
@@ -62,6 +91,7 @@ class MetricUpdate(BaseModel):
     formula: str | None = None
     unit: str | None = None
     thresholds: ThresholdSchema | None = None
+    company_thresholds: list[CompanyThresholdSchema] | None = None
     tags: list[str] | None = None
     benchmarks: list[BenchmarkSchema] | None = None
     compare_last_year: bool | None = None
@@ -72,6 +102,11 @@ class MetricUpdate(BaseModel):
     @classmethod
     def _name(cls, v: str | None) -> str | None:
         return None if v is None else _display_name(v)
+
+    @field_validator("company_thresholds")
+    @classmethod
+    def _companies(cls, v):
+        return _company_thresholds(v)
 
 
 class MetricResponse(MetricBase):

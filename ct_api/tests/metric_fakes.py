@@ -10,13 +10,14 @@ from __future__ import annotations
 import re
 
 SHIP_COLUMNS = {
-    "company_code": "String", "facility_code": "String", "warehouse_code": "String",
+    "tenant_id": "UInt16", "company_code": "String", "facility_code": "String", "warehouse_code": "String",
     "customer_code": "String", "order_number": "Int32", "order_qty": "Int32",
     "shipped_qty": "Int32", "header_ship_date": "Date",
 }
-TASK_COLUMNS = {"warehouse_code": "String", "is_complete": "UInt8",
+TASK_COLUMNS = {"tenant_id": "UInt16", "warehouse_code": "String", "is_complete": "UInt8",
                 "completed_ts": "Nullable(DateTime)"}
-PICK_COLUMNS = {"timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
+PICK_COLUMNS = {"tenant_id": "UInt16", "company_code": "LowCardinality(String)",
+                "timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
                 "section": "Nullable(String)", "pick_qty": "Nullable(Float64)"}
 
 
@@ -79,7 +80,8 @@ class _Builder:
         self._check(sql)
         self.fake.queries.append(sql)
         if sql.startswith("DESCRIBE"):
-            cols = [("bucket", "DateTime"), ("bucket_date", "Date")]
+            cols = [("tenant_id", "UInt16"), ("company_code", "String"),
+                    ("bucket", "DateTime"), ("bucket_date", "Date")]
             for m in re.finditer(r"_k\d+ AS (\w+)", sql):
                 cols.append((m.group(1), "String"))
             if "AS warehouse_key" in sql:

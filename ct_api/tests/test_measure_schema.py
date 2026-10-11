@@ -24,10 +24,16 @@ def test_view_measure_ok():
 
 
 def test_group_by_accepts_strings_and_objects():
-    m = AccumulatorCreate(**EVENT, group_by=["Warehouse", {"field": "Company", "as": "company_code"}])
-    assert [(b.field, b.as_) for b in m.group_by] == [("Warehouse", None), ("Company", "company_code")]
+    m = AccumulatorCreate(**EVENT, group_by=["Warehouse", {"field": "Section", "as": "section_code"}])
+    assert [(b.field, b.as_) for b in m.group_by] == [("Warehouse", None), ("Section", "section_code")]
     dumped = m.model_dump(by_alias=True)["group_by"]
-    assert dumped[1] == {"field": "Company", "as": "company_code"}
+    assert dumped[1] == {"field": "Section", "as": "section_code"}
+
+
+def test_company_code_breakdown_is_dropped_not_refused():
+    # every measure carries company_code already (tenancy phase 2)
+    m = AccumulatorCreate(**EVENT, group_by=["Warehouse", {"field": "Company", "as": "company_code"}])
+    assert [(b.field, b.as_) for b in m.group_by] == [("Warehouse", None)]
 
 
 @pytest.mark.parametrize("change,message", [

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { useQuery } from '@tanstack/react-query';
 import { metricsApi } from '../../api/metrics';
+import { tenantsApi } from '../../api/tenants';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { metricSchema, type MetricFormValues } from '../../lib/schemas/metric';
 import { Input } from '../common/Input';
@@ -43,11 +44,13 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
           compare_last_year: defaultValues.compare_last_year ?? false,
           owner: defaultValues.owner ?? '',
           standard_ref: defaultValues.standard_ref ?? '',
+          company_thresholds: defaultValues.company_thresholds ?? [],
         }
       : {
           id: '', display_name: '', description: '', formula: '', unit: '',
           thresholds_red: '', thresholds_amber: '', thresholds_green: '',
           tags: [], benchmarks: [], compare_last_year: false, owner: '', standard_ref: '',
+          company_thresholds: [],
         },
   });
 
@@ -55,6 +58,23 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
     control,
     name: 'benchmarks',
   });
+
+  const { fields: companyFields, append: addCompany, remove: removeCompany } = useFieldArray({
+    control,
+    name: 'company_thresholds',
+  });
+
+  // Company thresholds pick from the companies of the user's tenant.
+  const scopeQuery = useQuery({ queryKey: ['tenants', 'scope'], queryFn: tenantsApi.scope, retry: false });
+  const tenantId = scopeQuery.data?.tenant_id;
+  const companiesQuery = useQuery({
+    queryKey: ['tenants', tenantId, 'companies'],
+    queryFn: () => tenantsApi.companies(tenantId!),
+    enabled: tenantId !== undefined,
+  });
+  const companies = (companiesQuery.data ?? []).filter((c) => c.enabled);
+  const chosenCompanies = (watch('company_thresholds') ?? []).map((r) => r.company_code);
+  const companyRowsError = (errors.company_thresholds as { message?: string } | undefined)?.message;
 
   const selectedTags = watch('tags') || [];
   const formula = watch('formula') || '';
@@ -72,7 +92,9 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
     }
     const order = ['1m', '15m', '1h', '1d'];
     const level = used.map((a) => a.detail_level).sort((x, y) => order.indexOf(y) - order.indexOf(x))[0];
-    return { breakdowns: (shared ?? []).sort(), level, measures: used };
+    // company_code is on every measure (the API adds it), so a card can always use it
+    const breakdowns = Array.from(new Set([...(shared ?? []), 'company_code'])).sort();
+    return { breakdowns, level, measures: used };
   }, [formula, accumulators]);
 
   const daxQuery = useQuery({
@@ -213,6 +235,93 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
             <Input placeholder=">= 98" error={errors.thresholds_green?.message} {...register('thresholds_green')} />
           </div>
         </div>
+      </div>
+
+      {/* Company thresholds */}
+      <div
+        style={{
+          background: 'var(--c-bg-card)',
+          borderRadius: 12,
+          border: '1px solid var(--c-border)',
+          padding: 24,
+          marginBottom: 16,
+        }}
+      >
+        <div className="flex items-center justify-between" style={{ marginBottom: 8 }}>
+          <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--c-text)' }}>Company thresholds</h3>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={tenantId === undefined || companies.length === chosenCompanies.length}
+            onClick={() => addCompany({ tenant_id: tenantId!, company_code: '', red: '', amber: '', green: '' })}
+          >
+            <Plus size={14} /> Add company
+          </Button>
+        </div>
+        <p style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
+          Give a company its own rules. A card filtered to that company, and that company's bar on a card
+          split by company, use them; every other company uses the thresholds above.
+        </p>
+        {scopeQuery.isError && (
+          <p style={{ fontSize: 12, color: 'var(--c-danger, #ef4444)' }}>
+            Your user is not assigned to a tenant, so companies cannot be listed.
+          </p>
+        )}
+        {tenantId !== undefined && companiesQuery.isSuccess && companies.length === 0 && (
+          <p style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>
+            No companies registered for {scopeQuery.data?.tenant_name}. Add them under the tenant first.
+          </p>
+        )}
+        {companyFields.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1.4fr 1fr 1fr 1fr auto', gap: 8, alignItems: 'start' }}>
+            {['Company', 'Red', 'Amber', 'Green', ''].map((h, i) => (
+              <span key={i} style={{ fontSize: 11, fontWeight: 500, color: 'var(--c-text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>{h}</span>
+            ))}
+            {companyFields.map((field, index) => {
+              const rowErrors = errors.company_thresholds?.[index];
+              return (
+                <div key={field.id} style={{ display: 'contents' }}>
+                  <div>
+                    <select
+                      aria-label="Company"
+                      {...register(`company_thresholds.${index}.company_code`)}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--c-border)', background: 'var(--c-bg-card)', color: 'var(--c-text)', fontSize: 13 }}
+                    >
+                      <option value="">Pick a company</option>
+                      {companies.map((c) => (
+                        <option
+                          key={c.company_code}
+                          value={c.company_code}
+                          disabled={chosenCompanies.includes(c.company_code) && c.company_code !== chosenCompanies[index]}
+                        >
+                          {c.name ? `${c.name} (${c.company_code})` : c.company_code}
+                        </option>
+                      ))}
+                    </select>
+                    {rowErrors?.company_code?.message && (
+                      <p style={{ fontSize: 11, color: 'var(--c-danger, #ef4444)', marginTop: 2 }}>{rowErrors.company_code.message}</p>
+                    )}
+                  </div>
+                  <Input placeholder="< 95" error={rowErrors?.red?.message} {...register(`company_thresholds.${index}.red`)} />
+                  <Input placeholder="< 98" error={rowErrors?.amber?.message} {...register(`company_thresholds.${index}.amber`)} />
+                  <Input placeholder=">= 98" error={rowErrors?.green?.message} {...register(`company_thresholds.${index}.green`)} />
+                  <button
+                    type="button"
+                    aria-label="Remove company thresholds"
+                    onClick={() => removeCompany(index)}
+                    style={{ padding: 8, color: 'var(--c-text-muted)', background: 'none', border: 'none', cursor: 'pointer' }}
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {companyRowsError && (
+          <p style={{ fontSize: 12, color: 'var(--c-danger, #ef4444)', marginTop: 8 }}>{companyRowsError}</p>
+        )}
       </div>
 
       {/* Tags */}

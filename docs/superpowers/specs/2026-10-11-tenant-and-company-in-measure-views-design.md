@@ -59,13 +59,15 @@ New tables, maintained through the API, seeded with today's single tenant:
 | Table | Columns | Notes |
 |---|---|---|
 | `tenants` | `id` (smallint PK), `name`, `timezone`, `enabled` | `timezone` replaces the `tenant_timezone` app setting and `CT_TENANT_TZ`. Validated by `validate_zone` (DST zones still refused). |
-| `tenant_companies` | `tenant_id`, `company_code`, `name`, `enabled` | One row per `cpy_cd` the tenant owns. A `cpy_cd` belongs to exactly one tenant, permanently. Used for display names and pickers, not for access. |
+| `tenant_companies` | `tenant_id`, `company_code` (PK together), `name`, `enabled` | One row per `cpy_cd` the tenant owns. Two tenants each have their own DB2 and may both have a company `01`, so a company is identified by the pair. A company never moves to another tenant. Used for display names and pickers, not for access. Filled from `dv_warehouse` by `POST /tenants/{id}/companies/discover`. |
 | `user_tenants` | `user` (PK), `tenant_id` | One tenant per user (D6). |
 
-`tenant_tz(db)` becomes `tenant_tz(db, tenant_id)`. `app/atlas/deps.py` gains
-`current_scope() -> Scope(tenant_id, tz)`. While there is no real auth, it returns the
-seeded user's scope (tenant 1). That keeps the change additive, the same way `owner`
-columns were added ahead of auth.
+`tenant_tz(db)` becomes `tenant_tz(db, tenant_id)`. `app/tenancy.py` has
+`current_scope() -> Scope(tenant_id, tz)`, a FastAPI dependency. A user without a
+tenant, or in a disabled one, gets a 403, never "all tenants". While there is no real
+auth, the user is the seeded `maya` in tenant 1. That keeps the change additive, the same
+way `owner` columns were added ahead of auth. The old `/settings/tenant-timezone`
+endpoints now read and write the deployment tenant's row.
 
 The registry is copied to ClickHouse as `ct_admin.tenant` and `ct_admin.tenant_of_user` (tables
 plus dictionaries) for the direct-read path (section 6). ct-api rewrites them on every
@@ -80,16 +82,24 @@ change. They are copies; `ct_config` is the source of truth.
   `company_code`, and the join adds `tenant_id` to its keys.
 * **Events:**
   * `cdc-service` adds `tenant_id` (from `TENANT_ID`, the same value the replica writers
-    stamp) and `company_code` (the CD row's `CPY_CD`) to every business event's `data`.
-  * A mapping on a table without `CPY_CD` must supply `company_code` through a field
-    mapping or lookup. Otherwise it is `''`.
+    stamp) and `company_code` to every business event.
+    * They go at the top level beside `source`, not in `data`: they are platform fields
+      every event type has, and `data` holds the type's own fields.
+    * `company_code` is a mapped field or lookup named `company_code` if the mapping has
+      one, else the CD row's `CPY_CD`, else `''`. CHAR padding is stripped.
   * The simulator stamps both as well.
   * `ct-writer` makes `tenant_id UInt16` and `company_code LowCardinality(String)` fixed,
-    non-null columns of every `<type>_raw` table: added to `RESERVED` and to
-    `build_create_table_sql`, with an `ALTER ... ADD COLUMN` for existing tables.
-  * **Backfill** existing event rows with `tenant_id = 1`, and `company_code` from the
-    `data` JSON where it holds a company field, else `''`. Before backfilling, check which
-    event types have one; types that don't are listed in the build-out notes.
+    non-null columns of every `<type>_raw` table.
+    * Both are in `RESERVED` and `build_create_table_sql`; an older table gets them by
+      `ALTER ... ADD COLUMN` with defaults (1, `''`).
+    * `<type>_current` carries both, with `tenant_id` leading its key. That key only
+      applies to a newly created table, because `CREATE TABLE IF NOT EXISTS` keeps an
+      old one.
+  * The event store's `events` table gains both columns the same way.
+  * **No backfill needed.** Checked 2026-10-11: every event table in `ct_events` (local
+    ClickHouse) is empty, and Cloud has none. No measure reads events: all six read `dv_`
+    views. The existing empty `<type>_current` tables and their MVs can be dropped so
+    ct-writer recreates them with the tenant key.
 
 ### 3. Builder (`ddl.py`, `builder.py`, `definition.py`)
 
@@ -255,7 +265,7 @@ company of their tenant (D6); in Power BI it is a slicer.
 | Phase | What | Done when |
 |---|---|---|
 | 0 | Spike: definer views vs `currentUser()` / row policies on Cloud | **Done 2026-10-11**: row policy on `currentUser()`; shared query cache must be pinned off for tenant users |
-| 1 | Registry and scope tables, API, seed tenant 1; `tenant_tz` per tenant; sources carry both columns (`rv_`, `dv_`, events + backfill) | `scripts/clickhouse/reporting/reporting_95_source_check.sql` shows `tenant_id` and `company_code` on every source a measure reads |
+| 1 | Registry and scope tables, API, seed tenant 1; `tenant_tz` per tenant; sources carry both columns (`rv_`, `dv_`, events). **Code done 2026-10-11** on `feat/tenancy-phase1`; to apply: the views on Cloud and the services | `scripts/clickhouse/reporting/reporting_95_source_check.sql` shows `tenant_id` and `company_code` on every source a measure reads |
 | 2 | Builder: fixed columns, per-tenant offsets, constant removed, `agg_` drop on schema mismatch, `company_code` breakdown migration, full rebuild | Every `kv_` view starts `tenant_id, company_code, bucket`; `kv__status` all fresh; totals per metric unchanged against a pre-change snapshot |
 | 3 | Read path: scope in `sql.py`/`service.py`, alerts, filter picker, DAX export; per-company thresholds (schema, editor, resolution order) | Beacon cards unchanged for tenant 1; tests cover a second tenant seeded in a test `agg_` table |
 | 4 | Row policies on `agg_*` and `ct_master`; `ct_admin` dictionaries; tenant-user settings profile | A test user of tenant 2 reads zero tenant-1 rows from Power BI |

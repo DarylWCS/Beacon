@@ -9,7 +9,7 @@ For every enabled CDC feed it writes two views into `ct_reporting`:
 
 The `rv_` / `rh_` prefixes are deliberate. `ct_master` already holds views named
 `v_<table>` and `vh_<table>`, created by ct_replica_writer. Those are the physical
-layer: they apply FINAL, hide the bookkeeping columns, and still carry `tenant_id`.
+layer: they apply FINAL, hide the bookkeeping columns, and carry `tenant_id`.
 Two views with the same name in two databases is unreadable in a query log, so the
 exposed copies get their own prefix.
 
@@ -17,10 +17,13 @@ WHY A SECOND LAYER AT ALL
 
   * named column list -- a column added to a source table stays invisible to
     consumers until this script is re-run and the change is reviewed
-  * `tenant_id` is dropped -- it is not part of the consumer contract
   * definer rights -- a Power BI or UI account is granted SELECT on ct_reporting
     alone and needs no permission on ct_master
-  * somewhere to put the tenant filter that ct_replica_writer will not overwrite
+
+`tenant_id` is exposed (since 2026-10-11, it used to be hidden). Measures carry tenant
+and company from their source, and a reader is limited to their own tenant by a row
+policy keyed on currentUser(), not by hiding the column. See
+docs/superpowers/specs/2026-10-11-tenant-and-company-in-measure-views-design.md.
 
 WHAT IT DOES NOT COVER
 
@@ -73,26 +76,17 @@ DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                            "generated", "ct_reporting_views.sql")
 
 # Never exposed to a consumer, in either view.
-#   tenant_id     -- how the platform separates customers; not the consumer's business
 #   _intentseq    -- position within one DB2 transaction; ordering detail
 #   _captured_at  -- when the poller read the row, not when the change happened
 #   _ingested_at  -- when ClickHouse wrote it
 #   is_deleted    -- already applied by ct_master.v_, always 0 through it
-HIDDEN = {"tenant_id", "_intentseq", "_captured_at", "_ingested_at", "is_deleted"}
+HIDDEN = {"_intentseq", "_captured_at", "_ingested_at", "is_deleted"}
 
 # Exposed on the history view only, in this order, ahead of the source columns.
 #   _op         I / U / D -- what kind of change this row is
 #   _commit_ts  when DB2 committed it
 #   _commitseq  DB2's commit sequence; the deterministic sort order
 HISTORY_LEAD = ("_op", "_commit_ts", "_commitseq")
-
-# The multi-tenant filter, emitted commented out. Switch it on when ct_admin and the
-# tenant registry exist. A view can filter on a column it does not return, so this
-# works even though tenant_id is not in the projection.
-TENANT_PREDICATE = (
-    "WHERE tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', "
-    "tuple(currentUser()), toUInt16(0))"
-)
 
 
 def q(ident: str) -> str:
@@ -133,9 +127,7 @@ def build_view(target: str, source_db: str, source_view: str, cols: list[str], h
         f"CREATE OR REPLACE VIEW {q(REPORTING_DB)}.{q(target)}\n"
         f"DEFINER = CURRENT_USER SQL SECURITY DEFINER AS\n"
         f"SELECT\n    {body}\n"
-        f"FROM {q(source_db)}.{q(source_view)}\n"
-        f"-- multi-tenant: uncomment when ct_admin.tenant_of_user exists\n"
-        f"-- {TENANT_PREDICATE}\n;"
+        f"FROM {q(source_db)}.{q(source_view)};"
     )
 
 

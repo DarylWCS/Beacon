@@ -203,7 +203,8 @@ class CDCBusinessEventService:
             envelope["before"] = before if before else None
             envelope["after"] = after
 
-        return transform_debezium_message(envelope, mappings, self._lookup_executor)
+        return transform_debezium_message(envelope, mappings, self._lookup_executor,
+                                          tenant_id=self._config.tenant_id)
 
     def _poll_cd_table(self, cdt: CDTable) -> tuple[int, int]:
         """Poll one CD table. Returns (business events published, replica rows published)."""

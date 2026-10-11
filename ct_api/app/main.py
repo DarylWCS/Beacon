@@ -152,6 +152,16 @@ async def lifespan(app: FastAPI):
         import logging
         logging.getLogger("ct_api").exception("connection seed failed (non-fatal)")
 
+    # Tenant registry (alembic/versions/013_tenants.py): the deployment's tenant, with
+    # the zone the old tenant_timezone setting held, and the default user in it.
+    try:
+        from app.tenancy import seed_tenants
+        async with async_session() as session:
+            await seed_tenants(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("tenant seed failed (non-fatal)")
+
     try:
         from app.reports.seed import seed_reports
         async with async_session() as session:

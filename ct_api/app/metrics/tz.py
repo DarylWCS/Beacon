@@ -7,11 +7,9 @@ empty. Such zones are refused until that rule is decided (D7).
 """
 from __future__ import annotations
 
-import os
 from datetime import datetime
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 DEFAULT_TZ = "Africa/Johannesburg"
@@ -35,9 +33,15 @@ def validate_zone(name: str) -> str:
     return name
 
 
-async def tenant_tz(db: AsyncSession) -> str:
-    """The zone from app_settings, else CT_TENANT_TZ, else Africa/Johannesburg."""
-    from app.models.app_setting import AppSetting
-    row = (await db.execute(select(AppSetting).where(AppSetting.key == TENANT_TZ_KEY))).scalar_one_or_none()
-    name = (row.value if row and row.value else None) or os.getenv("CT_TENANT_TZ") or DEFAULT_TZ
-    return validate_zone(name)
+async def tenant_tz(db: AsyncSession, tenant_id: int | None = None) -> str:
+    """The tenant's zone from the registry (one zone per tenant, D1). `tenant_id`
+    defaults to this deployment's tenant. Before the registry is seeded, falls back to
+    app_settings, else CT_TENANT_TZ, else Africa/Johannesburg."""
+    from app.models.tenant import Tenant
+    from app.tenancy import DEFAULT_TENANT_ID, legacy_timezone
+    tenant = await db.get(Tenant, DEFAULT_TENANT_ID if tenant_id is None else tenant_id)
+    if tenant is not None:
+        return validate_zone(tenant.timezone)
+    if tenant_id is not None:
+        raise ZoneError(f"tenant {tenant_id} does not exist")
+    return validate_zone(await legacy_timezone(db))

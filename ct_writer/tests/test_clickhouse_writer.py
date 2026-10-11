@@ -59,7 +59,7 @@ def _make_writer(client):
 
 def test_ensure_table_creates_and_no_alter_when_columns_exist():
     # table reports it already has both fields (slugged names) -> no ALTER
-    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "task_id", "employee_code"]})
+    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "tenant_id", "company_code", "task_id", "employee_code"]})
     w = _make_writer(client)
     w.ensure_table("task_completed", FIELDS)
     joined = " ".join(client.commands)
@@ -69,7 +69,7 @@ def test_ensure_table_creates_and_no_alter_when_columns_exist():
 
 def test_ensure_table_alters_for_missing_column():
     # table exists but is missing employee_code -> one ALTER for it only
-    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "task_id"]})
+    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "tenant_id", "company_code", "task_id"]})
     w = _make_writer(client)
     w.ensure_table("task_completed", FIELDS)
     alters = [c for c in client.commands if c.startswith("ALTER TABLE")]
@@ -77,10 +77,21 @@ def test_ensure_table_alters_for_missing_column():
     assert "ADD COLUMN IF NOT EXISTS employee_code Nullable(String)" in alters[0]
 
 
+def test_ensure_table_adds_platform_columns_to_an_older_table():
+    # written before tenant_id/company_code existed: both are added, after source
+    client = _FakeClient(existing_columns={"task_completed_raw": ["event_id", "source", "task_id", "employee_code"]})
+    w = _make_writer(client)
+    w.ensure_table("task_completed", FIELDS)
+    alters = [c for c in client.commands if c.startswith("ALTER TABLE")]
+    assert len(alters) == 2
+    assert "tenant_id UInt16 DEFAULT 1 AFTER source" in alters[0]
+    assert "company_code LowCardinality(String) DEFAULT '' AFTER tenant_id" in alters[1]
+
+
 def test_ensure_table_no_alter_when_spaced_field_present_as_slug():
     # "Pick Qty" slugs to "pick_qty"; existing columns already contain "pick_qty" -> no ALTER
     client = _FakeClient(existing_columns={
-        "perform_a_pick_raw": ["event_id", "pick_qty", "employee_code"]
+        "perform_a_pick_raw": ["event_id", "tenant_id", "company_code", "pick_qty", "employee_code"]
     })
     w = _make_writer(client)
     w.ensure_table("Perform a Pick", FIELDS_SPACED)
@@ -91,7 +102,7 @@ def test_ensure_table_no_alter_when_spaced_field_present_as_slug():
 def test_ensure_table_alters_for_missing_slugged_column():
     # "Pick Qty" slugs to "pick_qty"; only employee_code present -> ALTER for pick_qty
     client = _FakeClient(existing_columns={
-        "perform_a_pick_raw": ["event_id", "employee_code"]
+        "perform_a_pick_raw": ["event_id", "tenant_id", "company_code", "employee_code"]
     })
     w = _make_writer(client)
     w.ensure_table("Perform a Pick", FIELDS_SPACED)
@@ -113,9 +124,10 @@ def test_insert_batch_one_call_with_mapped_rows():
     assert len(client.inserts) == 1
     call = client.inserts[0]
     assert call["table"] == "task_completed_raw"
-    assert call["columns"] == ["event_id", "timestamp", "source", "task_id", "employee_code", "data"]
+    assert call["columns"] == ["event_id", "timestamp", "source", "tenant_id", "company_code",
+                               "task_id", "employee_code", "data"]
     assert len(call["rows"]) == 2
-    assert call["rows"][0][3] == 1.0
+    assert call["rows"][0][5] == 1.0
 
 
 def test_insert_batch_spaced_event_type_uses_slug_table():

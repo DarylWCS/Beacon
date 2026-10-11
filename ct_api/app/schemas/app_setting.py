@@ -33,7 +33,7 @@ class CdcSourceConnectionUpdate(BaseModel):
 
 class TenantTimezoneResponse(BaseModel):
     timezone: str
-    source: str            # 'setting' | 'environment' | 'default'
+    source: str            # 'tenant' (the registry) | 'default' (not seeded yet)
     note: str = ""
 
 

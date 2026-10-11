@@ -24,6 +24,10 @@ class Config:
     control_schema: str = field(default_factory=lambda: os.getenv("CDC_CONTROL_SCHEMA", "ASN"))
     poll_interval_s: float = field(default_factory=lambda: float(os.getenv("CDC_POLL_INTERVAL_S", "1.0")))
 
+    # Tenant this deployment captures for; stamped on every business event. Must match
+    # TENANT_ID on the replica writers and ct-batch (one capture deployment per tenant).
+    tenant_id: int = field(default_factory=lambda: int(os.getenv("TENANT_ID", "1")))
+
     # Redis
     redis_url: str = field(default_factory=lambda: os.getenv("REDIS_URL", "redis://localhost:6379"))
     output_stream: str = field(default_factory=lambda: os.getenv("OUTPUT_STREAM", "ct.events"))

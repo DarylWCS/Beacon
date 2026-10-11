@@ -4,6 +4,7 @@ No I/O. The ClickHouse client wrapper calls these to build statements and rows.
 """
 
 import json
+import os
 import re
 
 _TYPE_MAP = {
@@ -13,7 +14,18 @@ _TYPE_MAP = {
     "date": "DateTime64(3)",
 }
 
-RESERVED: set[str] = {"event_id", "timestamp", "source", "data", "ingested_at"}
+# Platform columns every event table carries, whatever fields its type defines. They
+# come from the top level of the event (cdc-service stamps them), not from `data`.
+# The defaults fill rows written before the columns existed, all of which are tenant 1.
+PLATFORM_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("tenant_id", "UInt16 DEFAULT 1"),
+    ("company_code", "LowCardinality(String) DEFAULT ''"),
+)
+# An event that predates the stamp (still in the stream after an upgrade).
+DEFAULT_TENANT_ID = int(os.getenv("TENANT_ID", "1"))
+
+RESERVED: set[str] = {"event_id", "timestamp", "source", "data", "ingested_at",
+                      *(name for name, _ in PLATFORM_COLUMNS)}
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
@@ -38,6 +50,7 @@ def build_create_table_sql(database: str, table: str, fields: list[dict]) -> str
         "event_id String",
         "timestamp DateTime64(3)",
         "source LowCardinality(Nullable(String))",
+        *(f"{name} {typ}" for name, typ in PLATFORM_COLUMNS),
     ]
     for f in fields:
         if slug(f["name"]) in RESERVED:
@@ -59,6 +72,16 @@ def build_alter_add_column_sql(database: str, table: str, name: str, field_type:
         f"ALTER TABLE {database}.{table} "
         f"ADD COLUMN IF NOT EXISTS {slug(name)} Nullable({ch_type(field_type)})"
     )
+
+
+def build_alter_platform_columns_sql(database: str, table: str, existing: set[str]) -> list[str]:
+    """ALTERs that add the platform columns an older table is missing, after `source`."""
+    out, after = [], "source"
+    for name, typ in PLATFORM_COLUMNS:
+        if name not in existing:
+            out.append(f"ALTER TABLE {database}.{table} ADD COLUMN IF NOT EXISTS {name} {typ} AFTER {after}")
+        after = name
+    return out
 
 
 def _coerce(value, field_type: str):
@@ -85,8 +108,11 @@ def _coerce(value, field_type: str):
 
 
 def event_to_row(event: dict, fields: list[dict]) -> tuple[list[str], list]:
-    columns = ["event_id", "timestamp", "source"]
-    row = [event.get("event_id"), event.get("timestamp"), event.get("source")]
+    columns = ["event_id", "timestamp", "source", "tenant_id", "company_code"]
+    tenant = event.get("tenant_id")
+    row = [event.get("event_id"), event.get("timestamp"), event.get("source"),
+           int(tenant) if tenant is not None else DEFAULT_TENANT_ID,
+           str(event.get("company_code") or "").strip()]
     raw_data = event.get("data")
     data = raw_data if isinstance(raw_data, dict) else {}
     for f in fields:
@@ -125,10 +151,12 @@ def _version_expr(version_field: str | None, default_expr: str) -> str:
 def build_create_current_table_sql(database: str, event_type: str, fields: list[dict],
                                    entity_key: list[str]) -> str:
     table = current_table_name(event_type)
-    cols = [f"{name} Nullable({typ})" for name, typ in field_columns(fields)]
+    cols = ["tenant_id UInt16", "company_code LowCardinality(String)"]
+    cols += [f"{name} Nullable({typ})" for name, typ in field_columns(fields)]
     cols.append("version DateTime64(3)")
     cols_sql = ",\n    ".join(cols)
-    order = ", ".join(slug(k) for k in entity_key)
+    # Two tenants can share an entity key (each has its own DB2), so the tenant leads.
+    order = ", ".join(["tenant_id"] + [slug(k) for k in entity_key])
     return (
         f"CREATE TABLE IF NOT EXISTS {database}.{table} (\n    {cols_sql}\n)\n"
         f"ENGINE = ReplacingMergeTree(version)\n"
@@ -144,7 +172,7 @@ def build_current_mv_sql(database: str, event_type: str, fields: list[dict],
     mv = current_mv_name(event_type)
     target = current_table_name(event_type)
     raw = raw_table_name(event_type)
-    names = ", ".join(name for name, _ in field_columns(fields))
+    names = ", ".join(["tenant_id", "company_code"] + [name for name, _ in field_columns(fields)])
     version = _version_expr(version_field, "now()")
     # When version_field is a regular field it intentionally appears twice in the
     # SELECT: once as its own field column and once as `... AS version`, matching
@@ -161,7 +189,7 @@ def build_current_backfill_sql(database: str, event_type: str, fields: list[dict
                                version_field: str | None) -> str:
     target = current_table_name(event_type)
     raw = raw_table_name(event_type)
-    names = ", ".join(name for name, _ in field_columns(fields))
+    names = ", ".join(["tenant_id", "company_code"] + [name for name, _ in field_columns(fields)])
     version = _version_expr(version_field, "ingested_at")
     # When version_field is a regular field it intentionally appears twice in the
     # SELECT: once as its own field column and once as `... AS version`, matching

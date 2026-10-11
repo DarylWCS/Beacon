@@ -164,28 +164,32 @@ def _tz_note(changed: bool) -> str:
 
 @router.get("/tenant-timezone", response_model=TenantTimezoneResponse)
 async def get_tenant_timezone(db: AsyncSession = Depends(get_db)):
-    import os
-    from app.metrics.tz import DEFAULT_TZ, TENANT_TZ_KEY
-    row = (await db.execute(select(AppSetting).where(AppSetting.key == TENANT_TZ_KEY))).scalar_one_or_none()
-    if row and row.value:
-        return TenantTimezoneResponse(timezone=row.value, source="setting")
-    if os.getenv("CT_TENANT_TZ"):
-        return TenantTimezoneResponse(timezone=os.getenv("CT_TENANT_TZ"), source="environment")
-    return TenantTimezoneResponse(timezone=DEFAULT_TZ, source="default")
+    """The deployment's tenant's zone. Kept for the existing settings page; the tenant
+    registry (/api/v1/tenants) is where zones live now, one per tenant."""
+    from app.models.tenant import Tenant
+    from app.tenancy import DEFAULT_TENANT_ID, legacy_timezone
+    tenant = await db.get(Tenant, DEFAULT_TENANT_ID)
+    if tenant is not None:
+        return TenantTimezoneResponse(timezone=tenant.timezone, source="tenant")
+    return TenantTimezoneResponse(timezone=await legacy_timezone(db), source="default")
 
 
 @router.put("/tenant-timezone", response_model=TenantTimezoneResponse)
 async def set_tenant_timezone(data: TenantTimezoneUpdate, db: AsyncSession = Depends(get_db)):
-    from app.metrics.tz import TENANT_TZ_KEY, ZoneError, tenant_tz, validate_zone
+    from app.metrics.tz import ZoneError, validate_zone
+    from app.models.tenant import Tenant
+    from app.tenancy import DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME
     try:
         name = validate_zone(data.timezone.strip())
     except ZoneError as e:
         raise HTTPException(422, str(e))
-    before = await tenant_tz(db)
-    row = (await db.execute(select(AppSetting).where(AppSetting.key == TENANT_TZ_KEY))).scalar_one_or_none()
-    if row is None:
-        db.add(AppSetting(key=TENANT_TZ_KEY, value=name))
+    tenant = await db.get(Tenant, DEFAULT_TENANT_ID)
+    if tenant is None:
+        tenant = Tenant(id=DEFAULT_TENANT_ID, name=DEFAULT_TENANT_NAME, timezone=name, enabled=True)
+        db.add(tenant)
+        changed = True
     else:
-        row.value = name
+        changed = tenant.timezone != name
+        tenant.timezone = name
     await db.commit()
-    return TenantTimezoneResponse(timezone=name, source="setting", note=_tz_note(name != before))
+    return TenantTimezoneResponse(timezone=name, source="tenant", note=_tz_note(changed))

@@ -25,7 +25,8 @@ from app.metrics import tenant_scope
 from app.models.app_setting import AppSetting
 from app.models.atlas import Alert, AlertRead
 
-log = logging.getLogger("ct_api.tenant_check")
+# uvicorn's logger is the one ct-api configures at INFO, so these lines reach docker logs.
+log = logging.getLogger("uvicorn.error").getChild("tenant_check")
 
 ALERT_ID = "tenant-scope-check"
 RESULT_KEY = "tenant_scope_check"

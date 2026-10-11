@@ -151,11 +151,15 @@ constant number of seconds. The builder reads the enabled tenants and generates:
 
 #### Rebuilding `agg_` tables
 
-`build_preagg_ddl` creates the table with `CREATE TABLE IF NOT EXISTS`, so a change of
-columns or sorting key never reaches an existing table. The build must compare the deployed
-table (`system.tables.sorting_key` and `system.columns`) with the probe output, and drop
-and recreate it on a mismatch, together with its MV. That is also needed in general, not
-only for this change. The one-off cutover is then `POST /api/v1/accumulators/build`.
+No new code was needed (found while building phase 2). The builder hashes the table
+and refreshable-view DDL into the view's COMMENT, and drops and recreates both whenever
+the hash changes. Adding columns or changing the sort key changes the hash, so
+`POST /accumulators/build` recreated every `agg_` table. `CREATE TABLE IF NOT EXISTS`
+only keeps an old table whose DDL hash still matches.
+
+Adding a tenant or changing a tenant's zone changes event measures' SQL the same way.
+The tenant endpoints return a note asking for that rebuild; they do not start it
+themselves.
 
 ### 4. Read path (`sql.py`, `service.py`)
 
@@ -266,7 +270,7 @@ company of their tenant (D6); in Power BI it is a slicer.
 |---|---|---|
 | 0 | Spike: definer views vs `currentUser()` / row policies on Cloud | **Done 2026-10-11**: row policy on `currentUser()`; shared query cache must be pinned off for tenant users |
 | 1 | Registry and scope tables, API, seed tenant 1; `tenant_tz` per tenant; sources carry both columns (`rv_`, `dv_`, events). **Done 2026-10-11** (PR #18): views applied on Cloud, services redeployed, tenant 1 has company `CLICK` | `scripts/clickhouse/reporting/reporting_95_source_check.sql` shows `tenant_id` and `company_code` on every source a measure reads |
-| 2 | Builder: fixed columns, per-tenant offsets, constant removed, `agg_` drop on schema mismatch, `company_code` breakdown migration, full rebuild | Every `kv_` view starts `tenant_id, company_code, bucket`; `kv__status` all fresh; totals per metric unchanged against a pre-change snapshot |
+| 2 | Builder: fixed columns, per-tenant offsets, constant removed, `agg_` drop on schema mismatch, `company_code` breakdown migration, full rebuild | **Done 2026-10-11** (PR #19): all 6 measures rebuilt; 30-day per-day/per-breakdown totals and every metric's `/values` identical before and after |
 | 3 | Read path: scope in `sql.py`/`service.py`, alerts, filter picker, DAX export; per-company thresholds (schema, editor, resolution order) | Beacon cards unchanged for tenant 1; tests cover a second tenant seeded in a test `agg_` table |
 | 4 | Row policies on `agg_*` and `ct_master`; `ct_admin` dictionaries; tenant-user settings profile | A test user of tenant 2 reads zero tenant-1 rows from Power BI |
 

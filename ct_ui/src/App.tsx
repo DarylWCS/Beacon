@@ -13,6 +13,7 @@ import {
   useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards, useResizeCard,
 } from './hooks/useBoards'
 import { useUnbindCard } from './hooks/useMetrics'
+import { useUnbindReport } from './hooks/useReports'
 import { useGroups, useCreateGroup, useRenameGroup, useDeleteGroup } from './hooks/useGroups'
 import { usePrefs, useUpdatePrefs } from './hooks/usePrefs'
 import { useAssistant } from './hooks/useAssistant'
@@ -40,6 +41,7 @@ export default function App() {
   const resizeCard = useResizeCard()
   const reorder = useReorderCards()
   const unbindCard = useUnbindCard()
+  const unbindReport = useUnbindReport()
   const updatePrefs = useUpdatePrefs()
   const push = useToastStore((s) => s.push)
 
@@ -129,6 +131,7 @@ export default function App() {
             onResizeCard={(id, span) => resizeCard.mutate({ cardId: id, span }, { onError: mutErr })}
             onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
             onUnbindCard={(id) => unbindCard.mutate(id, { onError: mutErr })}
+            onUnbindReport={(id) => unbindReport.mutate(id, { onError: mutErr })}
           />
         )}
       </AppShell>

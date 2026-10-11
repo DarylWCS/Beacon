@@ -70,7 +70,8 @@ def _load_dotenv() -> None:
 
 _load_dotenv()
 
-DATABASES = ["ct", "ct_events", "ct_master"]
+# ct_reporting: the dv_/rv_ views reports and measures read (and kv_ measure views).
+DATABASES = ["ct", "ct_events", "ct_master", "ct_reporting"]
 API = os.getenv("CT_API", "http://localhost:8001/api/v1")
 
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
@@ -108,6 +109,7 @@ def ch_client(user: str, password: str):
     return clickhouse_connect.get_client(
         host=os.getenv("CH_HOST", "localhost"),
         port=int(os.getenv("CH_PORT", "8123")),
+        secure=os.getenv("CH_SECURE", "false").lower() == "true",    # ClickHouse Cloud
         username=user, password=password,
     )
 

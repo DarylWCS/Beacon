@@ -9,6 +9,7 @@ from app.models.connection import Connection
 from app.models.app_setting import AppSetting
 from app.models.api_client import ApiClient  # noqa: F401
 from app.models.api_dataset import ApiDataset  # noqa: F401
+from app.models.report import Report  # noqa: F401
 from app.models.atlas import Board, Card, Alert, AlertRead, UserPref
 from app.models.ai_catalog import (
     AiCatalogTable, AiCatalogColumn, AiGlossaryTerm, AiQueryExample,

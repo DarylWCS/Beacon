@@ -43,6 +43,13 @@ class Recorder:
         return [(vals.pop(0) if len(vals) > 1 else vals[0],)]
 
 
+@pytest.fixture(autouse=True)
+async def _tenant(db_session):
+    # /values reads as the current user, who must be in a tenant (tenancy phase 3)
+    from app.tenancy import seed_tenants
+    await seed_tenants(db_session)
+
+
 async def _get(client, url, rec):
     app.dependency_overrides[get_ch_query] = lambda: rec
     return await client.get(url)
@@ -71,6 +78,9 @@ async def test_value_delta_spark_and_freshness(client, db_session):
 
     reads = [s for s, _ in rec.sql if "kv__status" not in s]
     assert all("FROM ct_reporting.kv_picks" in s for s in reads)
+    # every read is limited to the reader's tenant, bound rather than written into the SQL
+    assert all("tenant_id = {tenant:UInt16}" in s for s in reads)
+    assert all(p["tenant"] == 1 for s, p in rec.sql if "kv__status" not in s)
     assert all("use_query_cache = 1" in s for s in reads)
     assert not any("_raw" in s for s, _ in rec.sql)
     cur, prev = rec.sql[1][1], rec.sql[2][1]                    # after the status query

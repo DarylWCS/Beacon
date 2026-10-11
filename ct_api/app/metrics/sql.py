@@ -71,18 +71,21 @@ def _column(column: str) -> str:
     return column
 
 
-def _filter_sql(filters: Filters | None) -> tuple[str, dict]:
-    """One equality per filter, and its parameters."""
-    sql, params = "", {}
+def _filter_sql(filters: Filters | None, tenant: int) -> tuple[str, dict]:
+    """The reader's tenant, then one equality per filter, and their parameters. Every kv_
+    view holds every tenant (tenancy spec D4), so no query may leave the tenant out."""
+    if not isinstance(tenant, int) or isinstance(tenant, bool) or tenant < 1:
+        raise MetricSqlError(f"a measure query needs the reader's tenant, got {tenant!r}")
+    sql, params = " AND tenant_id = {tenant:UInt16}", {"tenant": tenant}
     for i, (column, value) in enumerate(filters or []):
         sql += f" AND toString({_column(column)}) = {{f{i}:String}}"
         params[f"f{i}"] = str(value)
     return sql, params
 
 
-def _where(filters: Filters | None) -> tuple[str, dict]:
-    """The range predicate plus the filters, and the filter parameters."""
-    sql, params = _filter_sql(filters)
+def _where(filters: Filters | None, tenant: int) -> tuple[str, dict]:
+    """The range predicate plus the tenant and the filters, and their parameters."""
+    sql, params = _filter_sql(filters, tenant)
     return _RANGE + sql, params
 
 
@@ -97,9 +100,10 @@ def _snapshot_filter(view: str, where: str = _RANGE) -> str:
 
 
 def build_total_sql(view: str, acc_type: str, start, end, *, is_snapshot: bool = False,
-                    cache: bool = True, filters: Filters | None = None) -> tuple[str, dict]:
+                    cache: bool = True, filters: Filters | None = None,
+                    tenant: int) -> tuple[str, dict]:
     v = _view(view)
-    where, fp = _where(filters)
+    where, fp = _where(filters, tenant)
     sql = f"SELECT {value_expr(acc_type)} AS v FROM {v} WHERE {where}"
     if is_snapshot:
         sql += _snapshot_filter(v, where)
@@ -108,9 +112,9 @@ def build_total_sql(view: str, acc_type: str, start, end, *, is_snapshot: bool =
 
 def build_grouped_sql(view: str, acc_type: str, column: str, start, end, *,
                       is_snapshot: bool = False, cache: bool = True,
-                      filters: Filters | None = None) -> tuple[str, dict]:
+                      filters: Filters | None = None, tenant: int) -> tuple[str, dict]:
     v = _view(view)
-    where, fp = _where(filters)
+    where, fp = _where(filters, tenant)
     sql = f"SELECT {_column(column)} AS g, {value_expr(acc_type)} AS v FROM {v} WHERE {where}"
     if is_snapshot:
         sql += _snapshot_filter(v, where)
@@ -131,11 +135,11 @@ def _series_bucket(bucket: Bucket) -> tuple[str, str, str]:
 
 def build_series_sql(view: str, acc_type: str, bucket: Bucket, start, end, *,
                      is_snapshot: bool = False, cache: bool = True,
-                     filters: Filters | None = None) -> tuple[str, dict]:
+                     filters: Filters | None = None, tenant: int) -> tuple[str, dict]:
     v = _view(view)
     b, fill_from, step = _series_bucket(bucket)
     value = value_expr(acc_type)
-    where, fp = _where(filters)
+    where, fp = _where(filters, tenant)
     if is_snapshot:
         inner = (f"SELECT {b} AS b, bucket_date AS bd, {value} AS v FROM {v} WHERE {where} "
                  f"GROUP BY b, bd")
@@ -150,14 +154,14 @@ def build_series_sql(view: str, acc_type: str, bucket: Bucket, start, end, *,
 def build_grouped_series_sql(view: str, acc_type: str, column: str, bucket: Bucket, start,
                              end, groups: list[str], *, is_snapshot: bool = False,
                              cache: bool = True, filters: Filters | None = None,
-                             ) -> tuple[str, dict]:
+                             tenant: int) -> tuple[str, dict]:
     """One row per (group, bucket) that has data, for `groups` only. Not filled: the
     caller lines each group up on the bucket labels of the ungrouped series."""
     v = _view(view)
     col = _column(column)
     b, _, _ = _series_bucket(bucket)
     value = value_expr(acc_type)
-    where, fp = _where(filters)
+    where, fp = _where(filters, tenant)
     where += f" AND toString({col}) IN {{groups:Array(String)}}"
     if is_snapshot:
         inner = (f"SELECT toString({col}) AS g, {b} AS b, bucket_date AS bd, {value} AS v "
@@ -170,22 +174,23 @@ def build_grouped_series_sql(view: str, acc_type: str, column: str, bucket: Buck
 
 
 def build_latest_bucket_sql(view: str, end, *, cache: bool = True,
-                            filters: Filters | None = None) -> tuple[str, dict]:
+                            filters: Filters | None = None, tenant: int) -> tuple[str, dict]:
     v = _view(view)
-    fsql, fp = _filter_sql(filters)
+    fsql, fp = _filter_sql(filters, tenant)
     sql = f"SELECT max(bucket) FROM {v} WHERE bucket < {{end:DateTime}}{fsql}"
     return _cached(sql, cache), {"end": end, **fp}
 
 
 def build_dimension_values_sql(view: str, column: str, since, *, limit: int = 1000,
-                               cache: bool = True) -> tuple[str, dict]:
+                               cache: bool = True, tenant: int) -> tuple[str, dict]:
     """The distinct values of one breakdown column since `since`, for a filter picker."""
     v = _view(view)
     col = _column(column)
+    tsql, tp = _filter_sql(None, tenant)
     sql = (f"SELECT DISTINCT toString({col}) AS g FROM {v} "
-           f"WHERE bucket >= {{since:DateTime}} AND {col} IS NOT NULL\n"
+           f"WHERE bucket >= {{since:DateTime}}{tsql} AND {col} IS NOT NULL\n"
            f"ORDER BY g LIMIT {int(limit)}")
-    return _cached(sql, cache), {"since": since}
+    return _cached(sql, cache), {"since": since, **tp}
 
 
 def build_status_sql(ids: list[str], reporting_db: str) -> tuple[str, dict]:

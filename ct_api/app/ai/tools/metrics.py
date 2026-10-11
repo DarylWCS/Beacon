@@ -355,9 +355,11 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
         def rows(sql, params=None):
             res = ctx.ch_ai(sql, params)
             return res.rows if hasattr(res, "rows") else res
+        from app.tenancy import scope_for
+        scope = await scope_for(ctx.db, ctx.owner)     # the assistant reads as the person asking
         out = await compute_values(ctx.db, rows, metric_id, window, bucket, group_by, cache=False,
                                    filters=_filters_dict(filters),
-                                   group_series=bool(group_series and group_by))
+                                   group_series=bool(group_series and group_by), scope=scope)
     except HTTPException as e:
         return {"error": f"{e.detail}"}
     except Exception as e:

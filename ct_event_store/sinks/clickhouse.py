@@ -6,6 +6,7 @@ ReplacingMergeTree(ingested_at): duplicates collapse on background merge.
 
 import json
 import logging
+import os
 
 import clickhouse_connect
 
@@ -18,6 +19,8 @@ CREATE TABLE IF NOT EXISTS {db}.events (
     event_type   LowCardinality(String),
     timestamp    DateTime64(3),
     source       LowCardinality(Nullable(String)),
+    tenant_id    UInt16 DEFAULT 1,
+    company_code LowCardinality(String) DEFAULT '',
     data         String,
     ingested_at  DateTime DEFAULT now()
 )
@@ -25,6 +28,17 @@ ENGINE = ReplacingMergeTree(ingested_at)
 PARTITION BY toYYYYMM(timestamp)
 ORDER BY (event_type, timestamp, event_id)
 """.strip()
+
+# A table created before tenant and company were stamped on events (2026-10-11) gets
+# them here; the defaults fill its existing rows, all of which are tenant 1.
+_ADD_PLATFORM_COLUMNS_SQL = (
+    "ALTER TABLE {db}.events ADD COLUMN IF NOT EXISTS tenant_id UInt16 DEFAULT 1 AFTER source",
+    "ALTER TABLE {db}.events ADD COLUMN IF NOT EXISTS company_code "
+    "LowCardinality(String) DEFAULT '' AFTER tenant_id",
+)
+
+# An event that predates the stamp (still in the stream after an upgrade).
+_DEFAULT_TENANT_ID = int(os.getenv("TENANT_ID", "1"))
 
 
 class ClickHouseSink:
@@ -59,6 +73,8 @@ class ClickHouseSink:
     def ensure_ready(self) -> None:
         self._client.command(f"CREATE DATABASE IF NOT EXISTS {self._database}")
         self._client.command(_CREATE_TABLE_SQL.format(db=self._database))
+        for sql in _ADD_PLATFORM_COLUMNS_SQL:
+            self._client.command(sql.format(db=self._database))
         logger.info("Events table ready (ClickHouse)")
 
     def write_batch(self, events: list[dict]) -> None:
@@ -70,6 +86,8 @@ class ClickHouseSink:
                 e["event_type"],
                 e["timestamp"],
                 e.get("source"),
+                int(e["tenant_id"]) if e.get("tenant_id") is not None else _DEFAULT_TENANT_ID,
+                str(e.get("company_code") or "").strip(),
                 json.dumps(e),
             )
             for e in events
@@ -77,7 +95,8 @@ class ClickHouseSink:
         self._client.insert(
             "events",
             rows,
-            column_names=["event_id", "event_type", "timestamp", "source", "data"],
+            column_names=["event_id", "event_type", "timestamp", "source",
+                          "tenant_id", "company_code", "data"],
         )
 
     def close(self) -> None:

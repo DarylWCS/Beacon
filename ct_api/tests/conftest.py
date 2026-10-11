@@ -28,6 +28,7 @@ async def db_session():
             or name.startswith("batch_feed")
             or name == "connections"
             or name == "app_settings"
+            or name in ("tenants", "tenant_companies", "user_tenants")
             or name == "api_clients"
             or name == "api_datasets"
             or name in ("event_types", "event_fields", "metrics", "accumulators")

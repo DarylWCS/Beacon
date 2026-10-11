@@ -10,6 +10,7 @@ import clickhouse_connect
 
 from schema import (
     build_alter_add_column_sql,
+    build_alter_platform_columns_sql,
     build_create_current_table_sql,
     build_create_table_sql,
     build_current_backfill_sql,
@@ -57,6 +58,8 @@ class ClickHouseWriter:
         table = raw_table_name(event_type)
         self._client.command(build_create_table_sql(self._database, table, fields))
         existing = self._existing_columns(table)
+        for sql in build_alter_platform_columns_sql(self._database, table, existing):
+            self._client.command(sql)
         for f in fields:
             if slug(f["name"]) not in existing:
                 self._client.command(

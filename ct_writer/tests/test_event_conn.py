@@ -81,3 +81,17 @@ def test_error_leaves_env(monkeypatch):
     monkeypatch.setattr(event_conn.requests, "get", boom)
     event_conn.resolve_event_clickhouse(cfg)
     assert cfg.clickhouse_host == "localenv"
+
+
+def test_connection_database_does_not_move_events(monkeypatch):
+    # The designated connection points at ct_master (the replica tables); events stay
+    # in the configured events database.
+    cfg = _Cfg()
+    payload = {"conn_type": "clickhouse",
+               "params": {"host": "cloud", "port": "8443", "user": "default",
+                          "database": "ct_master", "secure": True},
+               "secrets": {"password": "pw"}}
+    monkeypatch.setattr(event_conn.requests, "get", lambda *a, **k: _Resp(200, payload))
+    event_conn.resolve_event_clickhouse(cfg)
+    assert cfg.clickhouse_host == "cloud"
+    assert cfg.clickhouse_database == "ct_events"

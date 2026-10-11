@@ -16,9 +16,14 @@
 -- table whose engine could not do it. Only one layer decides now, and it is not
 -- this file.
 --
--- tenant_id is still available: ct_master.v_<table> returns it, which is what
--- the dictGet() key tuples below need. The exposed rv_/rh_ views are the layer
--- that drops it.
+-- tenant_id: ct_master.v_<table> returns it, which is what the dictGet() key
+-- tuples below need. Since 2026-10-11 every dv_ view also returns it, as the
+-- column before company_code, and so do the rv_/rh_ views: measures carry
+-- tenant and company from their source, and readers are limited to their own
+-- tenant by row policy, not by hiding the column
+-- (docs/superpowers/specs/2026-10-11-tenant-and-company-in-measure-views-design.md).
+-- A view that joins takes tenant_id from the same table as company_code; every
+-- join already matches on tenant_id.
 --
 -- EXCEPTION: dv_inventory_position still reads ct_master.snapshot_pallet_detail
 -- with FINAL. That table is loaded by the daily batch job, not by CDC, so it has
@@ -56,6 +61,7 @@
 CREATE OR REPLACE VIEW ct_reporting.dv_item
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    tenant_id                    AS tenant_id,
     cpy_cd                       AS company_code,
     item_facl                    AS facility_code,
     item_whse                    AS warehouse_code,
@@ -77,6 +83,7 @@ FROM ct_master.v_item_master;
 CREATE OR REPLACE VIEW ct_reporting.dv_location
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    tenant_id                    AS tenant_id,
     cpy_cd                       AS company_code,
     loc_facl                     AS facility_code,
     loc_whse                     AS warehouse_code,
@@ -101,6 +108,7 @@ FROM ct_master.v_location;
 CREATE OR REPLACE VIEW ct_reporting.dv_employee
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
@@ -122,6 +130,7 @@ FROM ct_master.v_scwt_employee AS t;
 CREATE OR REPLACE VIEW ct_reporting.dv_customer
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    tenant_id                    AS tenant_id,
     cpy_cd                       AS company_code,
     facl                         AS facility_code,
     whse                         AS warehouse_code,
@@ -138,6 +147,7 @@ FROM ct_master.v_scwt_customer;
 CREATE OR REPLACE VIEW ct_reporting.dv_vendor
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    tenant_id                    AS tenant_id,
     cpy_cd                       AS company_code,
     facl                         AS facility_code,
     whse                         AS warehouse_code,
@@ -150,6 +160,7 @@ FROM ct_master.v_vendor;
 CREATE OR REPLACE VIEW ct_reporting.dv_trader
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    tenant_id                    AS tenant_id,
     cpy_cd                       AS company_code,
     facl                         AS facility_code,
     whse                         AS warehouse_code,
@@ -169,6 +180,7 @@ FROM ct_master.v_trader;
 CREATE OR REPLACE VIEW ct_reporting.dv_warehouse
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    p.tenant_id                  AS tenant_id,
     p.cpy_cd                     AS company_code,
     p.facl                       AS facility_code,
     p.whse                       AS warehouse_code,
@@ -189,6 +201,7 @@ FROM ct_master.v_scwt_whse_parms AS p;
 CREATE OR REPLACE VIEW ct_reporting.dv_task
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.task_facl                  AS facility_code,
     t.task_whse                  AS warehouse_code,
@@ -252,6 +265,7 @@ FROM ct_master.v_scwt_task AS t;
 CREATE OR REPLACE VIEW ct_reporting.dv_adjustment
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
@@ -281,6 +295,7 @@ FROM ct_master.v_scwt_adjustment AS t;
 CREATE OR REPLACE VIEW ct_reporting.dv_movement
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.item_facl                  AS facility_code,
     t.item_whse                  AS warehouse_code,
@@ -312,6 +327,7 @@ FROM ct_master.v_scwt_item_movement AS t;
 CREATE OR REPLACE VIEW ct_reporting.dv_shipment_line
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    l.tenant_id                  AS tenant_id,
     l.cpy_cd                     AS company_code,
     l.ship_facl                  AS facility_code,
     l.ship_whse                  AS warehouse_code,
@@ -361,6 +377,7 @@ INNER JOIN ct_master.v_scwt_ship_hdr AS h
 CREATE OR REPLACE VIEW ct_reporting.dv_receipt_line
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    l.tenant_id                  AS tenant_id,
     l.cpy_cd                     AS company_code,
     l.facl                       AS facility_code,
     l.whse                       AS warehouse_code,
@@ -422,6 +439,7 @@ LEFT JOIN ct_master.v_item_pack AS p
 CREATE OR REPLACE VIEW ct_reporting.dv_booking
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
@@ -452,6 +470,7 @@ FROM ct_master.v_scwt_booking AS t;
 CREATE OR REPLACE VIEW ct_reporting.dv_labour_session
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
@@ -482,6 +501,7 @@ CREATE OR REPLACE VIEW ct_reporting.dv_inventory_position
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
     t.snapshot_date              AS snapshot_date,
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
@@ -517,6 +537,7 @@ FROM ct_master.snapshot_pallet_detail AS t FINAL;
 CREATE OR REPLACE VIEW ct_reporting.dv_assignment
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
@@ -564,6 +585,7 @@ FROM ct_master.v_scwt_assign_header AS t;
 CREATE OR REPLACE VIEW ct_reporting.dv_assignment_line
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    d.tenant_id                  AS tenant_id,
     d.cpy_cd                     AS company_code,
     d.facl                       AS facility_code,
     d.whse                       AS warehouse_code,
@@ -618,6 +640,7 @@ LEFT JOIN ct_master.v_item_pack AS p
 CREATE OR REPLACE VIEW ct_reporting.dv_planned_shipment_line
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    l.tenant_id                  AS tenant_id,
     l.cpy_cd                     AS company_code,
     l.ship_facl                  AS facility_code,
     l.ship_whse                  AS warehouse_code,
@@ -682,6 +705,7 @@ LEFT JOIN ct_master.v_item_pack AS p
 CREATE OR REPLACE VIEW ct_reporting.dv_cycle_count
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
+    t.tenant_id                  AS tenant_id,
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,

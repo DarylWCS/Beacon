@@ -4,6 +4,10 @@ Mirrors ct_csnx/dsn_resolver.py: fetch the token-gated /resolved endpoint and,
 on success, overwrite the config's clickhouse_* attributes in place. Any failure
 (no api url/token, 404 = not designated, wrong type, ct-api down) leaves the
 CLICKHOUSE_* env values untouched.
+
+The connection names the server, not the database. Events always go to the configured
+events database (CLICKHOUSE_DATABASE, default ct_events), kept apart from the replica
+tables in ct_master even when the designated connection's database is ct_master.
 """
 
 import logging
@@ -45,13 +49,14 @@ def resolve_event_clickhouse(config) -> None:
             return
         p = data.get("params", {}) or {}
         s = data.get("secrets", {}) or {}
-        # Compute all six values into locals first so any coercion failure leaves
+        # Compute all values into locals first so any coercion failure leaves
         # the env-derived config fully intact (all-or-nothing).
         host = p.get("host", "")
         port = _as_int(p.get("port"), 8443)
         user = p.get("user", "")
         password = s.get("password", "")
-        database = p.get("database", "ct_events")
+        # The connection's own database is ignored on purpose (see module docstring).
+        database = getattr(config, "clickhouse_database", "") or "ct_events"
         secure = _as_bool(p.get("secure"), True)
         config.clickhouse_host = host
         config.clickhouse_port = port

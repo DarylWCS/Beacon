@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from schema import (
     ch_type, raw_table_name, build_create_table_sql,
-    build_alter_add_column_sql, event_to_row, RESERVED, slug,
+    build_alter_add_column_sql, build_alter_platform_columns_sql, event_to_row, RESERVED, slug,
     current_table_name, current_mv_name, field_columns,
     build_create_current_table_sql, build_current_mv_sql, build_current_backfill_sql,
 )
@@ -78,6 +78,8 @@ def test_create_table_sql_has_envelope_and_typed_columns():
     assert "event_id String" in sql
     assert "timestamp DateTime64(3)" in sql
     assert "source LowCardinality(Nullable(String))" in sql
+    assert "tenant_id UInt16 DEFAULT 1" in sql
+    assert "company_code LowCardinality(String) DEFAULT ''" in sql
     assert "task_id Nullable(Float64)" in sql
     assert "employee_code Nullable(String)" in sql
     assert "is_done Nullable(Bool)" in sql
@@ -142,15 +144,18 @@ def test_event_to_row_maps_present_fields():
         "data": {"task_id": 42, "employee_code": "DJF", "is_done": True, "complete_date": "2026-04-11"},
     }
     cols, row = event_to_row(event, FIELDS)
-    assert cols == ["event_id", "timestamp", "source", "task_id", "employee_code", "is_done", "complete_date", "data"]
+    assert cols == ["event_id", "timestamp", "source", "tenant_id", "company_code",
+                    "task_id", "employee_code", "is_done", "complete_date", "data"]
     assert row[0] == "e1"
     assert row[1] == "2026-04-11T13:24:55Z"
     assert row[2] == "csnx.scwt_task"
-    assert row[3] == 42.0           # number coerced to float
-    assert row[4] == "DJF"
-    assert row[5] is True
-    assert row[6] == "2026-04-11"
-    assert json.loads(row[7]) == event   # data column = full event JSON
+    assert row[3] == 1              # no stamp on this event: the default tenant
+    assert row[4] == ""             # ... and no company
+    assert row[5] == 42.0           # number coerced to float
+    assert row[6] == "DJF"
+    assert row[7] is True
+    assert row[8] == "2026-04-11"
+    assert json.loads(row[9]) == event   # data column = full event JSON
 
 
 def test_event_to_row_spaced_field_slugged_column_but_reads_original_key():
@@ -193,14 +198,15 @@ def test_event_to_row_absent_and_uncoercible_fields_become_null():
              "data": {"task_id": "not-a-number"}}
     cols, row = event_to_row(event, FIELDS)
     # task_id present but uncoercible -> None; others absent -> None
-    assert row[3] is None   # task_id
-    assert row[4] is None   # employee_code absent
-    assert row[5] is None   # is_done absent
-    assert row[6] is None   # complete_date absent
+    assert row[5] is None   # task_id
+    assert row[6] is None   # employee_code absent
+    assert row[7] is None   # is_done absent
+    assert row[8] is None   # complete_date absent
 
 
 def test_reserved_columns():
-    assert RESERVED == {"event_id", "timestamp", "source", "data", "ingested_at"}
+    assert RESERVED == {"event_id", "timestamp", "source", "data", "ingested_at",
+                        "tenant_id", "company_code"}
 
 
 def test_uncoercible_boolean_becomes_none():
@@ -213,7 +219,7 @@ def test_uncoercible_boolean_becomes_none():
     }
     cols, row = event_to_row(event, FIELDS)
     # is_done should be None since [] is not coercible to boolean
-    assert row[5] is None  # is_done column
+    assert row[cols.index("is_done")] is None
 
 
 def test_non_dict_data_yields_null_fields_but_preserves_full_event():
@@ -226,10 +232,8 @@ def test_non_dict_data_yields_null_fields_but_preserves_full_event():
     }
     cols, row = event_to_row(event, FIELDS)
     # All field columns should be None since data is not a dict
-    assert row[3] is None   # task_id
-    assert row[4] is None   # employee_code
-    assert row[5] is None   # is_done
-    assert row[6] is None   # complete_date
+    for name in ("task_id", "employee_code", "is_done", "complete_date"):
+        assert row[cols.index(name)] is None
     # The data column (last) should still round-trip the full event
     assert json.loads(row[-1]) == event
 
@@ -264,7 +268,8 @@ def test_build_create_current_table_sql():
     assert "maint_timestamp Nullable(DateTime64(3))" in sql
     assert "version DateTime64(3)" in sql
     assert "ENGINE = ReplacingMergeTree(version)" in sql
-    assert "ORDER BY (company, pick_qty)" in sql
+    assert "tenant_id UInt16" in sql and "company_code LowCardinality(String)" in sql
+    assert "ORDER BY (tenant_id, company, pick_qty)" in sql
     assert "SETTINGS allow_nullable_key = 1" in sql
 
 
@@ -276,7 +281,7 @@ def test_build_current_mv_sql_with_version_field():
     assert "maint_timestamp AS version" in sql
     assert "company, pick_qty, maint_timestamp" in sql
     # When version_field is a regular field, it appears twice: as field column and as version
-    assert "company, pick_qty, maint_timestamp, maint_timestamp AS version" in sql
+    assert "SELECT tenant_id, company_code, company, pick_qty, maint_timestamp, maint_timestamp AS version" in sql
 
 
 def test_build_current_mv_sql_without_version_field_uses_now():
@@ -291,3 +296,38 @@ def test_build_current_backfill_sql():
     assert "FROM ct_events.perform_a_pick_raw" in with_field
     no_field = build_current_backfill_sql("ct_events", "Perform a Pick", CUR_FIELDS, None)
     assert "ingested_at AS version" in no_field
+
+
+# ---------------------------------------------------------------------------
+# Platform columns: tenant_id and company_code
+# ---------------------------------------------------------------------------
+
+def test_event_to_row_reads_the_stamp():
+    event = {"event_id": "e5", "timestamp": "2026-10-11T00:00:00Z", "source": "csnx.scwt_task",
+             "tenant_id": 3, "company_code": " 01 ", "data": {"task_id": 1}}
+    cols, row = event_to_row(event, FIELDS)
+    assert row[cols.index("tenant_id")] == 3
+    assert row[cols.index("company_code")] == "01"
+
+
+def test_a_field_named_company_code_is_not_duplicated():
+    fields = [{"name": "company_code", "type": "string"}, {"name": "qty", "type": "number"}]
+    sql = build_create_table_sql("ct_events", "x_raw", fields)
+    assert sum(l.strip().startswith("company_code ") for l in sql.splitlines()) == 1
+    cols, _ = event_to_row({"event_id": "e", "data": {"company_code": "01"}}, fields)
+    assert cols.count("company_code") == 1
+
+
+def test_alter_platform_columns_only_for_missing():
+    sqls = build_alter_platform_columns_sql("ct_events", "t_raw", {"event_id", "source"})
+    assert sqls == [
+        "ALTER TABLE ct_events.t_raw ADD COLUMN IF NOT EXISTS tenant_id UInt16 DEFAULT 1 AFTER source",
+        "ALTER TABLE ct_events.t_raw ADD COLUMN IF NOT EXISTS company_code "
+        "LowCardinality(String) DEFAULT '' AFTER tenant_id",
+    ]
+    assert build_alter_platform_columns_sql("ct_events", "t_raw", {"tenant_id", "company_code"}) == []
+
+
+def test_current_backfill_carries_platform_columns():
+    sql = build_current_backfill_sql("ct_events", "Perform a Pick", CUR_FIELDS, None)
+    assert "SELECT tenant_id, company_code, company, pick_qty, maint_timestamp, ingested_at AS version" in sql

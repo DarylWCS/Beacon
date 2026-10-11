@@ -8,7 +8,7 @@ from app.api.routes import (
     cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups,
-    values, connections, settings, api_clients, api_datasets, reports,
+    values, connections, settings, api_clients, api_datasets, reports, tenants,
 )
 
 
@@ -236,6 +236,7 @@ app.include_router(settings.router, prefix="/api/v1")
 app.include_router(api_clients.router, prefix="/api/v1")
 app.include_router(api_datasets.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
+app.include_router(tenants.router, prefix="/api/v1")
 
 
 @app.get("/health")

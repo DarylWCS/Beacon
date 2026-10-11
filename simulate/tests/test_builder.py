@@ -78,3 +78,11 @@ def test_make_event_id_multi_key_format():
 def test_build_event_missing_timestamp_column_returns_none():
     row = {"TASK_ID": "110", "EMPLOYEE_CODE": "DJF"}  # no COMPLETE_DATE
     assert build_event(row, TM) is None
+
+
+def test_build_event_stamps_tenant_and_company():
+    row = {"TASK_ID": "110", "COMPLETE_DATE": "2026-04-11", "CPY_CD": " 01 "}
+    ev = build_event(row, TM)
+    assert ev["tenant_id"] == 1 and ev["company_code"] == "01"
+    ev = build_event({"TASK_ID": "111", "COMPLETE_DATE": "2026-04-11"}, TM)
+    assert ev["company_code"] == ""

@@ -10,6 +10,10 @@ from mapping_loader import CDCMapping, FieldMapping, ComputedField, EventLookup
 
 logger = logging.getLogger(__name__)
 
+# The tenant this capture deployment serves: one DB2 per tenant, and the same value the
+# replica writers and ct-batch stamp on replica rows. Every business event carries it.
+DEFAULT_TENANT_ID = 1
+
 # Debezium operation codes -> our operation names
 DEBEZIUM_OPS = {
     "c": "INSERT",
@@ -154,10 +158,21 @@ def deterministic_event_id(mapping_id: str, cd: dict | None) -> str:
     return str(uuid.uuid5(_EVENT_ID_NS, key))
 
 
+def company_code_of(row: dict, data: dict) -> str:
+    """The event's company: a `company_code` the mapping or a lookup produced, else the
+    source row's CPY_CD (DB2 column names are upper case), else '' for a table that
+    has no company. CHAR padding is stripped so '01  ' and '01' are one company."""
+    value = data.get("company_code")
+    if value is None:
+        value = next((v for k, v in row.items() if k.upper() == "CPY_CD"), None)
+    return "" if value is None else str(value).strip()
+
+
 def transform_event(
     debezium_event: dict,
     mapping: CDCMapping,
     lookup_executor: LookupExecutor | None = None,
+    tenant_id: int = DEFAULT_TENANT_ID,
 ) -> dict | None:
     """Transform a single Debezium change event into a business event.
 
@@ -235,6 +250,10 @@ def transform_event(
     _apply_lookups(row, mapping.lookups, data, lookup_executor)
 
     event["data"] = data
+    # Platform fields beside `source`, not in `data`: every event type has them, and
+    # ct-writer stores them as fixed columns whatever fields the type defines.
+    event["tenant_id"] = int(tenant_id)
+    event["company_code"] = company_code_of(row, data)
 
     # Use Debezium timestamp if available
     source_meta = debezium_event.get("source", {})
@@ -249,6 +268,7 @@ def transform_debezium_message(
     debezium_event: dict,
     mappings: list[CDCMapping],
     lookup_executor: LookupExecutor | None = None,
+    tenant_id: int = DEFAULT_TENANT_ID,
 ) -> list[dict]:
     """Transform a Debezium event using all matching mappings.
 
@@ -256,7 +276,7 @@ def transform_debezium_message(
     """
     results = []
     for mapping in mappings:
-        event = transform_event(debezium_event, mapping, lookup_executor)
+        event = transform_event(debezium_event, mapping, lookup_executor, tenant_id)
         if event is not None:
             results.append(event)
     return results

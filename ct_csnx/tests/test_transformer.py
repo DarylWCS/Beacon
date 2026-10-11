@@ -487,3 +487,32 @@ class TestRowFilter:
         )
         result = transform_event(event, mapping)
         assert result is None  # bad filter = skip for safety
+
+
+class TestTenantAndCompany:
+    def test_stamps_tenant_and_row_company(self):
+        event = _make_debezium_event(op="c", after={"CARRIER_CODE": "DHL", "CPY_CD": "01  "})
+        result = transform_event(event, _make_mapping(), tenant_id=7)
+        assert result["tenant_id"] == 7
+        assert result["company_code"] == "01"
+        assert "tenant_id" not in result["data"] and "company_code" not in result["data"]
+
+    def test_mapped_company_code_wins(self):
+        mapping = _make_mapping()
+        mapping.field_mappings.append(FieldMapping(source_column="OWNER_CPY", target_field="company_code"))
+        event = _make_debezium_event(op="c", after={"CPY_CD": "01", "OWNER_CPY": "02"})
+        assert transform_event(event, mapping)["company_code"] == "02"
+
+    def test_no_company_is_blank_and_tenant_defaults(self):
+        event = _make_debezium_event(op="c", after={"CARRIER_CODE": "DHL"})
+        result = transform_event(event, _make_mapping())
+        assert result["company_code"] == "" and result["tenant_id"] == 1
+
+    def test_delete_takes_company_from_before(self):
+        event = _make_debezium_event(op="d", before={"CPY_CD": "03"})
+        assert transform_event(event, _make_mapping(), tenant_id=2)["company_code"] == "03"
+
+    def test_message_passes_tenant_to_every_mapping(self):
+        event = _make_debezium_event(op="c", after={"CPY_CD": "01"})
+        results = transform_debezium_message(event, [_make_mapping(), _make_mapping()], tenant_id=4)
+        assert [r["tenant_id"] for r in results] == [4, 4]

@@ -8,7 +8,7 @@ from app.api.routes import (
     cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups,
-    values, connections, settings, api_clients, api_datasets,
+    values, connections, settings, api_clients, api_datasets, tenants,
 )
 
 
@@ -151,6 +151,16 @@ async def lifespan(app: FastAPI):
         import logging
         logging.getLogger("ct_api").exception("connection seed failed (non-fatal)")
 
+    # Tenant registry (alembic/versions/013_tenants.py): the deployment's tenant, with
+    # the zone the old tenant_timezone setting held, and the default user in it.
+    try:
+        from app.tenancy import seed_tenants
+        async with async_session() as session:
+            await seed_tenants(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("tenant seed failed (non-fatal)")
+
     try:
         from app.event_connection import refresh_event_clickhouse
         async with async_session() as session:
@@ -194,6 +204,7 @@ app.include_router(connections.router, prefix="/api/v1")
 app.include_router(settings.router, prefix="/api/v1")
 app.include_router(api_clients.router, prefix="/api/v1")
 app.include_router(api_datasets.router, prefix="/api/v1")
+app.include_router(tenants.router, prefix="/api/v1")
 
 
 @app.get("/health")

@@ -144,6 +144,6 @@ async def test_tenant_timezone_default_set_and_refused(client):
     r = await client.put("/api/v1/settings/tenant-timezone", json={"timezone": "Europe/London"})
     assert r.status_code == 422 and "daylight saving" in r.text
     r = await client.put("/api/v1/settings/tenant-timezone", json={"timezone": "UTC"})
-    assert r.status_code == 200 and r.json()["source"] == "setting"
+    assert r.status_code == 200 and r.json()["source"] == "tenant"
     assert "Rebuild" in r.json()["note"]
     assert (await client.get("/api/v1/settings/tenant-timezone")).json()["timezone"] == "UTC"

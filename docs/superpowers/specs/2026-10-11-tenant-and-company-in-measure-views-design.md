@@ -174,7 +174,7 @@ themselves.
   "each company" (group by company) and "one company" (filter) free on any card.
 * **Snapshot measures** (`_snapshot_filter`) take the latest `bucket_date` within the
   scoped rows, so the scope predicate goes inside the subquery as well.
-* **Alerts** evaluate a metric in the alert owner's scope.
+* **Alerts** were meant to evaluate a metric in the alert owner's scope. Found in phase 3: alerts are stored records (seeded or posted), not metric evaluations, so there is nothing to scope until alert rules exist.
 * **Report cards and query cards** read `ct_reporting`/`ct_master` directly as `ct_ai`.
   They are out of scope here and get the same treatment in a follow-on: the guard injects
   the scope predicate, or `ct_ai` reads through the direct-read mechanism.
@@ -183,7 +183,7 @@ themselves.
 
 * `kv__catalog` gets `company_scoped`.
 * **Thresholds and targets per company** (Q3, answered yes):
-  * The metric threshold rows in `ct_config` gain `tenant_id` and `company_code`. `''`
+  * Built as `metrics.company_thresholds`, a list of `{tenant_id, company_code, red, amber, green}` saved with the metric, rather than a separate table; each company must exist in `tenant_companies`. `''`
     means "every company", the way `warehouse_key = ''` means "every warehouse" today.
   * `kv__thresholds` (`catalog.py`) gets both columns.
   * Resolution, most specific first: (company, warehouse) → (company, all warehouses) →
@@ -271,7 +271,7 @@ company of their tenant (D6); in Power BI it is a slicer.
 | 0 | Spike: definer views vs `currentUser()` / row policies on Cloud | **Done 2026-10-11**: row policy on `currentUser()`; shared query cache must be pinned off for tenant users |
 | 1 | Registry and scope tables, API, seed tenant 1; `tenant_tz` per tenant; sources carry both columns (`rv_`, `dv_`, events). **Done 2026-10-11** (PR #18): views applied on Cloud, services redeployed, tenant 1 has company `CLICK` | `scripts/clickhouse/reporting/reporting_95_source_check.sql` shows `tenant_id` and `company_code` on every source a measure reads |
 | 2 | Builder: fixed columns, per-tenant offsets, constant removed, `agg_` drop on schema mismatch, `company_code` breakdown migration, full rebuild | **Done 2026-10-11** (PR #19): all 6 measures rebuilt; 30-day per-day/per-breakdown totals and every metric's `/values` identical before and after |
-| 3 | Read path: scope in `sql.py`/`service.py`, alerts, filter picker, DAX export; per-company thresholds (schema, editor, resolution order) | Beacon cards unchanged for tenant 1; tests cover a second tenant seeded in a test `agg_` table |
+| 3 | Read path: scope in `sql.py`/`service.py`, alerts, filter picker, DAX export; per-company thresholds (schema, editor, resolution order) | **Done 2026-10-11** (PR #20): 48/48 `kv_` reads carry the bound tenant; `/values` identical; company thresholds as a `company_thresholds` list on the metric (not rows); alerts are stored records with nothing to scope |
 | 4 | Row policies on `agg_*` and `ct_master`; `ct_admin` dictionaries; tenant-user settings profile | A test user of tenant 2 reads zero tenant-1 rows from Power BI |
 
 ### Verification for phase 2

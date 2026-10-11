@@ -34,6 +34,8 @@ USAGE (each prints the SQL; add --apply to run it)
     python reporting_70_tenant_scope.py policies   # a policy on every tenant table
     python reporting_70_tenant_scope.py rollback   # drop every tenant_scope policy
     python reporting_70_tenant_scope.py check      # tables without a policy, unmapped readers
+                                                   # (ct-api runs the same check nightly and
+                                                   # raises a Beacon alert on a gap)
 
 Run `admin`, register the reader accounts in ct-api, then `policies`. A table created
 later (a new replica feed) has no policy until `policies` runs again; `check` lists it.
@@ -49,7 +51,8 @@ import clickhouse_connect
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "ct_api"))
-from app.metrics.ddl import TENANT_POLICY_NAME, TENANT_SERVICE_USERS, build_tenant_policy_ddl  # noqa: E402
+from app.metrics import tenant_scope  # noqa: E402
+from app.metrics.ddl import TENANT_POLICY_NAME, build_tenant_policy_ddl  # noqa: E402
 
 CH = dict(
     # The Cloud service every cdc feed targets, as in step 10. The password has no default.
@@ -61,8 +64,7 @@ CH = dict(
     secure=os.getenv("CLICKHOUSE_SECURE", "true").lower() == "true",
 )
 
-SCOPED_DATABASES = ("ct_master", "ct_metric", "ct_events")
-READER_ROLES = ("ct_powerbi_reader", "ct_app_reader")
+READER_ROLES = tenant_scope.READER_ROLES
 
 ADMIN_SQL = [
     "CREATE DATABASE IF NOT EXISTS ct_admin "
@@ -98,13 +100,7 @@ def client():
 
 def tenant_tables(ch) -> list[str]:
     """Every table (not view) in the scoped databases that has a tenant_id column."""
-    rows = ch.query(
-        "SELECT t.database, t.name FROM system.tables AS t "
-        "INNER JOIN system.columns AS c ON c.database = t.database AND c.table = t.name "
-        "WHERE t.database IN %(dbs)s AND c.name = 'tenant_id' "
-        "AND t.engine NOT IN ('View', 'MaterializedView', 'Dictionary') "
-        "ORDER BY t.database, t.name",
-        parameters={"dbs": SCOPED_DATABASES}).result_rows
+    rows = ch.query(tenant_scope.TENANT_TABLES_SQL).result_rows
     return [f"{d}.{t}" for d, t in rows]
 
 
@@ -119,21 +115,17 @@ def rollback_sql(ch) -> list[str]:
 
 
 def check(ch) -> int:
-    have = {(d, t) for d, t in ch.query(
-        "SELECT database, table FROM system.row_policies WHERE short_name = %(n)s",
-        parameters={"n": TENANT_POLICY_NAME}).result_rows}
-    missing = [t for t in tenant_tables(ch) if tuple(t.split(".", 1)) not in have]
-    readers = [r[0] for r in ch.query(
-        "SELECT DISTINCT user_name FROM system.role_grants WHERE granted_role_name IN %(r)s AND user_name != ''",
-        parameters={"r": READER_ROLES}).result_rows]
-    mapped = {r[0] for r in ch.query(
-        "SELECT user FROM ct_admin.tenant_users FINAL WHERE is_deleted = 0").result_rows}
-    unmapped = sorted(set(readers) - mapped - set(TENANT_SERVICE_USERS))   # service users read all
-    print(f"tables without a {TENANT_POLICY_NAME} policy: {len(missing)}")
-    for t in missing:
+    """Same queries and rules as ct-api's nightly check (app/metrics/tenant_scope.py)."""
+    rows = [ch.query(sql).result_rows for sql in (
+        tenant_scope.TENANT_TABLES_SQL, tenant_scope.POLICIES_SQL,
+        tenant_scope.READERS_SQL, tenant_scope.MAPPED_SQL)]
+    result = tenant_scope.evaluate(*rows)
+    print(f"tables checked: {result['tables_checked']}")
+    print(f"tables without a {TENANT_POLICY_NAME} policy: {len(result['missing_policies'])}")
+    for t in result["missing_policies"]:
         print("   ", t)
-    print(f"reader accounts with no tenant (they read nothing): {unmapped or 'none'}")
-    return 1 if missing or unmapped else 0
+    print(f"reader accounts with no tenant (they read nothing): {result['unmapped_readers'] or 'none'}")
+    return 0 if result["ok"] else 1
 
 
 def main() -> int:

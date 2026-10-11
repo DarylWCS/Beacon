@@ -60,6 +60,23 @@ async def get_scope(scope: Scope = Depends(current_scope), db: AsyncSession = De
                          timezone=scope.tz)
 
 
+# ------------------------------------------------------------------ isolation check
+
+@router.get("/policy-check")
+async def get_policy_check(db: AsyncSession = Depends(get_db)):
+    """The last nightly tenant isolation check (null before the first run)."""
+    from app.tenant_check import last_result
+    return await last_result(db)
+
+
+@router.post("/policy-check")
+async def run_policy_check(db: AsyncSession = Depends(get_db), ch=Depends(get_ch_query)):
+    """Run the tenant isolation check now: tables without a tenant_scope policy and reader
+    accounts without a tenant. A failure raises the Beacon alert; a pass clears it."""
+    from app.tenant_check import run_check
+    return await run_check(db, ch)
+
+
 # ------------------------------------------------------------------ users
 # Declared before /{tenant_id} so "users" is never read as a tenant id.
 

@@ -107,6 +107,9 @@ services:
       CT_METRIC_DB: ct_metric
       # Buckets are tenant-local wall-clock; DST zones are refused (decision D7).
       CT_TENANT_TZ: Africa/Johannesburg
+      # Nightly tenant isolation check (ct_api/app/tenant_check.py), in the tenant's zone;
+      # "" turns it off. A gap raises the Beacon alert tenant-scope-check.
+      CT_TENANT_CHECK_AT: "02:30"
       # Stamped on pre-aggregated rows; must match the replica writers and ct-batch.
       TENANT_ID: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}

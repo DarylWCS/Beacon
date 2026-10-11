@@ -182,7 +182,15 @@ async def lifespan(app: FastAPI):
     except Exception:
         import logging
         logging.getLogger("ct_api").exception("tenant reader sync failed (non-fatal)")
+
+    # Nightly tenant isolation check (app/tenant_check.py); CT_TENANT_CHECK_AT="" turns it off.
+    import asyncio
+    from app.tenant_check import RUN_AT, nightly_loop
+    from app.clickhouse import ch_query
+    nightly = asyncio.create_task(nightly_loop(async_session, ch_query)) if RUN_AT else None
     yield
+    if nightly:
+        nightly.cancel()
     await engine.dispose()
     await close_connector()
 

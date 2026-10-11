@@ -89,12 +89,25 @@ ORDER BY name;
 -- 3. The consumer contract holds
 -- ---------------------------------------------------------------------------
 
--- ASSERT: tenant_id is never exposed. It is how the platform separates
--- customers and is not part of the contract.
-SELECT table AS view_name, name AS leaked_column
-FROM system.columns
-WHERE database = 'ct_reporting' AND name = 'tenant_id'
-ORDER BY table;
+-- ASSERT: every rv_, rh_ and dv_ view returns tenant_id (since 2026-10-11).
+-- Measures carry it from their source; readers are limited to their own tenant
+-- by row policy, not by hiding it. dv_calendar has no tenant and is exempt.
+SELECT t.name AS view_name
+FROM system.tables AS t
+WHERE t.database = 'ct_reporting'
+  AND (startsWith(t.name, 'rv_') OR startsWith(t.name, 'rh_') OR startsWith(t.name, 'dv_'))
+  AND t.name != 'dv_calendar'
+  AND t.name NOT IN (SELECT table FROM system.columns
+                     WHERE database = 'ct_reporting' AND name = 'tenant_id')
+ORDER BY view_name;
+
+-- ASSERT: every dv_ view that returns tenant_id also returns company_code.
+SELECT c.table AS view_name
+FROM system.columns AS c
+WHERE c.database = 'ct_reporting' AND startsWith(c.table, 'dv_') AND c.name = 'tenant_id'
+  AND c.table NOT IN (SELECT table FROM system.columns
+                      WHERE database = 'ct_reporting' AND name = 'company_code')
+ORDER BY view_name;
 
 -- ASSERT: no bookkeeping column is exposed on a current-state view.
 SELECT table AS view_name, name AS leaked_column

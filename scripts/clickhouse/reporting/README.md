@@ -139,8 +139,9 @@ so you get one row per key, hides deleted rows, and hides the bookkeeping
 columns. It still returns `tenant_id`.
 
 **Layer 3 — the consumer contract.** `ct_reporting.rv_<table>` and
-`ct_reporting.rh_<table>`, built by step 10. Named column list, `tenant_id`
-dropped, definer rights, tenant filter written in but commented out.
+`ct_reporting.rh_<table>`, built by step 10. Named column list, definer
+rights, and `tenant_id` kept (it was dropped until 2026-10-11). The `dv_` views
+in step 40 return `tenant_id` too, as the column before `company_code`.
 
 ### Do not edit layer 2
 
@@ -228,8 +229,11 @@ the August build does not exist yet. Still to settle: which of
 create a real account, grant it `ct_powerbi_reader`, and confirm it can read
 `ct_reporting` and cannot read `ct_master`.
 
-**Multi-tenancy.** Every generated view carries the tenant filter as a comment.
-Switch it on when `ct_admin` and the tenant registry exist.
+**Multi-tenancy.** Every view returns `tenant_id`; nothing in a view filters on
+it. A reader is limited to their own tenant by a row policy on the ct_master
+tables keyed on `currentUser()` (phase 4 of
+`docs/superpowers/specs/2026-10-11-tenant-and-company-in-measure-views-design.md`,
+which also records why a policy works through these definer views).
 
 ---
 

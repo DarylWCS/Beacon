@@ -170,6 +170,18 @@ async def lifespan(app: FastAPI):
     except Exception:
         import logging
         logging.getLogger("ct_api").exception("event clickhouse resolve failed (non-fatal)")
+
+    # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored
+    # ClickHouse server gets the mapping without waiting for the next change. After the
+    # event connection is resolved: that is the server the policies live on.
+    try:
+        from app.clickhouse import ch_admin
+        from app.tenant_sync import sync_tenant_readers
+        async with async_session() as session:
+            await sync_tenant_readers(session, ch_admin)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("tenant reader sync failed (non-fatal)")
     yield
     await engine.dispose()
     await close_connector()

@@ -40,3 +40,14 @@ class UserTenant(Base, TimestampMixin):
     user: Mapped[str] = mapped_column(String(100), primary_key=True)
     tenant_id: Mapped[int] = mapped_column(
         SmallInteger, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)
+
+
+class TenantReader(Base, TimestampMixin):
+    """A ClickHouse account that reads ct_reporting directly (Power BI, an analyst) and the
+    tenant it may see. ct-api copies these to ct_admin.tenant_users, which the tenant row
+    policies look up by currentUser() (tenancy phase 4). App users are in user_tenants."""
+    __tablename__ = "tenant_readers"
+
+    clickhouse_user: Mapped[str] = mapped_column(String(100), primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(
+        SmallInteger, ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False)

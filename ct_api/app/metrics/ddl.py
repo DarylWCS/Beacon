@@ -357,6 +357,38 @@ def build_drop_ddl(spec: MeasureSpec) -> list[str]:
     return [f"DROP VIEW IF EXISTS {view_name(spec)}", *build_drop_preagg_ddl(spec)]
 
 
+# ------------------------------------------------------------------------- tenant scope
+
+# Users that read every tenant: ct-api (`default`), which binds the reader's tenant in its
+# own queries; the measure builder and its refreshable views; the assistant; and the
+# Cloud SQL console (administrators). Everyone else reading through a ct_reporting view
+# sees only the tenant ct_admin.tenant_of_user maps them to, and nothing if unmapped.
+TENANT_SERVICE_USERS = ("default", "ct_metric_builder", "ct_ai")
+TENANT_POLICY_NAME = "tenant_scope"
+# The policy applies TO the definers of the ct_reporting views, not TO the readers: a
+# policy is matched against a SQL SECURITY DEFINER view's definer, while currentUser()
+# inside it is the reader (phase 0 spike, checks A and D). Users reading tables directly
+# (backups, operators, the console) are not subject to it.
+TENANT_POLICY_SUBJECTS = ("default", "ct_metric_builder")
+_TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def tenant_policy_predicate() -> str:
+    service = ", ".join(f"'{u}'" for u in TENANT_SERVICE_USERS)
+    return (f"currentUser() IN ({service}) OR startsWith(currentUser(), 'sql-console') "
+            f"OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', "
+            f"currentUser(), toUInt16(0))")
+
+
+def build_tenant_policy_ddl(table: str) -> str:
+    """The row policy that limits readers of `table` (db.table) to their own tenant."""
+    if not _TABLE_RE.match(table):
+        raise MeasureDdlError(f"not a table name: {table!r}")
+    return (f"CREATE ROW POLICY OR REPLACE {TENANT_POLICY_NAME} ON {table} "
+            f"FOR SELECT USING {tenant_policy_predicate()} "
+            f"AS PERMISSIVE TO {', '.join(TENANT_POLICY_SUBJECTS)}")
+
+
 def build_drop_preagg_ddl(spec: MeasureSpec) -> list[str]:
     return [f"DROP VIEW IF EXISTS {agg_mv(spec)}", f"DROP TABLE IF EXISTS {agg_table(spec)}"]
 

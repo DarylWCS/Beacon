@@ -28,7 +28,7 @@ async def db_session():
             or name.startswith("batch_feed")
             or name == "connections"
             or name == "app_settings"
-            or name in ("tenants", "tenant_companies", "user_tenants")
+            or name in ("tenants", "tenant_companies", "user_tenants", "tenant_readers")
             or name == "api_clients"
             or name == "api_datasets"
             or name in ("event_types", "event_fields", "metrics", "accumulators")
@@ -69,6 +69,11 @@ async def client(db_session):
     # them again with its own fakes.
     app.dependency_overrides[get_ch_query] = lambda: _offline_ch
     app.dependency_overrides[get_builder] = lambda: _OfflineBuilder()
+    from app.clickhouse import get_ch_admin
+
+    def _offline_admin():
+        raise ConnectionError("no ClickHouse in tests")
+    app.dependency_overrides[get_ch_admin] = lambda: _offline_admin
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

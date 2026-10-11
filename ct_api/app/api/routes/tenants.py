@@ -4,21 +4,24 @@ Tenants are disabled, never deleted: their id is on every stored row. A company 
 moves between tenants, so there is no way to change a company's tenant_id.
 """
 import asyncio
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.atlas.deps import current_user
-from app.clickhouse import get_ch_query
+from app.clickhouse import get_ch_admin, get_ch_query
 from app.db import get_db
 from app.metrics.ddl import REPORTING_DB
 from app.metrics.tz import ZoneError, validate_zone
-from app.models.tenant import Tenant, TenantCompany, UserTenant
+from app.models.tenant import Tenant, TenantCompany, TenantReader, UserTenant
 from app.schemas.tenant import (
-    CompanyResponse, CompanyUpsert, DiscoverResponse, ScopeResponse, TenantCreate,
-    TenantResponse, TenantUpdate, UserTenantResponse, UserTenantUpdate, check_company_code,
+    CompanyResponse, CompanyUpsert, DiscoverResponse, ReaderResponse, ReaderSyncResponse,
+    ReaderUpdate, ScopeResponse, TenantCreate, TenantResponse, TenantUpdate, UserTenantResponse,
+    UserTenantUpdate, check_company_code,
 )
+from app.tenant_sync import sync_tenant_readers
 from app.tenancy import Scope, current_scope
 
 router = APIRouter(prefix="/tenants", tags=["tenants"])
@@ -88,6 +91,60 @@ async def remove_user_tenant(user: str, db: AsyncSession = Depends(get_db)):
     await db.commit()
 
 
+# ------------------------------------------------------------------ ClickHouse readers
+# Accounts that read ct_reporting directly. The tenant row policies look them up in
+# ct_admin.tenant_users, which every change here rewrites; an unlisted account reads
+# nothing through ct_reporting.
+
+_CH_USER_RE = re.compile(r"^[A-Za-z0-9_.@:-]{1,100}$")
+
+
+async def _readers(db: AsyncSession) -> list[TenantReader]:
+    return list((await db.execute(select(TenantReader).order_by(TenantReader.clickhouse_user))).scalars())
+
+
+async def _synced(db: AsyncSession, ch_admin) -> ReaderSyncResponse:
+    error = await sync_tenant_readers(db, ch_admin)
+    return ReaderSyncResponse(readers=await _readers(db), synced=not error, sync_error=error)
+
+
+@router.get("/readers", response_model=list[ReaderResponse])
+async def list_readers(db: AsyncSession = Depends(get_db)):
+    return await _readers(db)
+
+
+@router.put("/readers/{clickhouse_user}", response_model=ReaderSyncResponse)
+async def set_reader(clickhouse_user: str, data: ReaderUpdate, db: AsyncSession = Depends(get_db),
+                     ch_admin=Depends(get_ch_admin)):
+    if not _CH_USER_RE.match(clickhouse_user):
+        raise HTTPException(422, f"{clickhouse_user!r} is not a ClickHouse user name")
+    await _tenant(db, data.tenant_id)
+    reader = await db.get(TenantReader, clickhouse_user)
+    if reader is None:
+        db.add(TenantReader(clickhouse_user=clickhouse_user, tenant_id=data.tenant_id))
+    else:
+        reader.tenant_id = data.tenant_id
+    await db.commit()
+    return await _synced(db, ch_admin)
+
+
+@router.delete("/readers/{clickhouse_user}", response_model=ReaderSyncResponse)
+async def remove_reader(clickhouse_user: str, db: AsyncSession = Depends(get_db),
+                        ch_admin=Depends(get_ch_admin)):
+    reader = await db.get(TenantReader, clickhouse_user)
+    if reader is None:
+        raise HTTPException(404, "Reader not found")
+    await db.delete(reader)
+    await db.commit()
+    return await _synced(db, ch_admin)
+
+
+@router.post("/readers/sync", response_model=ReaderSyncResponse)
+async def sync_readers(db: AsyncSession = Depends(get_db), ch_admin=Depends(get_ch_admin)):
+    """Rewrite ct_admin.tenant_users from the registry (after a failed sync, or a new server)."""
+    return await _synced(db, ch_admin)
+
+
 # ------------------------------------------------------------------ tenants
 
 @router.get("", response_model=list[TenantResponse])
@@ -113,7 +170,8 @@ async def create_tenant(data: TenantCreate, db: AsyncSession = Depends(get_db)):
 
 
 @router.put("/{tenant_id}", response_model=TenantResponse)
-async def update_tenant(tenant_id: int, data: TenantUpdate, db: AsyncSession = Depends(get_db)):
+async def update_tenant(tenant_id: int, data: TenantUpdate, db: AsyncSession = Depends(get_db),
+                        ch_admin=Depends(get_ch_admin)):
     tenant = await _tenant(db, tenant_id)
     changes = data.model_dump(exclude_unset=True)
     zone_changed = False
@@ -123,9 +181,12 @@ async def update_tenant(tenant_id: int, data: TenantUpdate, db: AsyncSession = D
         tenant.timezone = zone
     if changes.get("name") is not None:
         tenant.name = changes["name"].strip()
+    enabled_changed = changes.get("enabled") is not None and changes["enabled"] != tenant.enabled
     if changes.get("enabled") is not None:
         tenant.enabled = changes["enabled"]
     await db.commit()
+    if enabled_changed:            # a disabled tenant's readers must stop reading at once
+        await sync_tenant_readers(db, ch_admin)
     await db.refresh(tenant)
     return TenantResponse.model_validate(tenant).model_copy(
         update={"note": TZ_NOTE if zone_changed else ""})

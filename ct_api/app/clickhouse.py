@@ -47,6 +47,16 @@ def ch_query(sql: str, params: dict[str, object]) -> list[tuple]:
     return _get_client().query(sql, parameters=params).result_rows
 
 
+def ch_admin():
+    """The same client, for writes ct-api owns on that server (ct_admin.tenant_users)."""
+    return _get_client()
+
+
+def get_ch_admin():
+    """FastAPI dependency; overridable in tests via app.dependency_overrides."""
+    return ch_admin
+
+
 def get_ch_query():
     """FastAPI dependency; overridable in tests via app.dependency_overrides."""
     return ch_query

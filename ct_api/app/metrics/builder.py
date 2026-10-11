@@ -249,6 +249,9 @@ def _deploy(builder, spec: MeasureSpec, columns, acc: Accumulator) -> None:
     for stmt in ddl.build_drop_preagg_ddl(spec):
         builder.command(stmt)
     builder.command(table_ddl)
+    # Readers of the kv_ view see only their tenant (tenancy phase 4). A failure here is
+    # a build error, so a pre-aggregated measure is never served without its policy.
+    builder.command(ddl.build_tenant_policy_ddl(ddl.agg_table(spec)))
     builder.command(_with_comment(mv_ddl, digest))
     problem = builder.refresh_and_wait(ddl.agg_mv(spec))
     if problem:

@@ -12,6 +12,12 @@ class MetricBinding(BaseModel):
     filters: dict[str, str] | None = None
 
 
+class ReportBinding(BaseModel):
+    report_id: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    sort: dict[str, str] | None = None        # {column, dir}
+
+
 class TableCol(BaseModel):
     k: str
     label: str
@@ -61,6 +67,7 @@ class CardResponse(BaseModel):
     data: dict[str, Any]
     metric_binding: MetricBinding | None = None
     query_binding: QueryBinding | None = None
+    report_binding: ReportBinding | None = None
 
 
 class BoardResponse(BaseModel):
@@ -114,6 +121,7 @@ class CardUpdate(BaseModel):
     refresh: bool = False
     metric_binding: MetricBinding | None = None
     query_binding: QueryBinding | None = None
+    report_binding: ReportBinding | None = None
 
 
 class ReorderItem(BaseModel):

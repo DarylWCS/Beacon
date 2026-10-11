@@ -10,6 +10,9 @@ import { AccumulatorEditPage } from './pages/accumulators/AccumulatorEditPage';
 import { MetricListPage } from './pages/metrics/MetricListPage';
 import { MetricCreatePage } from './pages/metrics/MetricCreatePage';
 import { MetricEditPage } from './pages/metrics/MetricEditPage';
+import { ReportListPage } from './pages/reports/ReportListPage';
+import { ReportCreatePage } from './pages/reports/ReportCreatePage';
+import { ReportEditPage } from './pages/reports/ReportEditPage';
 import { TagListPage } from './pages/tags/TagListPage';
 import { TagCreatePage } from './pages/tags/TagCreatePage';
 import { TagEditPage } from './pages/tags/TagEditPage';
@@ -41,6 +44,9 @@ export default function App() {
           <Route path="metrics" element={<MetricListPage />} />
           <Route path="metrics/new" element={<MetricCreatePage />} />
           <Route path="metrics/:id" element={<MetricEditPage />} />
+          <Route path="reports" element={<ReportListPage />} />
+          <Route path="reports/new" element={<ReportCreatePage />} />
+          <Route path="reports/:id" element={<ReportEditPage />} />
           <Route path="tags" element={<TagListPage />} />
           <Route path="tags/new" element={<TagCreatePage />} />
           <Route path="tags/:id" element={<TagEditPage />} />

@@ -99,12 +99,19 @@ def _strip_comments(sql: str) -> str:
     return "".join(out)
 
 
+# A ClickHouse query parameter, {name:Type}: a bound value, never SQL. Only this exact
+# shape is blanked, so anything else in braces (a map literal) is still inspected.
+_PLACEHOLDER_RE = re.compile(r"\{\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s*[A-Za-z][A-Za-z0-9_]*(?:\([A-Za-z0-9_, ()']*\))?\s*\}")
+
+
 def _blank_literals(sql: str) -> str:
-    """Replace the contents of string literals and quoted identifiers with spaces.
+    """Replace the contents of string literals, quoted identifiers and {name:Type} query
+    parameters with spaces.
 
     Length is preserved so offsets into the blanked text match the real text. Every
     pattern check below runs against the result, which is what stops a value like
-    'system failure -- drop shipment' from tripping the keyword scan.
+    'system failure -- drop shipment' from tripping the keyword scan, and a parameter
+    called {from:DateTime} from reading as a FROM clause.
     """
     out = list(sql)
     i, n = 0, len(sql)
@@ -129,6 +136,13 @@ def _blank_literals(sql: str) -> str:
                 j += 1
             i = j + 1
             continue
+        if c == "{":
+            m = _PLACEHOLDER_RE.match(sql, i)
+            if m:
+                for k in range(i + 1, m.end() - 1):
+                    out[k] = " "
+                i = m.end()
+                continue
         i += 1
     return "".join(out)
 

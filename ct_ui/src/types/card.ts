@@ -1,3 +1,5 @@
+import type { ParamValue, ReportSort } from './report'
+
 export type CardType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'form'
 
 export type Rag = 'red' | 'amber' | 'green'
@@ -60,6 +62,13 @@ export interface MetricValue {
   delta_yoy?: number | null
 }
 
+/** A stored report behind a table card. `params` are the card's default criteria. */
+export interface ReportBinding {
+  report_id: string
+  params: Record<string, ParamValue>
+  sort?: ReportSort | null
+}
+
 export interface Card {
   id: string
   key: string
@@ -73,6 +82,7 @@ export interface Card {
   data: CardData
   metric_binding?: MetricBinding | null
   query_binding?: QueryBinding | null
+  report_binding?: ReportBinding | null
   /** set client-side when the assistant just added the card → plays card-land + AI badge once */
   _new?: boolean
 }

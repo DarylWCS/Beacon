@@ -8,7 +8,7 @@ from app.api.routes import (
     cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups,
-    values, connections, settings, api_clients, api_datasets, tenants,
+    values, connections, settings, api_clients, api_datasets, reports,
 )
 
 
@@ -36,6 +36,7 @@ async def lifespan(app: FastAPI):
         # their absence on SQLite changes nothing.
         for sql in (
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
+            "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS report_binding JSON",
             # Cards may span 1-4 columns of the board (was 1-2); create_all does not
             # change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_span_check",
@@ -162,6 +163,14 @@ async def lifespan(app: FastAPI):
         logging.getLogger("ct_api").exception("tenant seed failed (non-fatal)")
 
     try:
+        from app.reports.seed import seed_reports
+        async with async_session() as session:
+            await seed_reports(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("report seed failed (non-fatal)")
+
+    try:
         from app.event_connection import refresh_event_clickhouse
         async with async_session() as session:
             await refresh_event_clickhouse(session)
@@ -204,7 +213,7 @@ app.include_router(connections.router, prefix="/api/v1")
 app.include_router(settings.router, prefix="/api/v1")
 app.include_router(api_clients.router, prefix="/api/v1")
 app.include_router(api_datasets.router, prefix="/api/v1")
-app.include_router(tenants.router, prefix="/api/v1")
+app.include_router(reports.router, prefix="/api/v1")
 
 
 @app.get("/health")

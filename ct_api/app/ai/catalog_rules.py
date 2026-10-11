@@ -52,6 +52,8 @@ def base_name(name: str) -> str:
 
 
 def table_kind(database: str, name: str, engine: str) -> str:
+    if database == "ct_reporting":
+        return "measure_view" if name.startswith("kv_") else "reporting_view"
     if name.startswith(("v_", "vh_")):
         return "master_view"
     if database == "ct_events":

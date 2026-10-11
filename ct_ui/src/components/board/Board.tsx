@@ -7,6 +7,7 @@ import { SortableCard } from './SortableCard'
 import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
+import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, LibraryGroup } from '../../types/board'
@@ -14,7 +15,7 @@ import type { Card } from '../../types/card'
 
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
-  onResizeCard,
+  onResizeCard, onUnbindReport,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -26,10 +27,12 @@ export function Board({
   onReorder: (items: { id: string; position: number }[]) => void
   onUnbindCard: (cardId: string) => void
   onResizeCard?: (cardId: string, span: Card['span']) => void
+  onUnbindReport?: (cardId: string) => void
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
   const [connecting, setConnecting] = useState<Card | null>(null)
+  const [connectingReport, setConnectingReport] = useState<Card | null>(null)
   const addAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
   const cards = board.cards
@@ -95,6 +98,8 @@ export function Board({
                     onRemove={() => remove(c.id)}
                     onRefresh={() => refresh(c.id)}
                     onResize={onResizeCard ? (span) => onResizeCard(c.id, span) : undefined}
+                    onConnectReport={() => setConnectingReport(c)}
+                    onDisconnectReport={onUnbindReport ? () => { onUnbindReport(c.id); push('Report disconnected', 'neutral') } : undefined}
                     onConnect={() => setConnecting(c)}
                     onDisconnect={() => { onUnbindCard(c.id); push('Metric disconnected', 'neutral') }}
                   />
@@ -107,6 +112,7 @@ export function Board({
 
       {expand && <ExpandModal card={expand} onClose={() => setExpand(null)} />}
       {connecting && <BindMetricDialogContainer card={connecting} onClose={() => setConnecting(null)} />}
+      {connectingReport && <ConnectReportDialogContainer card={connectingReport} onClose={() => setConnectingReport(null)} />}
     </div>
   )
 }

@@ -179,6 +179,8 @@ async def update_card(card_id: str, data: CardUpdate,
         card.metric_binding = data.metric_binding.model_dump() if data.metric_binding else None
     if "query_binding" in data.model_fields_set:
         card.query_binding = data.query_binding.model_dump() if data.query_binding else None
+    if "report_binding" in data.model_fields_set:
+        card.report_binding = data.report_binding.model_dump() if data.report_binding else None
     await db.commit()
     await db.refresh(card)
     return card
@@ -242,6 +244,8 @@ async def duplicate_card(card_id: str, db: AsyncSession = Depends(get_db), owner
         board_id=card.board_id, key=card.key, type=card.type, title=card.title,
         subtitle=card.subtitle, icon=card.icon, span=card.span,
         position=card.position + 1, data=card.data,
+        metric_binding=card.metric_binding, query_binding=card.query_binding,
+        report_binding=card.report_binding,
     )
     db.add(copy_card)
     await db.commit()

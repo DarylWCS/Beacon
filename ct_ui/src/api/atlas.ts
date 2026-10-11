@@ -1,5 +1,5 @@
 import { apiClient } from '../lib/api'
-import type { Card, MetricBinding } from '../types/card'
+import type { Card, MetricBinding, ReportBinding } from '../types/card'
 import type { Board, BoardGroup, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
 import type { Alert } from '../types/alert'
 import type { AssistantResponse } from '../types/chat'
@@ -27,6 +27,14 @@ export const atlasApi = {
     apiClient.patch<Card>(`/cards/${cardId}`, patch),
   unbindCard: (cardId: string) =>
     apiClient.patch<Card>(`/cards/${cardId}`, { metric_binding: null }),
+  // A report card is a table: the other two bindings are cleared so they cannot win.
+  bindReport: (cardId: string, { title, binding, span }: { title: string; binding: ReportBinding; span?: Card['span'] }) =>
+    apiClient.patch<Card>(`/cards/${cardId}`, {
+      type: 'table', title, report_binding: binding, metric_binding: null, query_binding: null,
+      ...(span ? { span } : {}),
+    }),
+  unbindReport: (cardId: string) =>
+    apiClient.patch<Card>(`/cards/${cardId}`, { report_binding: null }),
   duplicateCard: (cardId: string) => apiClient.post<Card>(`/cards/${cardId}/duplicate`),
   removeCard: (cardId: string) => apiClient.delete(`/cards/${cardId}`),
   // prefs

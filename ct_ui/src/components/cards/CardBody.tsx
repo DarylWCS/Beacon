@@ -8,11 +8,14 @@ import { DonutCard } from './DonutCard'
 import { DonutCardLive } from './DonutCardLive'
 import { TableCard } from './TableCard'
 import { QueryCardLive } from './QueryCardLive'
+import { ReportCardLive } from './ReportCardLive'
 import { FormCard } from './FormCard'
 import { CardComingSoon } from './CardComingSoon'
 import type { Card, KpiData, LineData, BarData, DonutData, TableData, FormData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
+  // A stored report is the most specific binding a table card can have.
+  if (card.report_binding && card.type === 'table') return <ReportCardLive binding={card.report_binding} />
   // A card bound to a stored query re-runs it on the server, whatever its type. The
   // query wins over a metric binding: it is the more explicit of the two.
   if (card.query_binding && card.type !== 'form') {

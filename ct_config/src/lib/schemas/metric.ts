@@ -10,6 +10,19 @@ export const benchmarkSchema = z.object({
   description: z.string().optional().default(''),
 });
 
+export const companyThresholdSchema = z
+  .object({
+    tenant_id: z.coerce.number(),
+    company_code: z.string().min(1, 'Pick a company'),
+    red: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
+    amber: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
+    green: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
+  })
+  .refine((t) => !!(t.red?.trim() || t.amber?.trim() || t.green?.trim()), {
+    message: 'Give at least one colour a rule, or remove the row',
+    path: ['red'],
+  });
+
 export const metricSchema = z.object({
   id: z.string().min(1, 'ID is required').regex(/^[a-z][a-z0-9_]*$/, 'ID must be lowercase with underscores'),
   display_name: z.string().min(1, 'Display name is required').max(100),
@@ -24,6 +37,13 @@ export const metricSchema = z.object({
   standard_ref: z.string().regex(/^([A-Z]{1,4}-\d{3,4})?$/, 'Like M-073').optional().default(''),
   tags: z.array(z.string()).optional().default([]),
   benchmarks: z.array(benchmarkSchema).optional().default([]),
+  company_thresholds: z
+    .array(companyThresholdSchema)
+    .optional()
+    .default([])
+    .refine((rows) => new Set(rows.map((r) => r.company_code)).size === rows.length, {
+      message: 'Each company can have only one row',
+    }),
 });
 
 export type MetricFormValues = z.infer<typeof metricSchema>;

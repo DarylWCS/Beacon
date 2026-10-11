@@ -4,6 +4,12 @@ export interface Threshold {
   green: string;
 }
 
+/** A company's own thresholds, overriding the metric's for that company. */
+export interface CompanyThreshold extends Threshold {
+  tenant_id: number;
+  company_code: string;
+}
+
 export interface Benchmark {
   name: string;
   value: number;
@@ -17,6 +23,8 @@ export interface Metric {
   formula: string;
   unit: string;
   thresholds: Threshold | null;
+  /** Per-company overrides of `thresholds` (absent from an API before tenancy phase 3). */
+  company_thresholds?: CompanyThreshold[];
   tags: string[];
   benchmarks: Benchmark[];
   // Optional: an API from before metric definitions (and the mock data) omits them.
@@ -43,6 +51,7 @@ export interface MetricCreate {
   formula: string;
   unit?: string;
   thresholds?: Threshold;
+  company_thresholds?: CompanyThreshold[];
   tags?: string[];
   benchmarks?: Benchmark[];
   compare_last_year?: boolean;
@@ -56,6 +65,7 @@ export interface MetricUpdate {
   formula?: string;
   unit?: string;
   thresholds?: Threshold | null;
+  company_thresholds?: CompanyThreshold[];
   tags?: string[];
   benchmarks?: Benchmark[];
   compare_last_year?: boolean;

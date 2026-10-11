@@ -173,3 +173,21 @@ def test_custom_max_limit():
 def test_trailing_semicolon_is_stripped_not_rejected():
     r = v("SELECT count() FROM ct_master.v_scwt_task;")
     assert ";" not in r.sql
+
+
+# --- query parameters (report criteria) -------------------------------------------
+
+def test_query_parameters_are_values_not_sql():
+    known = {"ct_reporting.dv_assignment"}
+    sql = ("SELECT section_code, count() FROM ct_reporting.dv_assignment "
+           "WHERE warehouse_code = {warehouse:String} AND completed_ts >= {from:DateTime} "
+           "AND completed_ts < {to:Nullable(DateTime64(3))} GROUP BY 1")
+    safe = validate_sql(sql, known)
+    assert "{from:DateTime}" in safe.sql and safe.tables == ("ct_reporting.dv_assignment",)
+
+
+def test_a_brace_that_is_not_a_parameter_is_still_inspected():
+    with pytest.raises(SqlNotAllowed):
+        validate_sql("SELECT {'a': 1} FROM ct_master.t; DROP TABLE x", {"ct_master.t"})
+    with pytest.raises(SqlNotAllowed):
+        validate_sql("SELECT map('k', 1) FROM ct_master.t WHERE x = {drop table y}", {"ct_master.t"})

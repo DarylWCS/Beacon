@@ -55,6 +55,9 @@ class Card(Base, TimestampMixin):
     # {sql, columns:[{k,label,align?,mono?}], refresh_s}. Mutually exclusive with
     # metric_binding in practice -- chart cards bind metrics, table cards bind queries.
     query_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # A stored report behind a `table` card: {report_id, params:{name: value}, sort?}.
+    # The params are the card's defaults; a viewer may change them on the card.
+    report_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     board: Mapped["Board"] = relationship(back_populates="cards")
 

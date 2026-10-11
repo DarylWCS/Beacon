@@ -15,6 +15,7 @@ const TYPE_ICON: Record<Card['type'], IconName> = {
 export function CardShell({
   card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
   onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
+  onConnectReport, onDisconnectReport,
 }: {
   card: Card
   aiBadge?: boolean
@@ -28,6 +29,8 @@ export function CardShell({
   onConnect: () => void
   onDisconnect: () => void
   onResize?: (span: Card['span']) => void
+  onConnectReport?: () => void
+  onDisconnectReport?: () => void
 }) {
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
@@ -67,13 +70,21 @@ export function CardShell({
                 <button type="button" onClick={() => { setMenu(false); onExpand() }}><Icon name="expand" size={15} />Open fullscreen</button>
                 <button type="button" onClick={() => { setMenu(false); onDuplicate() }}><Icon name="duplicate" size={15} />Duplicate</button>
                 <button type="button" onClick={() => { setMenu(false); refresh() }}><Icon name="refresh" size={15} />Refresh data</button>
-                {card.metric_binding ? (
+                {card.report_binding ? (
+                  <>
+                    {onConnectReport && <button type="button" onClick={() => { setMenu(false); onConnectReport() }}><Icon name="table" size={15} />Change report…</button>}
+                    {onDisconnectReport && <button type="button" onClick={() => { setMenu(false); onDisconnectReport() }}><Icon name="x" size={15} />Disconnect report</button>}
+                  </>
+                ) : card.metric_binding ? (
                   <>
                     <button type="button" onClick={() => { setMenu(false); onConnect() }}><Icon name="kpi" size={15} />Edit metric…</button>
                     <button type="button" onClick={() => { setMenu(false); onDisconnect() }}><Icon name="x" size={15} />Disconnect</button>
                   </>
                 ) : (
-                  <button type="button" onClick={() => { setMenu(false); onConnect() }}><Icon name="kpi" size={15} />Connect to metric…</button>
+                  <>
+                    <button type="button" onClick={() => { setMenu(false); onConnect() }}><Icon name="kpi" size={15} />Connect to metric…</button>
+                    {onConnectReport && <button type="button" onClick={() => { setMenu(false); onConnectReport() }}><Icon name="table" size={15} />Connect to report…</button>}
+                  </>
                 )}
                 {onResize && (
                   <div className="menu-width" role="group" aria-label="Card width">

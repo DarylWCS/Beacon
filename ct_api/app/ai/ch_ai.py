@@ -24,6 +24,7 @@ class ChResult:
     columns: tuple[str, ...]
     rows: list[tuple]
     elapsed_ms: int
+    types: tuple[str, ...] = ()             # ClickHouse type names, same order as columns
 
     @property
     def row_count(self) -> int:
@@ -81,6 +82,7 @@ def ch_ai_query(sql: str, params: dict | None = None) -> ChResult:
         columns=tuple(result.column_names),
         rows=list(result.result_rows),
         elapsed_ms=int((time.monotonic() - started) * 1000),
+        types=tuple(t.name for t in result.column_types),
     )
 
 

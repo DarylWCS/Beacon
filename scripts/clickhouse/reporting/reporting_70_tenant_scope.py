@@ -49,7 +49,7 @@ import clickhouse_connect
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "..", "ct_api"))
-from app.metrics.ddl import TENANT_POLICY_NAME, build_tenant_policy_ddl  # noqa: E402
+from app.metrics.ddl import TENANT_POLICY_NAME, TENANT_SERVICE_USERS, build_tenant_policy_ddl  # noqa: E402
 
 CH = dict(
     # The Cloud service every cdc feed targets, as in step 10. The password has no default.
@@ -128,7 +128,7 @@ def check(ch) -> int:
         parameters={"r": READER_ROLES}).result_rows]
     mapped = {r[0] for r in ch.query(
         "SELECT user FROM ct_admin.tenant_users FINAL WHERE is_deleted = 0").result_rows}
-    unmapped = sorted(set(readers) - mapped)
+    unmapped = sorted(set(readers) - mapped - set(TENANT_SERVICE_USERS))   # service users read all
     print(f"tables without a {TENANT_POLICY_NAME} policy: {len(missing)}")
     for t in missing:
         print("   ", t)

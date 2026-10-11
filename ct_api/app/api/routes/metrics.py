@@ -80,9 +80,21 @@ def _dump(data) -> dict:
     dump = data.model_dump(exclude_unset=True)
     if "thresholds" in dump:
         dump["thresholds"] = data.thresholds.model_dump() if data.thresholds else None
+    if "company_thresholds" in dump:
+        dump["company_thresholds"] = [t.model_dump() for t in data.company_thresholds or []]
     if "benchmarks" in dump and data.benchmarks is not None:
         dump["benchmarks"] = [b.model_dump() for b in data.benchmarks]
     return dump
+
+
+async def _companies_exist(db: AsyncSession, rows) -> None:
+    """Company thresholds must name a company the tenant registry knows (a typo would
+    otherwise be a rule that never applies)."""
+    from app.models.tenant import TenantCompany
+    for t in rows or []:
+        if await db.get(TenantCompany, (t.tenant_id, t.company_code)) is None:
+            raise HTTPException(422, f"company {t.company_code!r} is not a company of tenant {t.tenant_id}; "
+                                     f"add it under /api/v1/tenants/{t.tenant_id}/companies first")
 
 
 @router.get("", response_model=list[MetricResponse])
@@ -136,6 +148,7 @@ async def create_metric(data: MetricCreate, db: AsyncSession = Depends(get_db),
     if existing:
         raise HTTPException(409, f"A metric with id {data.id!r} already exists")
     await _name_taken(db, data.display_name, data.id)
+    await _companies_exist(db, data.company_thresholds)
     before = await mb.referenced_measure_ids(db)
     m = Metric(**_dump(data))
     db.add(m)
@@ -156,6 +169,8 @@ async def update_metric(metric_id: str, data: MetricUpdate, db: AsyncSession = D
         await _validate_formula(db, update_data["formula"])
     if update_data.get("display_name"):
         await _name_taken(db, update_data["display_name"], metric_id)
+    if data.company_thresholds:
+        await _companies_exist(db, data.company_thresholds)
     before = await mb.referenced_measure_ids(db)
     changed = {k for k, v in update_data.items() if getattr(m, k) != v}
     for key, value in update_data.items():

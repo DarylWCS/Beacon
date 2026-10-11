@@ -108,6 +108,8 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS standard_ref VARCHAR(20)",
             "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS definition_version INTEGER NOT NULL DEFAULT 1",
             "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS changed_at TIMESTAMPTZ",
+            # per-company thresholds (alembic/versions/014_company_thresholds.py)
+            "ALTER TABLE metrics ADD COLUMN IF NOT EXISTS company_thresholds JSON NOT NULL DEFAULT '[]'",
             # preaggregate becomes three-way: NULL = automatic. One-shot: only while the
             # column is still NOT NULL, so a measure later forced off stays off.
             "DO $$ BEGIN "

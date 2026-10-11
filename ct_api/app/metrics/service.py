@@ -211,6 +211,11 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
                                       tenant)}
 
 
+def _company_of(flt) -> str | None:
+    """The company a card is filtered to, if any: its thresholds apply."""
+    return next((v for c, v in flt or [] if c == "company_code"), None)
+
+
 async def _run(ch, sql_params):
     sql, params = sql_params
     return await asyncio.to_thread(ch, sql, params)
@@ -249,9 +254,14 @@ async def _group_totals(m, by_id, ch, bounds, column, cache, flt, tenant) -> lis
 
 async def _grouped(m, by_id, ch, bounds, column, cache, flt, tenant):
     top = (await _group_totals(m, by_id, ch, bounds, column, cache, flt, tenant))[:TOP_N]
+    def rules(label):
+        # split by company: each bar in its own company's colours; otherwise the card's
+        # company if it is filtered to one, else the metric's own thresholds
+        company = label if column == "company_code" else _company_of(flt)
+        return thresholds.thresholds_for(m, tenant, company)
     return {"group_by": column,
             "groups": {"labels": [c for c, _ in top], "values": [v for _, v in top],
-                       "rag": [thresholds.evaluate(v, m.thresholds) for _, v in top]}}
+                       "rag": [thresholds.evaluate(v, rules(c)) for c, v in top]}}
 
 
 async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tenant):
@@ -352,7 +362,7 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
         "bucket_labels": to_labels(series_rows, n) if series_rows is not None else [],
         "partial_last_bucket": bounds.partial,
         "latest_bucket": latest.isoformat() if latest else None,
-        "rag": thresholds.evaluate(value, m.thresholds),
+        "rag": thresholds.evaluate(value, thresholds.thresholds_for(m, tenant, _company_of(flt))),
     }
     if with_ly:
         out["value_ly"] = value_ly

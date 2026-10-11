@@ -121,10 +121,14 @@ def translate(formula: str, names: dict[str, str]) -> str:
 
 def _status_measure(name: str, metric_id: str) -> str:
     """Colour from kv__thresholds, so a threshold change in the Config UI reaches Power BI
-    without a new paste. Uses the all-warehouse row (warehouse_key = ""); per-warehouse,
-    dated targets arrive with the targets spec."""
+    without a new paste. When one company is in context (dv_warehouse), its own row if it
+    has one, else the metric's row (tenant_id 0, company_code ""). Uses the all-warehouse
+    rows (warehouse_key = ""); per-warehouse, dated targets arrive with the targets spec."""
+    mid = _str(metric_id)
+
     def look(col: str) -> str:
-        return (f"LOOKUPVALUE ( kv__thresholds[{col}], kv__thresholds[metric_id], {_str(metric_id)}, "
+        return (f"LOOKUPVALUE ( kv__thresholds[{col}], kv__thresholds[metric_id], {mid}, "
+                f"kv__thresholds[tenant_id], tt, kv__thresholds[company_code], cc, "
                 f"kv__thresholds[warehouse_key], \"\" )")
 
     def holds(band: str) -> str:
@@ -132,7 +136,15 @@ def _status_measure(name: str, metric_id: str) -> str:
         return (f"SWITCH ( {op}, \"<\", v < {val}, \"<=\", v <= {val}, \">\", v > {val}, "
                 f"\">=\", v >= {val}, \"=\", v = {val}, FALSE () )")
 
-    lines = [f"{name} Status =", f"VAR v = [{name}]"]
+    own = (f"NOT ISBLANK ( LOOKUPVALUE ( kv__thresholds[metric_id], kv__thresholds[metric_id], {mid}, "
+           f"kv__thresholds[tenant_id], t, kv__thresholds[company_code], co, "
+           f"kv__thresholds[warehouse_key], \"\" ) )")
+    lines = [f"{name} Status =", f"VAR v = [{name}]",
+             "VAR t = SELECTEDVALUE ( dv_warehouse[tenant_id], 0 )",
+             "VAR co = SELECTEDVALUE ( dv_warehouse[company_code], \"\" )",
+             f"VAR own = {own}",
+             "VAR tt = IF ( own, t, 0 )",
+             "VAR cc = IF ( own, co, \"\" )"]
     for band in ("red", "amber", "green"):
         lines += [f"VAR {band[0]}o = {look(band + '_op')}", f"VAR {band[0]}v = {look(band + '_value')}"]
     lines.append("RETURN IF ( ISBLANK ( v ), BLANK (), "

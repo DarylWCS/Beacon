@@ -109,3 +109,12 @@ async def test_export_routes(client, db_session):
     one = await client.get("/api/v1/metrics/m/dax")
     assert one.status_code == 200 and "S = SUM ( kv_s[total] )" in one.text
     assert (await client.get("/api/v1/metrics/nope/dax")).status_code == 404
+
+
+def test_status_uses_the_company_row_when_one_company_is_in_context():
+    from app.metrics.dax import _status_measure
+    out = _status_measure("Fill Rate", "fill_rate_qty")
+    assert "VAR co = SELECTEDVALUE ( dv_warehouse[company_code], \"\" )" in out
+    assert "VAR t = SELECTEDVALUE ( dv_warehouse[tenant_id], 0 )" in out
+    assert "VAR cc = IF ( own, co, \"\" )" in out          # else the metric's own row
+    assert "kv__thresholds[tenant_id], tt, kv__thresholds[company_code], cc" in out

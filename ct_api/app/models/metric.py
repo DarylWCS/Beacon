@@ -16,6 +16,9 @@ class Metric(Base, TimestampMixin):
     formula: Mapped[str] = mapped_column(Text, nullable=False)
     unit: Mapped[str] = mapped_column(String(20), default="")
     thresholds: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # {red, amber, green}: "<op> <number>"
+    # Per-company overrides of `thresholds`: [{tenant_id, company_code, red, amber, green}].
+    # A company with a row uses it; every other company uses `thresholds`.
+    company_thresholds: Mapped[list] = mapped_column(JSON, default=list)
     tags: Mapped[list] = mapped_column(JSON, default=list)  # tag IDs
     benchmarks: Mapped[list] = mapped_column(JSON, default=list)  # [{name, value, description}]
 

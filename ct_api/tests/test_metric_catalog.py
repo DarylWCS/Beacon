@@ -61,8 +61,23 @@ def test_threshold_rows_are_parsed():
         Metric(id="bad", display_name="B", formula="a", thresholds={"red": "below target"}),
     ])
     assert rows == [
-        ("fill", "", "1970-01-01", "<", 95.0, "<", 98.0, ">=", 98.0, 2),
-        ("partial", "", "1970-01-01", ">", 10.0, "", None, "", None, 1),
+        ("fill", 0, "", "", "1970-01-01", "<", 95.0, "<", 98.0, ">=", 98.0, 2),
+        ("partial", 0, "", "", "1970-01-01", ">", 10.0, "", None, "", None, 1),
+    ]
+
+
+def test_company_threshold_rows_follow_the_metric_row():
+    rows = catalog.threshold_rows([
+        Metric(id="fill", display_name="Fill", formula="a", thresholds={"red": "< 95"},
+               company_thresholds=[{"tenant_id": 1, "company_code": "ZED", "red": "< 90", "amber": "", "green": ""},
+                                   {"tenant_id": 1, "company_code": "CLICK", "red": "< 97", "amber": "", "green": ">= 99"}]),
+        # a company override without a metric default still publishes
+        Metric(id="only", display_name="Only", formula="a", thresholds=None,
+               company_thresholds=[{"tenant_id": 2, "company_code": "01", "red": "> 5", "amber": "", "green": ""}]),
+    ])
+    assert [(r[0], r[1], r[2], r[5], r[6]) for r in rows] == [
+        ("fill", 0, "", "<", 95.0), ("fill", 1, "CLICK", "<", 97.0), ("fill", 1, "ZED", "<", 90.0),
+        ("only", 2, "01", ">", 5.0),
     ]
 
 

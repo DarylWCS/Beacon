@@ -9,12 +9,18 @@ WHAT THIS BUILDS (tenancy phase 4)
                                 ct_metric and ct_events
     ct_tenant_reader profile    pins query_cache_share_between_users = 0 for the reader
                                 roles: a shared cache entry is served to another user
-                                whatever their row policy (phase 0 spike, H2/H6)
+                                whatever their row policy (phase 0 spike, H2/H6). ct-api
+                                does not share its entries either (app/metrics/sql.py):
+                                a reader with sharing off is still served an entry
+                                another user shared (rehearsal, 2026-10-11)
 
 HOW THE POLICY WORKS
 
 A row policy is matched against a SQL SECURITY DEFINER view's definer, but currentUser()
-inside it is the person reading (phase 0 spike, checks A and D). So each policy applies
+inside it is the person reading (phase 0 spike, checks A and D). Background work
+(refreshable views filling agg_ tables, dictionary loads) runs with currentUser() = '',
+which is on the service list; without it every agg_ table and label dictionary would
+load empty (rehearsal, 2026-10-11). So each policy applies
 TO the definers of the ct_reporting views (default, ct_metric_builder) and its condition
 looks the reader up: service users and the SQL console read every tenant, a mapped user
 reads their tenant, anyone else reads nothing. Users reading tables directly (backups,

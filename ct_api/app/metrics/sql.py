@@ -36,7 +36,11 @@ VALUE = {
 
 # Many people open the same board; the same card query then runs once per person per
 # refresh. Bounds change at most once a minute (window.py), so 30 s of caching is safe.
-QUERY_CACHE = "SETTINGS use_query_cache = 1, query_cache_ttl = 30, query_cache_share_between_users = 1"
+# Every Beacon user reads through ct-api's one ClickHouse user, so the cache is shared
+# without sharing entries between ClickHouse users. They must not be shared: a shared
+# entry is served to any user who sends the same text, whatever their row policy, so a
+# tenant's Power BI account could read ct-api's all-tenant result (tenancy phase 4).
+QUERY_CACHE = "SETTINGS use_query_cache = 1, query_cache_ttl = 30, query_cache_share_between_users = 0"
 
 _RANGE = "bucket >= {start:DateTime} AND bucket < {end:DateTime}"
 

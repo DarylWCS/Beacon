@@ -35,7 +35,7 @@ def test_total():
     sql, params = build_total_sql(V, "SUM", S, E, tenant=1)
     assert sql.startswith("SELECT sum(total) AS v FROM ct_reporting.kv_shipped_qty WHERE "
                           "bucket >= {start:DateTime} AND bucket < {end:DateTime}")
-    assert sql.endswith("SETTINGS use_query_cache = 1, query_cache_ttl = 30, query_cache_share_between_users = 1")
+    assert sql.endswith("SETTINGS use_query_cache = 1, query_cache_ttl = 30, query_cache_share_between_users = 0")
     assert params == {"start": S, "end": E, "tenant": 1}
     assert "SETTINGS" not in build_total_sql(V, "SUM", S, E, cache=False, tenant=1)[0]
 

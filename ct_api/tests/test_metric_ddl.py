@@ -280,7 +280,7 @@ def test_view_sources_are_not_shifted_or_tenant_filtered():
 def test_tenant_policy_ddl():
     sql = ddl.build_tenant_policy_ddl("ct_metric.agg_shipped_qty")
     assert sql.startswith("CREATE ROW POLICY OR REPLACE tenant_scope ON ct_metric.agg_shipped_qty FOR SELECT USING ")
-    assert "currentUser() IN ('default', 'ct_metric_builder', 'ct_ai')" in sql
+    assert "currentUser() IN ('', 'default', 'ct_metric_builder', 'ct_ai')" in sql   # '' = background work
     assert "startsWith(currentUser(), 'sql-console')" in sql
     assert "tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', currentUser(), toUInt16(0))" in sql
     assert sql.endswith("AS PERMISSIVE TO default, ct_metric_builder")      # the view definers

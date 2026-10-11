@@ -359,11 +359,13 @@ def build_drop_ddl(spec: MeasureSpec) -> list[str]:
 
 # ------------------------------------------------------------------------- tenant scope
 
-# Users that read every tenant: ct-api (`default`), which binds the reader's tenant in its
-# own queries; the measure builder and its refreshable views; the assistant; and the
-# Cloud SQL console (administrators). Everyone else reading through a ct_reporting view
-# sees only the tenant ct_admin.tenant_of_user maps them to, and nothing if unmapped.
-TENANT_SERVICE_USERS = ("default", "ct_metric_builder", "ct_ai")
+# Users that read every tenant: ClickHouse's own background work (refreshable views and
+# dictionary loads run with currentUser() = '', checked on Cloud 2026-10-11; no account
+# can log in with an empty name); ct-api (`default`), which binds the reader's tenant in
+# its own queries; the measure builder; the assistant; and the Cloud SQL console
+# (administrators). Everyone else reading through a ct_reporting view sees only the
+# tenant ct_admin.tenant_of_user maps them to, and nothing if unmapped.
+TENANT_SERVICE_USERS = ("", "default", "ct_metric_builder", "ct_ai")
 TENANT_POLICY_NAME = "tenant_scope"
 # The policy applies TO the definers of the ct_reporting views, not TO the readers: a
 # policy is matched against a SQL SECURITY DEFINER view's definer, while currentUser()

@@ -82,7 +82,7 @@ async def test_measure_used_by_a_metric_is_preaggregated(db_session, ch):
     assert kinds[0].startswith("CREATE OR REPLACE VIEW ct_reporting.kv_shipped_qty")   # plain first
     assert any(c.startswith("CREATE TABLE IF NOT EXISTS ct_metric.agg_shipped_qty") for c in ch.commands)
     assert ch.commands[-2] == "REFRESH ct_metric.agg_shipped_qty_mv"
-    assert "FROM ct_metric.agg_shipped_qty\nWHERE tenant_id = toUInt16(1)" in ch.commands[-1]
+    assert ch.commands[-1].endswith("FROM ct_metric.agg_shipped_qty")   # every tenant; no stamped filter
     mv = next(c for c in ch.commands if c.startswith("CREATE MATERIALIZED VIEW"))
     assert "REFRESH EVERY 60 MINUTE" in mv                 # daily measure
     assert "COMMENT 'ddl:" in mv

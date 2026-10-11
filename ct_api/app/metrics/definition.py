@@ -23,10 +23,17 @@ CONFORMED_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 # Column names every kv_ view may carry for itself. A breakdown cannot take one.
 RESERVED_COLUMNS = frozenset({
     "bucket", "bucket_date", "warehouse_key", "total", "n", "lo", "hi",
-    "distinct_key", "last_value", "last_at", "tenant_id", "_boundary",
+    "distinct_key", "last_value", "last_at", "tenant_id", "company_code", "_boundary",
 })
 
-WAREHOUSE_PARTS = ("company_code", "facility_code", "warehouse_code")
+# Every kv_ view carries these, taken from the source rows (tenancy spec D3). A card may
+# group or filter by company_code on any metric; an explicit company_code breakdown is
+# dropped as redundant.
+IMPLIED_BREAKDOWNS = ("company_code",)
+
+# warehouse_key = company|facility|warehouse. company_code is always there, so a measure
+# needs only these two breakdowns to carry the key.
+WAREHOUSE_PARTS = ("facility_code", "warehouse_code")
 
 # A save that changes any of these changes the numbers, so it bumps definition_version.
 MEASURE_NUMBER_FIELDS = frozenset({
@@ -55,8 +62,17 @@ def normalise_breakdowns(group_by: list | None, *, slug_fields: bool) -> list[Br
         else:
             field, as_ = entry.get("field", ""), entry.get("as") or entry.get("as_")
         column = slug(field) if slug_fields else field
-        out.append(Breakdown(field=column, as_=as_ or slug(field)))
+        name = as_ or slug(field)
+        if name in IMPLIED_BREAKDOWNS:
+            continue
+        out.append(Breakdown(field=column, as_=name))
     return out
+
+
+def breakdown_names(group_by: list | None, *, slug_fields: bool) -> set[str]:
+    """Every name a card may group or filter a measure by: its breakdowns plus the
+    implied company_code."""
+    return {b.as_ for b in normalise_breakdowns(group_by, slug_fields=slug_fields)} | set(IMPLIED_BREAKDOWNS)
 
 
 def bump_version(row, changed: set[str], number_fields: frozenset[str]) -> None:

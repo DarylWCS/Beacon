@@ -7,17 +7,19 @@ from app.metrics.ddl import MeasureDdlError, pbi_safe
 
 TZ = "Africa/Johannesburg"
 SHIP = {"dv_shipment_line": {
-    "company_code": "String", "facility_code": "String", "warehouse_code": "String",
+    "tenant_id": "UInt16", "company_code": "String", "facility_code": "String", "warehouse_code": "String",
     "customer_code": "String", "order_number": "Int32", "shipped_qty": "Int32",
     "header_ship_date": "Date", "line_count": "UInt8", "big": "UInt64", "amount": "Decimal(15, 2)",
     "qty_dec": "Decimal(9, 0)",
 }}
-TASK = {"dv_task": {"warehouse_code": "String", "pallet_qty": "Int32",
+TASK = {"dv_task": {"tenant_id": "UInt16", "warehouse_code": "String", "pallet_qty": "Int32",
                     "completed_ts": "Nullable(DateTime)", "task_type_code": "String"}}
-PICK = {"perform_a_pick_raw": {"timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
+PICK = {"perform_a_pick_raw": {"tenant_id": "UInt16", "company_code": "LowCardinality(String)",
+                               "timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
                                "company": "Nullable(String)", "section": "Nullable(String)",
                                "pick_qty": "Nullable(Float64)"}}
-MOVE = {"item_movement_raw": {"timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
+MOVE = {"item_movement_raw": {"tenant_id": "UInt16", "company_code": "LowCardinality(String)",
+                              "timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
                               "qty": "Nullable(Float64)"}}
 WH = [{"field": "company_code"}, {"field": "facility_code"}, {"field": "warehouse_code"}]
 
@@ -64,7 +66,7 @@ def test_value_columns_per_type(acc_type, expected):
 def test_distinct_key_is_grouped():
     sql = sel(view(type="DISTINCT", value_column="order_number"), SHIP)
     assert sql.rstrip().endswith("distinct_key")
-    assert "GROUP BY bucket, bucket_date" in sql
+    assert "GROUP BY tenant_id, company_code, bucket, bucket_date" in sql
 
 
 def test_last_uses_local_time():
@@ -98,10 +100,10 @@ def test_nullable_datetime_is_not_null_and_unwrapped():
 
 def test_event_source_buckets_in_local_wallclock():
     sql = sel(event(), PICK)
-    assert ("toStartOfHour(toDateTime(timestamp + toIntervalSecond("
-            "timeZoneOffset(toTimeZone(timestamp, 'Africa/Johannesburg'))))) AS _b") in sql
+    assert ("toStartOfHour(toDateTime(timestamp + toIntervalSecond(transform(toUInt16(tenant_id), "
+            "CAST([1] AS Array(UInt16)), CAST([7200] AS Array(Int32)), toInt32(0))))) AS _b") in sql
     assert "FROM ct_events.perform_a_pick_raw FINAL" in sql
-    assert "WHERE timestamp IS NOT NULL" in sql
+    assert "WHERE timestamp IS NOT NULL AND tenant_id IN (1)" in sql
     assert "1970" not in sql                       # placeholder guards are for replica views only
 
 
@@ -126,7 +128,7 @@ def test_breakdown_alias_only_on_outer_level():
     assert "warehouse AS _k0" in inner and "section AS _k1" in inner
     assert "_k0 AS warehouse_code" in outer and "_k1 AS section" in outer
     assert "(warehouse = '110')" in inner                  # filter sees the real column
-    assert "GROUP BY bucket, bucket_date, warehouse_code, section" in sql
+    assert "GROUP BY tenant_id, company_code, bucket, bucket_date, warehouse_code, section" in sql
 
 
 def test_warehouse_key_only_with_all_three_codes():
@@ -202,25 +204,74 @@ def test_view_ddl_and_drop():
 
 
 def test_preagg_ddl():
-    spec = ddl.spec_from_accumulator(view(group_by=WH), tz=TZ, tenant_id=1, preaggregate=True,
+    spec = ddl.spec_from_accumulator(view(group_by=WH), tz=TZ, preaggregate=True,
                                      refresh_minutes=60)
-    out = [("bucket", "DateTime"), ("bucket_date", "Date"), ("company_code", "String"),
-           ("facility_code", "String"), ("warehouse_code", "String"), ("warehouse_key", "String"),
+    out = [("tenant_id", "UInt16"), ("company_code", "String"), ("bucket", "DateTime"),
+           ("bucket_date", "Date"), ("facility_code", "String"), ("warehouse_code", "String"), ("warehouse_key", "String"),
            ("total", "Float64"), ("n", "Int64")]
     table, mv, kv = ddl.build_preagg_ddl(spec, SHIP, out)
     assert "CREATE TABLE IF NOT EXISTS ct_metric.agg_shipped_qty" in table
-    assert "ORDER BY (tenant_id, bucket, company_code, facility_code, warehouse_code)" in table
+    assert "(tenant_id UInt16, company_code String, bucket DateTime," in table
+    assert "ORDER BY (tenant_id, company_code, bucket, facility_code, warehouse_code)" in table
     assert "allow_nullable_key = 1" in table
     assert "REFRESH EVERY 60 MINUTE RANDOMIZE FOR 5 MINUTE SETTINGS refresh_retries = 3" in mv
-    assert "TO ct_metric.agg_shipped_qty (tenant_id UInt16, bucket DateTime," in mv
-    assert "AS SELECT toUInt16(1) AS tenant_id, bucket, bucket_date, company_code" in mv
+    assert "TO ct_metric.agg_shipped_qty (tenant_id UInt16, company_code String, bucket DateTime," in mv
+    assert "AS SELECT tenant_id, company_code, bucket, bucket_date, facility_code" in mv
+    assert "toUInt16(1)" not in mv                           # carried from the source, never stamped
     assert "*" not in mv.split("FROM (")[0]                  # explicit columns, never *
     assert mv.rstrip().endswith(") AS measure")                # so an appended COMMENT is not read as an alias
-    assert kv.endswith("FROM ct_metric.agg_shipped_qty\nWHERE tenant_id = toUInt16(1)")
-    assert "SELECT bucket, bucket_date, company_code" in kv
+    assert kv.endswith("FROM ct_metric.agg_shipped_qty")    # every tenant; readers are scoped outside
+    assert "SELECT tenant_id, company_code, bucket, bucket_date" in kv
 
 
 def test_refresh_jitter():
     assert ddl.refresh_jitter(2) == "30 SECOND"
     assert ddl.refresh_jitter(15) == "30 SECOND"
     assert ddl.refresh_jitter(60) == "5 MINUTE"
+
+
+# ------------------------------------------------------------------ tenant and company
+
+def test_every_source_carries_tenant_and_company():
+    sql = sel(view(group_by=WH), SHIP)
+    inner = sql.split("FROM (", 1)[1]
+    assert "toUInt16(tenant_id) AS _tn" in inner
+    assert "ifNull(toString(company_code), '') AS _co" in inner
+    head = [line.strip() for line in sql.splitlines()[1:4]]
+    assert head == ["_tn AS tenant_id,", "_co AS company_code,", "_b AS bucket,"]
+    # warehouse_key keeps its company|facility|warehouse values, from the fixed company column
+    assert "concat(_co, '|', toString(_k0), '|', toString(_k1)) AS warehouse_key" in sql
+
+
+def test_company_code_breakdown_is_implied():
+    sql = sel(view(group_by=WH), SHIP)
+    assert sql.count("AS company_code") == 1                 # not repeated as a breakdown
+    assert "_k2" not in sql
+
+
+def test_rv_source_takes_cpy_cd_and_no_company_is_blank():
+    rv = {"rv_scwt_task": {"tenant_id": "UInt16", "cpy_cd": "String", "qty": "Int32", "ts": "DateTime"}}
+    acc = view(source_view="rv_scwt_task", value_column="qty", time_column="ts")
+    assert "ifNull(toString(cpy_cd), '') AS _co" in sel(acc, rv)
+    none = {"rv_x": {"tenant_id": "UInt16", "qty": "Int32", "ts": "DateTime"}}
+    assert "'' AS _co" in sel(view(source_view="rv_x", value_column="qty", time_column="ts"), none)
+
+
+def test_source_without_tenant_is_refused():
+    no_tenant = {"dv_shipment_line": {k: v for k, v in SHIP["dv_shipment_line"].items() if k != "tenant_id"}}
+    with pytest.raises(MeasureDdlError, match="tenant_id"):
+        sel(view(), no_tenant)
+
+
+def test_event_rows_shift_by_their_own_tenant():
+    spec = ddl.spec_from_accumulator(event(), tz=TZ, tenant_zones={1: TZ, 2: "Asia/Kolkata", 3: "UTC"})
+    sql = ddl.build_select(spec, PICK)
+    assert "CAST([1, 2, 3] AS Array(UInt16)), CAST([7200, 19800, 0] AS Array(Int32))" in sql
+    assert "tenant_id IN (1, 2, 3)" in sql
+    with pytest.raises(MeasureDdlError, match="daylight saving"):
+        ddl.spec_from_accumulator(event(), tz=TZ, tenant_zones={1: TZ, 2: "Europe/London"})
+
+
+def test_view_sources_are_not_shifted_or_tenant_filtered():
+    sql = sel(view(), SHIP)
+    assert "transform(" not in sql and "tenant_id IN" not in sql

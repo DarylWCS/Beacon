@@ -26,7 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.metrics import ddl, thresholds
-from app.metrics.definition import normalise_breakdowns
+from app.metrics.definition import IMPLIED_BREAKDOWNS, normalise_breakdowns
 from app.metrics.formula import FormulaError, evaluate, referenced_accumulator_ids
 from app.metrics.sql import (
     Filters, MetricSqlError, build_dimension_values_sql, build_grouped_series_sql,
@@ -57,6 +57,8 @@ def resolve_breakdown(group_by: str, accs: list[Accumulator]) -> str:
     name (warehouse_code) or the source field (Warehouse), compared as slugs, so cards
     bound before measure views existed keep working."""
     wanted = slug(group_by)
+    if wanted in IMPLIED_BREAKDOWNS:          # company_code: every kv_ view carries it
+        return wanted
     names: set[str] = set()
     for a in accs:
         match = None

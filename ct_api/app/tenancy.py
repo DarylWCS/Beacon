@@ -52,6 +52,15 @@ async def seed_tenants(db: AsyncSession) -> None:
     await db.commit()
 
 
+async def enabled_tenant_zones(db: AsyncSession) -> dict[int, str]:
+    """{tenant_id: zone} for every enabled tenant: the zones event measures bucket in.
+    Before the registry is seeded, the deployment's tenant in the legacy zone."""
+    rows = (await db.execute(select(Tenant).where(Tenant.enabled.is_(True)).order_by(Tenant.id))).scalars().all()
+    if rows:
+        return {t.id: t.timezone for t in rows}
+    return {DEFAULT_TENANT_ID: await legacy_timezone(db)}
+
+
 async def scope_for(db: AsyncSession, user: str) -> Scope:
     """The user's scope. No tenant, or a disabled one, is a 403: never 'all tenants'."""
     from app.metrics.tz import ZoneError, tenant_tz

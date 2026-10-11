@@ -65,10 +65,10 @@ def _response(m: Metric, measures: dict[str, Accumulator], rebuilt: list[str] | 
         ids = set()
     accs = [measures[i] for i in ids if i in measures]
     if accs and len(accs) == len(ids):
-        from app.metrics.definition import normalise_breakdowns
+        from app.metrics.definition import breakdown_names
         shared: set[str] | None = None
         for a in accs:
-            names = {b.as_ for b in normalise_breakdowns(a.group_by, slug_fields=a.source_kind == "event")}
+            names = breakdown_names(a.group_by, slug_fields=a.source_kind == "event")
             shared = names if shared is None else shared & names
         r.breakdowns = sorted(shared or set())
         r.detail_level = max((a.detail_level for a in accs), key=_LEVEL_ORDER.index)

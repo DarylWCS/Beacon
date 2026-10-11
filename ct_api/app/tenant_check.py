@@ -130,7 +130,9 @@ async def nightly_loop(session_factory, ch) -> None:
         try:
             async with session_factory() as db:
                 tz = await tenant_tz(db)
-            await asyncio.sleep(seconds_until(RUN_AT, tz))
+            wait = seconds_until(RUN_AT, tz)
+            log.info("next tenant scope check at %s %s (in %.0f min)", RUN_AT, tz, wait / 60)
+            await asyncio.sleep(wait)
             async with session_factory() as db:
                 await run_check(db, ch)
         except asyncio.CancelledError:

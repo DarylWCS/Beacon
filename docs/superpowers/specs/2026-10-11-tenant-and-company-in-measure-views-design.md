@@ -1,6 +1,6 @@
 # Tenant and company in every measure view
 
-Date: 2026-10-11. Status: proposed, not built. Open questions answered the same day.
+Date: 2026-10-11. Status: proposed; phase 0 done (section 6). Open questions answered the same day.
 
 ## Problem
 
@@ -192,37 +192,73 @@ The API filter protects Beacon only. A Power BI user connects to ClickHouse and 
 If `currentUser()` or row policies evaluate as the definer (`ct_metric_builder`) inside
 such a view, the predicate silently lets everything through.
 
-**Phase 0 is a spike on ClickHouse Cloud** to settle it. Build a definer view over a
-two-tenant table, read it as two different users, and check:
+#### Phase 0 outcome (2026-10-11, ClickHouse Cloud 26.6.1)
 
-1. what `currentUser()` returns inside the definer view;
-2. whether a row policy on the underlying table, written for the reader, applies through
-   the view.
+Run with `scripts/clickhouse/spike_tenancy_definer_views.py`. It creates a two-tenant table,
+`SQL SECURITY DEFINER` views owned by a third user, two reader users mapped to tenants 1
+and 2, then drops everything. Results:
 
-Outcomes:
+| # | Check | Result |
+|---|---|---|
+| A | `currentUser()` inside a definer view | **The reader**, not the definer |
+| B | View with `WHERE tenant_id IN (... user = currentUser())` | Each reader sees only their tenant |
+| C | Same, definer view over a definer view (the `kv_` → `agg_` shape) | Each reader sees only their tenant |
+| D | Row policy `TO <reader>`, read through a definer view | **Not applied**: both readers see both tenants. Policies are matched against the definer |
+| E | Row policy `USING tenant_id IN (... currentUser()) TO ALL`, through a definer view | Each reader sees only their tenant |
+| F | Control: row policy `TO <reader>`, invoker view | Applied |
+| G | Reader selects the base table without a grant | Refused |
+| H2, H6 | Same query text, `query_cache_share_between_users = 1`, tenant 1 then tenant 2 | **Tenant 2 is served tenant 1's cached rows**, both for B and E |
+| H7–H9 | Same, with the cache per user (`share_between_users = 0`) | Correct |
+| P1, P2 | One user, query cache on, tenant passed as a bound parameter `{t:UInt16}` | Separate cache entries, correct |
 
-* **The reader is visible** (either check works): add a row policy on `ct_metric.agg_*` and
-  the sources, or a predicate in each `kv_` view, keyed on `ct_admin.tenant_of_user`.
-* **It is not:** use the per-tenant exposure databases already on the map in
-  `reporting_00_database.sql` (`ct_rpt_<tenant>`). The builder also emits
-  `ct_rpt_<n>.kv_<id> AS SELECT * FROM ct_reporting.kv_<id> WHERE tenant_id = <n>` for each
-  tenant, and a direct reader is granted only their tenant's database. That isolates
-  tenants by grant, with no reliance on the caller's identity.
+**Decision: a row policy keyed on `currentUser()`.** The per-tenant databases are not
+needed.
 
-Only the tenant is enforced in either case. Company needs no enforcement because every user
-sees every company of their tenant (D6); in Power BI it is a slicer.
+* **The policy:** `CREATE ROW POLICY tenant_scope ON <table> USING currentUser() IN
+  (<service users>) OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id',
+  currentUser(), toUInt16(0)) TO ALL`.
+* **Where:** on every table a reader can reach through a view: `ct_metric.agg_*` (the
+  builder creates the policy with the table) and the `ct_master` replica tables behind
+  `rv_`/`dv_` and view-mode `kv_` views.
+* **Service users go inside the expression, not in `EXCEPT`.** Policies are matched against
+  the definer (D), so `TO ALL EXCEPT ct_metric_builder` would switch the policy off for
+  every read through a `kv_` view. The service list is ct-api's reading users (`ct_ai`,
+  `default`), `ct_metric_builder`, and the replica writer user.
+* **Fails closed:** a user not in `tenant_of_user` gets tenant 0, which has no rows.
+* `TENANT_PREDICATE` in `reporting_10_generate_views.py` is superseded. The policy covers
+  `rv_`/`rh_` without a predicate per view.
 
-Either way, `ct_reporting` itself stops being granted to tenant users.
+**Query cache: a cross-tenant leak to close before any tenant user exists.**
+* A cache entry shared between users is reused for the same query text whatever
+  `currentUser()` or row policies would have returned (H2, H6). `sql.py` sets
+  `query_cache_share_between_users = 1` today.
+* **ct-api path:** safe as long as the tenant is always a bound parameter (P1, P2) and
+  never comes from `currentUser()`. Keep `QUERY_CACHE` in `sql.py` on that condition and
+  test it in phase 3.
+* **Tenant users:** their settings profile pins the setting:
+  `CONSTRAINTS query_cache_share_between_users = 0 CONST`. Otherwise a reader with the
+  same query text as ct-api, or as another tenant, could pick up their cached rows.
+* Phase 4 adds a test that a tenant user cannot set it to 1.
+
+**Still to verify in phase 4:**
+* the identity a refreshable MV refresh runs under, so its reads of policy-protected
+  source tables are not filtered (expected: its definer, `ct_metric_builder`, which is in
+  the service list);
+* the cost of the policy with `dictGetOrDefault` on the large replica tables;
+* Power BI DirectQuery through the ClickHouse connector, end to end.
+
+Only the tenant is enforced. Company needs no enforcement because every user sees every
+company of their tenant (D6); in Power BI it is a slicer.
 
 ## Phases
 
 | Phase | What | Done when |
 |---|---|---|
-| 0 | Spike: definer views vs `currentUser()` / row policies on Cloud | Section 6 outcome recorded here |
+| 0 | Spike: definer views vs `currentUser()` / row policies on Cloud | **Done 2026-10-11**: row policy on `currentUser()`; shared query cache must be pinned off for tenant users |
 | 1 | Registry and scope tables, API, seed tenant 1; `tenant_tz` per tenant; sources carry both columns (`rv_`, `dv_`, events + backfill) | `scripts/clickhouse/reporting/reporting_95_source_check.sql` shows `tenant_id` and `company_code` on every source a measure reads |
 | 2 | Builder: fixed columns, per-tenant offsets, constant removed, `agg_` drop on schema mismatch, `company_code` breakdown migration, full rebuild | Every `kv_` view starts `tenant_id, company_code, bucket`; `kv__status` all fresh; totals per metric unchanged against a pre-change snapshot |
 | 3 | Read path: scope in `sql.py`/`service.py`, alerts, filter picker, DAX export; per-company thresholds (schema, editor, resolution order) | Beacon cards unchanged for tenant 1; tests cover a second tenant seeded in a test `agg_` table |
-| 4 | Direct-read enforcement per phase 0 | A test user of tenant 2 reads zero tenant-1 rows from Power BI |
+| 4 | Row policies on `agg_*` and `ct_master`; `ct_admin` dictionaries; tenant-user settings profile | A test user of tenant 2 reads zero tenant-1 rows from Power BI |
 
 ### Verification for phase 2
 

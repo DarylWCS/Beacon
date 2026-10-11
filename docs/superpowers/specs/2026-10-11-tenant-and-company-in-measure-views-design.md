@@ -254,12 +254,27 @@ needed.
   same query text as ct-api, or as another tenant, could pick up their cached rows.
 * Phase 4 adds a test that a tenant user cannot set it to 1.
 
-**Still to verify in phase 4:**
-* the identity a refreshable MV refresh runs under, so its reads of policy-protected
-  source tables are not filtered (expected: its definer, `ct_metric_builder`, which is in
-  the service list);
-* the cost of the policy with `dictGetOrDefault` on the large replica tables;
-* Power BI DirectQuery through the ClickHouse connector, end to end.
+**Phase 4 as built (2026-10-11).** Three changes from the plan above, all found by a
+rehearsal on scratch objects before production was touched:
+
+* **The policy applies TO the view definers** (`default`, `ct_metric_builder`), not
+  `TO ALL`. A policy is matched against the definer (D), so this is enough for every
+  read through `ct_reporting`. Users that read tables directly (backups, Cloud
+  operators, the SQL console, `ct_ai`'s own grants) are not subject to it at all, so
+  no internal account had to be listed.
+* **Background work runs with `currentUser() = ''`.** Refreshable views and dictionary
+  loads both returned `''`, so the service list includes it. Without it, every `agg_`
+  table and label dictionary would have loaded empty.
+* **Pinning sharing off for readers is not enough.** A reader is still served an entry
+  that another user shared. So ct-api's own queries no longer share their cache
+  entries (`app/metrics/sql.py`), and the reader profile also pins sharing off.
+
+Service list: `''`, `default`, `ct_metric_builder`, `ct_ai`, and any `sql-console*` user.
+Reader accounts are registered in ct-api (`/api/v1/tenants/readers`, table
+`tenant_readers`); `ct_admin.tenant` was not needed. A new replica feed's tables get
+no policy until step 70 `policies` runs again; `check` reports them. Power BI
+DirectQuery end to end was not tested: `test_analyst`'s password has changed since
+`reporting_50` was written. Temporary users stood in for it.
 
 Only the tenant is enforced. Company needs no enforcement because every user sees every
 company of their tenant (D6); in Power BI it is a slicer.
@@ -272,7 +287,7 @@ company of their tenant (D6); in Power BI it is a slicer.
 | 1 | Registry and scope tables, API, seed tenant 1; `tenant_tz` per tenant; sources carry both columns (`rv_`, `dv_`, events). **Done 2026-10-11** (PR #18): views applied on Cloud, services redeployed, tenant 1 has company `CLICK` | `scripts/clickhouse/reporting/reporting_95_source_check.sql` shows `tenant_id` and `company_code` on every source a measure reads |
 | 2 | Builder: fixed columns, per-tenant offsets, constant removed, `agg_` drop on schema mismatch, `company_code` breakdown migration, full rebuild | **Done 2026-10-11** (PR #19): all 6 measures rebuilt; 30-day per-day/per-breakdown totals and every metric's `/values` identical before and after |
 | 3 | Read path: scope in `sql.py`/`service.py`, alerts, filter picker, DAX export; per-company thresholds (schema, editor, resolution order) | **Done 2026-10-11** (PR #20): 48/48 `kv_` reads carry the bound tenant; `/values` identical; company thresholds as a `company_thresholds` list on the metric (not rows); alerts are stored records with nothing to scope |
-| 4 | Row policies on `agg_*` and `ct_master`; `ct_admin` dictionaries; tenant-user settings profile | A test user of tenant 2 reads zero tenant-1 rows from Power BI |
+| 4 | Row policies on `agg_*` and `ct_master`; `ct_admin` dictionaries; tenant-user settings profile | **Done 2026-10-11** (PR #21): 252 policies; tenant-1 reader sees all, tenant-2 and unmapped readers 0; agg_ refreshes, dictionaries and `/values` unchanged |
 
 ### Verification for phase 2
 

@@ -72,6 +72,16 @@ async def test_blank_kpi_in_library(client):
     assert "blank_kpi" in keys
 
 
+@pytest.mark.asyncio
+async def test_blank_report_card(client):
+    """"Report" in the library adds an empty full-width table for the report picker."""
+    keys = [it["key"] for group in (await client.get("/api/v1/library")).json() for it in group["items"]]
+    assert "blank_report" in keys
+    spec = instantiate("blank_report")
+    assert spec["type"] == "table" and spec["span"] == 4
+    assert spec["data"] == seed.BLANK_DATA["table"]
+
+
 def test_blank_data_has_chart_types():
     # `table` joined the set when table cards became bindable to a stored query;
     # switching a card to a type with no blank shape would raise in update_card.

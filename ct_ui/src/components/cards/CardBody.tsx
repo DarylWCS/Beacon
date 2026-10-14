@@ -36,8 +36,22 @@ export function CardBody({ card }: { card: Card }) {
     case 'line': return <LineCard data={card.data as LineData} />
     case 'bar': return <BarCard data={card.data as BarData} />
     case 'donut': return <DonutCard data={card.data as DonutData} />
-    case 'table': return <TableCard data={card.data as TableData} />
+    case 'table': {
+      const data = card.data as TableData
+      // A Report card whose picker was closed before a report was chosen.
+      if (!data.cols?.length) return <NoReportYet />
+      return <TableCard data={data} />
+    }
     case 'form': return <FormCard data={card.data as FormData} />
     default: return null
   }
+}
+
+function NoReportYet() {
+  return (
+    <div style={{ height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center',
+      fontSize: 12.5, color: 'var(--text-faint)', padding: 12 }}>
+      No report yet. Choose Connect to report… in the card menu (⋯).
+    </div>
+  )
 }

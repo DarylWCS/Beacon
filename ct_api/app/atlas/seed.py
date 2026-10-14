@@ -105,6 +105,11 @@ CARD_BUILDERS = {
         "type": "kpi", "span": 1, "title": "New KPI", "icon": "kpi",
         "data": {"value": "—", "unit": "", "delta": 0, "deltaLabel": "",
                  "spark": [0, 0, 0, 0, 0, 0, 0, 0], "good": "up", "foot": "Connect a metric"}},
+    # Added from the library as "Report": Beacon opens the report picker on it straight
+    # away. Full width, because a report is a table.
+    "blank_report": lambda: {
+        "type": "table", "span": 4, "title": "New report", "icon": "table",
+        "data": {"cols": [], "rows": []}},
 }
 
 BLANK_DATA: dict[str, dict] = {
@@ -160,6 +165,7 @@ LIBRARY = [
         {"key": "fulfilchan", "label": "Fulfillment by channel", "icon": "bar", "desc": "Bar · orders"},
         {"key": "carriermix", "label": "Carrier mix", "icon": "donut", "desc": "Donut · share"}]},
     {"group": "Query results", "items": [
+        {"key": "blank_report", "label": "Report", "icon": "table", "desc": "Table · pick a stored report"},
         {"key": "topskus", "label": "Top SKUs by velocity", "icon": "table", "desc": "Table · 7 days"},
         {"key": "latelanes", "label": "Lanes at risk", "icon": "table", "desc": "Table · predictive"}]},
     {"group": "Data entry", "items": [

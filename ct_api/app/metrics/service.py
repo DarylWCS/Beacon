@@ -120,7 +120,22 @@ async def _freshness(ch, accs: list[Accumulator], tz: str, now_local: datetime) 
             "stale": any(bool(r[4]) for r in preagg)}
 
 
-async def _metric_measures(db: AsyncSession, metric: str) -> tuple[Metric, list[Accumulator]]:
+async def _metric_measures(db: AsyncSession, metric: str,
+                           release_db: bool = False) -> tuple[Metric, list[Accumulator]]:
+    """The metric and its measures. With `release_db` the session is closed afterwards,
+    handing its Postgres connection back to the pool before any ClickHouse query: a card
+    waiting on a slow or restarting ClickHouse must not hold one of the pool's few
+    connections, or a board's worth of them starves every other endpoint. Only a caller
+    that owns the session may ask for it (the HTTP routes); the assistant passes its own,
+    which it keeps using."""
+    try:
+        return await _load_metric_measures(db, metric)
+    finally:
+        if release_db:
+            await db.close()
+
+
+async def _load_metric_measures(db: AsyncSession, metric: str) -> tuple[Metric, list[Accumulator]]:
     m = (await db.execute(select(Metric).where(Metric.id == metric))).scalar_one_or_none()
     if not m:
         raise HTTPException(404, "Metric not found")
@@ -136,10 +151,10 @@ async def _metric_measures(db: AsyncSession, metric: str) -> tuple[Metric, list[
 
 
 async def dimension_values(db: AsyncSession, ch, metric: str, breakdown: str,
-                           cache: bool = True, *, scope: Scope) -> dict:
+                           cache: bool = True, *, scope: Scope, release_db: bool = False) -> dict:
     """The values a breakdown of `metric` has taken recently, for the card filter picker:
     the union across the metric's measures."""
-    m, accs = await _metric_measures(db, metric)
+    m, accs = await _metric_measures(db, metric, release_db)
     column = resolve_breakdown(breakdown, accs)
     since = local_now(scope.tz) - timedelta(days=DIMENSION_LOOKBACK_DAYS)
     values: set[str] = set()
@@ -158,11 +173,13 @@ async def dimension_values(db: AsyncSession, ch, metric: str, breakdown: str,
 async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket: str,
                          group_by: str | None = None, compare: str | None = None,
                          cache: bool = True, filters: dict[str, str] | None = None,
-                         group_series: bool = False, *, scope: Scope) -> dict:
+                         group_series: bool = False, *, scope: Scope,
+                         release_db: bool = False) -> dict:
     """Every query is limited to `scope.tenant_id`, and windows are in the tenant's zone.
     `cache` adds the query-cache SETTINGS clause; pass False for a read-only ClickHouse
     user (ct_ai), which may not change settings and gets them from its profile instead.
-    `group_series` (with group_by) returns one series per group for a line card."""
+    `group_series` (with group_by) returns one series per group for a line card.
+    `release_db` closes `db` once the definitions are loaded (see _metric_measures)."""
     try:
         span, bkt = parse_span(window), parse_bucket(bucket)
         n = bucket_count(span, bkt)
@@ -175,7 +192,7 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     if group_series and group_by is None:
         raise HTTPException(422, "group_series needs group_by")
 
-    m, accs = await _metric_measures(db, metric)
+    m, accs = await _metric_measures(db, metric, release_db)
     by_id = {a.id: a for a in accs}
     flt = resolve_filters(filters, accs)
     for a in accs:

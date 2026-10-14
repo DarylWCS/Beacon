@@ -17,6 +17,8 @@ from functools import lru_cache
 
 import clickhouse_connect
 
+from app.clickhouse import read_timeouts
+
 
 @dataclass(frozen=True)
 class ChResult:
@@ -66,6 +68,7 @@ def _get_client():
     }
     return clickhouse_connect.get_client(
         autogenerate_session_id=False,
+        **read_timeouts(),
         username=os.getenv("CLICKHOUSE_AI_USER", "ct_ai"),
         password=os.getenv("CLICKHOUSE_AI_PASSWORD", ""),
         **where,

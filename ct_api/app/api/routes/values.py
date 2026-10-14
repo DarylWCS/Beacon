@@ -48,7 +48,7 @@ async def get_values(
     returns one series per group, for a line card."""
     return await compute_values(db, ch, metric, window, bucket, group_by, compare,
                                 filters=parse_filters(filter), group_series=group_series,
-                                scope=scope)
+                                scope=scope, release_db=True)
 
 
 @router.get("/dimensions")
@@ -60,4 +60,4 @@ async def get_dimension_values(
     scope: Scope = Depends(current_scope),
 ):
     """The values one breakdown of a metric has taken recently, for a card's filter picker."""
-    return await dimension_values(db, ch, metric, breakdown, scope=scope)
+    return await dimension_values(db, ch, metric, breakdown, scope=scope, release_db=True)

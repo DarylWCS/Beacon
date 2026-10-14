@@ -307,3 +307,25 @@ async def test_dimension_values(client, db_session):
     assert r.status_code == 200, r.text
     assert r.json() == {"metric": "dvm", "breakdown": "warehouse", "column": "warehouse_code",
                         "values": ["01", "02"]}
+
+
+@pytest.mark.asyncio
+async def test_postgres_connection_is_released_before_clickhouse(client, db_session):
+    """A card waiting on ClickHouse must not hold a pooled Postgres connection: while
+    ClickHouse restarted, a board's worth of waiting cards drained the pool and every
+    endpoint stalled."""
+    db_session.add_all([measure("rel"), Metric(id="relm", display_name="R", formula="rel", unit="")])
+    await db_session.commit()
+    held = []
+
+    class Watching(Recorder):
+        def __call__(self, sql, params):
+            held.append(db_session.in_transaction())
+            return super().__call__(sql, params)
+
+    for url in ("/api/v1/values?metric=relm&window=3h&bucket=1h",
+                "/api/v1/values/dimensions?metric=relm&breakdown=warehouse"):
+        held.clear()
+        r = await _get(client, url, Watching(totals={"kv_rel": [1]}))
+        assert r.status_code == 200, r.text
+        assert held and not any(held), url

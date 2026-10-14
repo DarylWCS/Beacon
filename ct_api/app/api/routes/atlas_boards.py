@@ -218,6 +218,10 @@ async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
     except SqlNotAllowed as e:
         raise HTTPException(422, f"The stored query is no longer allowed: {e}")
 
+    # Hand the Postgres connection back before waiting on ClickHouse (card_type and
+    # binding are already read): a stalled ClickHouse must not drain the pool.
+    card_type = card.type
+    await db.close()
     try:
         result = await asyncio.to_thread(ch_ai_query, safe.sql, {})
     except Exception as e:
@@ -226,10 +230,10 @@ async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
     from app.atlas.query_shapes import ShapeError, shape_result
     rows = [dict(zip(result.columns, row)) for row in result.rows]
     try:
-        return shape_result(card.type, list(result.columns), rows,
+        return shape_result(card_type, list(result.columns), rows,
                             binding.get("shape"), binding.get("columns"))
     except ShapeError as e:
-        raise HTTPException(422, f"The stored query no longer fits a {card.type} card: {e}")
+        raise HTTPException(422, f"The stored query no longer fits a {card_type} card: {e}")
 
 
 @router.post("/cards/{card_id}/duplicate", response_model=CardResponse, status_code=201)

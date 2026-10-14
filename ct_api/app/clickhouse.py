@@ -25,15 +25,33 @@ def set_clickhouse_params(params: dict | None) -> None:
     _get_client.cache_clear()
 
 
+def read_timeouts() -> dict[str, int]:
+    """Socket timeouts for the clients that serve dashboard reads (this one and ct_ai).
+
+    clickhouse_connect waits 300 s for a response by default. The Beacon proxy gives up
+    at 60 s, but the request carries on here, so while ClickHouse restarts or wakes from
+    idle every card refresh left another request waiting -- each holding a pooled
+    Postgres connection -- until the pool ran dry and every endpoint stalled. Failing
+    inside the proxy's window turns that into a 503 the card can show. The measure
+    builder keeps the default: a refresh it waits on can legitimately run longer.
+    """
+    return {
+        "connect_timeout": int(os.getenv("CLICKHOUSE_CONNECT_TIMEOUT_S", "10")),
+        "send_receive_timeout": int(os.getenv("CLICKHOUSE_READ_TIMEOUT_S", "45")),
+    }
+
+
 # No session: a session admits one query at a time, and cards refresh in parallel
 # ("Attempt to execute concurrent queries within the same session"). Nothing here
 # relies on session state, and without one the client is safe across threads.
 @lru_cache(maxsize=1)
 def _get_client():
     if _override is not None:
-        return clickhouse_connect.get_client(**_override, autogenerate_session_id=False)
+        return clickhouse_connect.get_client(**_override, autogenerate_session_id=False,
+                                             **read_timeouts())
     return clickhouse_connect.get_client(
         autogenerate_session_id=False,
+        **read_timeouts(),
         host=os.getenv("CLICKHOUSE_HOST", "clickhouse"),
         port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
         username=os.getenv("CLICKHOUSE_USER", "ct"),

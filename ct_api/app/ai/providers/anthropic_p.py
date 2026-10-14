@@ -3,12 +3,15 @@
 Every Anthropic-specific detail lives here and nowhere else, so the agent loop stays
 readable and a second provider needs no changes to it.
 
-Four of those details are easy to get wrong and each is commented where it happens:
+Five of those details are easy to get wrong and each is commented where it happens:
 
 * prompt caching goes on the *last* tool and on the system block, because the cache is
   a prefix match and the render order is tools -> system -> messages;
-* thinking display must be set explicitly -- the default on Opus 5 is "omitted", which
-  in a streaming chat shows the user a long silent pause;
+* thinking display must be set explicitly -- the default on Opus 5 and later is
+  "omitted", which in a streaming chat shows the user a long silent pause;
+* a thinking block is bound to the conversation prefix that produced it (Opus 5.5 and
+  later), and our system prompt is rebuilt each turn from a catalogue that can change
+  mid-session, so stale blocks are dropped rather than failing the turn;
 * `stop_reason == "refusal"` is checked before reading content;
 * server-side fallbacks are opted into by default so a safety refusal degrades to an
   answer rather than failing the turn.
@@ -26,6 +29,8 @@ from app.ai.providers.schema import to_anthropic
 # Opted into by default (design §4). Without it a safety classifier declining a request
 # ends the turn; with it the request is re-routed and the user gets an answer.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Lets the request say what happens to a replayed thinking block whose prefix changed.
+BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
 DEFAULT_CAPABILITIES: Capabilities = {
     "prompt_caching": True,
@@ -41,7 +46,7 @@ class AnthropicProvider:
     name = "anthropic"
 
     def __init__(self, config, client=None):
-        self.model = getattr(config, "model", "claude-opus-5")
+        self.model = getattr(config, "model", "claude-opus-5-5")
         self.max_tokens = getattr(config, "max_tokens", 16000)
         overrides = getattr(config, "capabilities_override", None) or {}
         self.capabilities: Capabilities = {**DEFAULT_CAPABILITIES, **overrides}
@@ -82,13 +87,25 @@ class AnthropicProvider:
             "tools": self._build_tools(tools),
             "output_config": {"effort": effort},
         }
+        betas: list[str] = []
         if self.capabilities["thinking"]:
             # "summarized", not the default "omitted": the UI streams these as the
             # reasoning trace, and omitted would look like the assistant had stalled.
-            kwargs["thinking"] = {"type": "adaptive", "display": "summarized"}
+            #
+            # block_binding: the system prompt carries the hot catalogue, which changes
+            # when a measure or table is added. On Opus 5.5 an earlier turn's thinking
+            # is tied to the exact system prompt it was produced under, and on accounts
+            # created from 2026-08-31 a mismatch is a 400 -- one new measure would break
+            # every open chat. drop_block discards the stale reasoning instead (the
+            # turn's text and tool calls stay). Models without the check accept it.
+            kwargs["thinking"] = {"type": "adaptive", "display": "summarized",
+                                  "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+            betas.append(BINDING_BETA)
         if self.capabilities["server_fallbacks"]:
-            kwargs["betas"] = [FALLBACK_BETA]
+            betas.append(FALLBACK_BETA)
             kwargs["fallbacks"] = "default"
+        if betas:
+            kwargs["betas"] = betas
         return kwargs
 
     # ------------------------------------------------------------------ streaming

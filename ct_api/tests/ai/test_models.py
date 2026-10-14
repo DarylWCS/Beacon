@@ -142,7 +142,7 @@ def test_provider_table_has_no_column_that_could_hold_a_secret():
 
 @pytest.mark.asyncio
 async def test_provider_defaults_to_anthropic(db_session):
-    p = AiProvider(id="claude", model="claude-opus-5", display_name="Claude", is_default=True)
+    p = AiProvider(id="claude", model="claude-opus-5-5", display_name="Claude", is_default=True)
     db_session.add(p)
     await db_session.commit()
     got = (await db_session.execute(select(AiProvider))).scalar_one()

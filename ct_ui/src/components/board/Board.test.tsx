@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Board } from './Board'
+import type { Card } from '../../types/card'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT } from '../../types/board'
 
@@ -19,6 +20,11 @@ function actions() {
 }
 beforeEach(() => useToastStore.setState({ toasts: [] }))
 
+// The real dialog loads reports through react-query; here it is enough to see it open.
+vi.mock('./ConnectReportDialogContainer', () => ({
+  ConnectReportDialogContainer: ({ card }: { card: Card }) => <div role="dialog">Connect to report: {card.title}</div>,
+}))
+
 describe('Board', () => {
   it('renders the toolbar title, card count, and the cards', () => {
     render(<Board board={BOARD} library={LIB} {...actions()} />)
@@ -32,6 +38,20 @@ describe('Board', () => {
     await userEvent.click(screen.getByRole('button', { name: /Add card/ }))
     await userEvent.click(screen.getByText('Order fill rate'))
     expect(a.onAddCard).toHaveBeenCalledWith('fillrate')
+  })
+  it('opens the report picker on a newly added Report card', async () => {
+    const a = actions()
+    const lib = [{ group: 'Query results', items: [{ key: 'blank_report', label: 'Report', icon: 'table', desc: 'Table' }] }]
+    render(<Board board={BOARD} library={lib} {...a} />)
+    await userEvent.click(screen.getByRole('button', { name: /Add card/ }))
+    await userEvent.click(screen.getByText('Report'))
+    expect(a.onAddCard).toHaveBeenCalledWith('blank_report', expect.any(Function))
+    expect(screen.queryByText(/Connect to report:/)).not.toBeInTheDocument()   // not before it exists
+
+    const created = { id: 'r1', key: 'blank_report', type: 'table', title: 'New report', span: 4, position: 1,
+      data: { cols: [], rows: [] } } as Card
+    act(() => a.onAddCard.mock.calls[0][1](created))
+    expect(screen.getByText('Connect to report: New report')).toBeInTheDocument()
   })
   it('fires onRemoveCard from a card menu', async () => {
     const a = actions()

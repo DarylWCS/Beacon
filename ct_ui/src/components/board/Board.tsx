@@ -13,6 +13,9 @@ import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, LibraryGroup } from '../../types/board'
 import type { Card } from '../../types/card'
 
+/** The library's "Report" item (ct_api/app/atlas/seed.py, blank_report). */
+export const REPORT_CARD_KEY = 'blank_report'
+
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
   onResizeCard, onUnbindReport,
@@ -20,7 +23,8 @@ export function Board({
   board: BoardT
   library: LibraryGroup[]
   justAddedId?: string | null
-  onAddCard: (key: string) => void
+  /** `onAdded` receives the created card, for a card that needs setting up straight away. */
+  onAddCard: (key: string, onAdded?: (card: Card) => void) => void
   onRemoveCard: (cardId: string) => void
   onDuplicateCard: (cardId: string) => void
   onRefreshCard: (cardId: string) => void
@@ -51,7 +55,13 @@ export function Board({
     onReorder(next.map((c) => ({ id: c.id, position: c.position })))
   }
 
-  const add = (key: string) => { onAddCard(key); push('Card added', 'ok') }
+  const add = (key: string) => {
+    // A report card is empty until it has a report, so ask for one now rather than
+    // leaving the user to find "Connect to report…" in the card's menu.
+    if (key === REPORT_CARD_KEY) onAddCard(key, (card) => setConnectingReport(card))
+    else onAddCard(key)
+    push('Card added', 'ok')
+  }
   const remove = (id: string) => { onRemoveCard(id); push('Card removed', 'neutral') }
   const duplicate = (id: string) => { onDuplicateCard(id); push('Card duplicated', 'ok') }
   const refresh = (id: string) => { onRefreshCard(id); push('Refreshed just now', 'ok') }

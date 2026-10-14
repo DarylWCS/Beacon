@@ -17,6 +17,10 @@ function makeCard(over: Partial<Card>): Card {
 }
 
 describe('CardBody', () => {
+  it('asks for a report on an empty table card', () => {
+    render(<CardBody card={card('table', { cols: [], rows: [] })} />)
+    expect(screen.getByText(/No report yet/)).toBeInTheDocument()
+  })
   it('routes kpi → value', () => {
     render(<CardBody card={card('kpi', { value: '94.2', unit: '%', delta: 1, deltaLabel: 'x', spark: [1, 2], good: 'up', foot: 'f' })} />)
     expect(screen.getByText('94.2')).toBeInTheDocument()

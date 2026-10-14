@@ -124,7 +124,7 @@ export default function App() {
             board={active}
             justAddedId={assistant.justAddedId}
             library={libraryQ.data ?? []}
-            onAddCard={(key) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr })}
+            onAddCard={(key, onAdded) => addCard.mutate({ boardId: active.id, key }, { onError: mutErr, onSuccess: onAdded })}
             onRemoveCard={(id) => removeCard.mutate(id, { onError: mutErr })}
             onDuplicateCard={(id) => duplicateCard.mutate(id, { onError: mutErr })}
             onRefreshCard={(id) => refreshCard.mutate(id, { onError: mutErr })}

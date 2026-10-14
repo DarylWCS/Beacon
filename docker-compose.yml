@@ -113,7 +113,7 @@ services:
       # Stamped on pre-aggregated rows; must match the replica writers and ct-batch.
       TENANT_ID: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-claude-opus-5}
+      AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
       AI_EFFORT: ${AI_EFFORT:-medium}
     depends_on:
       postgres:

@@ -35,7 +35,7 @@ TOOL = ToolDef(name="describe_table", description="Describe a table.",
 
 
 def cfg(**kw):
-    base = dict(kind="anthropic", model="claude-opus-5", api_key_env="ANTHROPIC_API_KEY",
+    base = dict(kind="anthropic", model="claude-opus-5-5", api_key_env="ANTHROPIC_API_KEY",
                 capabilities_override={})
     base.update(kw)
     return SimpleNamespace(**base)
@@ -146,7 +146,17 @@ def test_thinking_display_is_summarized_not_the_default():
     """The default on Opus 5 is "omitted", which streams as a long silent pause."""
     p = AnthropicProvider(cfg(), client=object())
     kwargs = p._build_kwargs(system="s", messages=[], tools=[TOOL], effort="medium")
-    assert kwargs["thinking"] == {"type": "adaptive", "display": "summarized"}
+    assert kwargs["thinking"]["type"] == "adaptive"
+    assert kwargs["thinking"]["display"] == "summarized"
+
+
+def test_stale_thinking_is_dropped_not_a_400():
+    """The system prompt changes when the catalogue does; on Opus 5.5 a replayed block
+    from before that change must be dropped, not fail every open chat."""
+    p = AnthropicProvider(cfg(), client=object())
+    kwargs = p._build_kwargs(system="s", messages=[], tools=[], effort="medium")
+    assert kwargs["thinking"]["block_binding"] == {"prefix_mismatch_behavior": "drop_block"}
+    assert "thinking-binding-controls-2026-08-01" in kwargs["betas"]
 
 
 def test_server_fallbacks_are_on_by_default():
@@ -181,7 +191,8 @@ def test_disabling_thinking_removes_the_parameter_entirely():
 def test_disabling_server_fallbacks_removes_the_beta():
     p = AnthropicProvider(cfg(capabilities_override={"server_fallbacks": False}), client=object())
     kwargs = p._build_kwargs(system="s", messages=[], tools=[TOOL], effort="medium")
-    assert "fallbacks" not in kwargs and "betas" not in kwargs
+    assert "fallbacks" not in kwargs
+    assert "server-side-fallback-2026-07-01" not in kwargs.get("betas", [])
 
 
 # ------------------------------------------------------------------ responses

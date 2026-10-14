@@ -14,7 +14,7 @@ class AiSettings(BaseSettings):
     anthropic_api_key: str = ""
 
     # Defaults for the provider row seeded at first boot. A row in ai_providers wins.
-    ai_model: str = "claude-opus-5"
+    ai_model: str = "claude-opus-5-5"
     ai_effort: str = "medium"
 
     # Loop bounds. max_tool_rounds stops a confused model looping; max_sql_retries lets

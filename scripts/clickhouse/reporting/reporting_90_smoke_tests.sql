@@ -250,6 +250,16 @@ SELECT role_name, database
 FROM system.grants
 WHERE database = 'ct_metric' AND role_name IN ('ct_powerbi_reader', 'ct_app_reader');
 
+-- ASSERT: every shipper quantity on a planned shipment line is a finite number.
+-- A divide by a zero pack quantity gives NaN or Inf, and one such row turns
+-- every sum over the view into NaN (fixed 16 Oct 2026).
+SELECT company_code, warehouse_code, item_code, ship_pack_qty,
+       order_shippers, released_shippers, shipped_shippers, scratched_shippers
+FROM ct_reporting.dv_planned_shipment_line
+WHERE NOT (isFinite(order_shippers) AND isFinite(released_shippers)
+           AND isFinite(shipped_shippers) AND isFinite(scratched_shippers))
+LIMIT 20;
+
 
 -- ---------------------------------------------------------------------------
 -- 8. Not tested here

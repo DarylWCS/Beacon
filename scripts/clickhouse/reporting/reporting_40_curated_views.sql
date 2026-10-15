@@ -80,28 +80,58 @@ FROM ct_master.v_item_master;
 
 -- dv_location — one row per location per warehouse.
 -- The location master lands in ct_master.location (there is no scwt_location).
+-- 2026-10-16: has_item_assigned (an item_pickslot row names this slot) and
+-- has_pallet (a pallet sat here in the latest inventory snapshot) feed
+-- M-016/M-017. as_at is the day the view is read, so a snapshot measure on
+-- it gets one value per day; snapshot_date says how old the pallet data is.
 CREATE OR REPLACE VIEW ct_reporting.dv_location
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+WITH latest_snapshot AS (
+    SELECT max(snapshot_date) AS d FROM ct_master.snapshot_pallet_detail
+),
+slots_with_item AS (
+    SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, pick_slot
+    FROM ct_master.v_scwt_item_pickslot
+),
+slots_with_pallet AS (
+    SELECT DISTINCT tenant_id, cpy_cd, facl, whse, current_location
+    FROM ct_master.snapshot_pallet_detail FINAL
+    WHERE snapshot_date = (SELECT d FROM latest_snapshot)
+)
 SELECT
-    tenant_id                    AS tenant_id,
-    cpy_cd                       AS company_code,
-    loc_facl                     AS facility_code,
-    loc_whse                     AS warehouse_code,
-    location                     AS location_code,
-    location_type                AS location_type_code,
-    aisle                        AS aisle,
-    bay                          AS bay,
-    whse_sect                    AS section_code,
-    slot_type                    AS slot_type_code,
-    slot_stat                    AS slot_status_code,
-    slot_size                    AS slot_size_code,
-    access_area                  AS access_area_code,
+    l.tenant_id                  AS tenant_id,
+    l.cpy_cd                     AS company_code,
+    l.loc_facl                   AS facility_code,
+    l.loc_whse                   AS warehouse_code,
+    l.location                   AS location_code,
+    l.location_type              AS location_type_code,
+    l.aisle                      AS aisle,
+    l.bay                        AS bay,
+    l.whse_sect                  AS section_code,
+    l.slot_type                  AS slot_type_code,
+    l.slot_stat                  AS slot_status_code,
+    l.slot_size                  AS slot_size_code,
+    l.access_area                AS access_area_code,
     -- flags sum to counts: sum(is_pick_face) = pick faces in the selection
-    toUInt8(pick_positions > 0)  AS is_pick_face,
-    toUInt8(res_positions  > 0)  AS is_reserve,
-    pick_positions               AS pick_positions,
-    res_positions                AS reserve_positions
-FROM ct_master.v_location;
+    toUInt8(l.pick_positions > 0) AS is_pick_face,
+    toUInt8(l.res_positions  > 0) AS is_reserve,
+    l.pick_positions             AS pick_positions,
+    l.res_positions              AS reserve_positions,
+    -- a LEFT JOIN miss gives '' in ClickHouse (join_use_nulls = 0), not NULL
+    toUInt8(i.pick_slot != '')              AS has_item_assigned,
+    toUInt8(p.current_location != '')       AS has_pallet,
+    1                            AS location_count,
+    toDate(now())                AS as_at,
+    (SELECT d FROM latest_snapshot) AS snapshot_date
+FROM ct_master.v_location AS l
+LEFT JOIN slots_with_item AS i
+    ON  i.tenant_id = l.tenant_id AND i.cpy_cd = l.cpy_cd
+    AND i.loc_facl  = l.loc_facl  AND i.loc_whse = l.loc_whse
+    AND i.pick_slot = l.location
+LEFT JOIN slots_with_pallet AS p
+    ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
+    AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse
+    AND p.current_location = l.location;
 
 -- dv_employee — one row per employee (scwt_employee grain; the slim
 -- ct_master.employee table is one row per employee per site).
@@ -376,6 +406,22 @@ INNER JOIN ct_master.v_scwt_ship_hdr AS h
 -- volumes (M-031/M-036 detail) and dock-to-stock when timestamps land.
 CREATE OR REPLACE VIEW ct_reporting.dv_receipt_line
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+WITH ship_pack AS (
+    -- same rule as dv_planned_shipment_line: the shipper pack is
+    -- item_master.boh_display_pack (EA or SP); blank / missing / 0 -> 1 unit
+    SELECT
+        m.tenant_id, m.cpy_cd, m.item_facl, m.item_whse, m.item_owner, m.item_code,
+        if(ifNull(sp.pack_qty, 0) > 0, sp.pack_qty, 1)     AS ship_pack_qty
+    FROM ct_master.v_item_master AS m
+    LEFT JOIN ct_master.v_item_pack AS sp
+        ON  sp.tenant_id      = m.tenant_id
+        AND sp.cpy_cd         = m.cpy_cd
+        AND sp.item_facl      = m.item_facl
+        AND sp.item_whse      = m.item_whse
+        AND sp.item_owner     = m.item_owner
+        AND sp.item_code      = m.item_code
+        AND sp.item_pack_code = m.boh_display_pack
+)
 SELECT
     l.tenant_id                  AS tenant_id,
     l.cpy_cd                     AS company_code,
@@ -398,23 +444,39 @@ SELECT
     1                            AS line_count,
     toUInt8(l.received_qty >= l.expected_qty AND l.expected_qty > 0) AS is_line_complete,
 
-    -- pack conversion (2026-10-05). Quantities on the PR line are in the pack
-    -- named by item_pack_code (the storage pack). pack_qty = units per pack;
-    -- ti * hi = packs per pallet. planned_pallets feeds M-032, received_units
-    -- and expected_units feed M-036/M-039 until the ship-pack rule is agreed.
+    -- pack conversion (corrected 2026-10-16). Quantities on the PR line are
+    -- UNITS: units / (pack_qty * ti * hi) reproduces the header pallet count
+    -- (2,571 vs 2,713 for whse 01 on 15 Oct). item_pack_code names the
+    -- storage pack: pack_qty = units per pack, ti * hi = packs per pallet.
+    -- planned_pallets feeds M-032, received_pallets_calc M-031,
+    -- received_shippers M-036 (shipper = item_master.boh_display_pack).
     l.item_pack_code             AS pack_code,
     p.pack_qty                   AS pack_units,
-    l.expected_qty * p.pack_qty  AS expected_units,
-    l.received_qty * p.pack_qty  AS received_units,
-    if(p.ti * p.hi > 0, l.expected_qty / (p.ti * p.hi), 0) AS planned_pallets,
-    if(p.ti * p.hi > 0, l.received_qty / (p.ti * p.hi), 0) AS received_pallets_calc,
+    l.expected_qty               AS expected_units,
+    l.received_qty               AS received_units,
+    if(p.pack_qty > 0, l.expected_qty / p.pack_qty, 0)      AS expected_packs,
+    if(p.pack_qty > 0, l.received_qty / p.pack_qty, 0)      AS received_packs,
+    if(p.pack_qty * p.ti * p.hi > 0,
+       l.expected_qty / (p.pack_qty * p.ti * p.hi), 0)      AS planned_pallets,
+    if(p.pack_qty * p.ti * p.hi > 0,
+       l.received_qty / (p.pack_qty * p.ti * p.hi), 0)      AS received_pallets_calc,
+    if(s.ship_pack_qty > 0, s.ship_pack_qty, 1)                              AS ship_pack_qty,
+    l.expected_qty / if(s.ship_pack_qty > 0, s.ship_pack_qty, 1)             AS expected_shippers,
+    l.received_qty / if(s.ship_pack_qty > 0, s.ship_pack_qty, 1)             AS received_shippers,
 
     -- header attributes: never sum at line grain
     h.pr_type                    AS header_receipt_type_code,
     h.from_trader                AS header_from_trader,
     h.booking_id                 AS header_booking_id,
     h.schd_date                  AS header_scheduled_date,
+    parseDateTimeBestEffortOrNull(concat(toString(h.schd_date), ' ',
+        replaceAll(ifNull(h.schd_time, ''), '.', ':')))         AS header_scheduled_ts,
     h.receive_date               AS header_received_date,
+    parseDateTimeBestEffortOrNull(concat(toString(h.truck_arrived_date), ' ',
+        replaceAll(ifNull(h.truck_arrived_time, ''), '.', ':'))) AS header_truck_arrived_ts,
+    h.pr_stat                    AS header_status_code,
+    h.delivery_method            AS header_delivery_method,
+    h.receive_door               AS header_receive_door,
     h.total_in_pallets           AS header_total_pallets,
     h.total_cases                AS header_total_cases,
 
@@ -430,9 +492,18 @@ INNER JOIN ct_master.v_scwt_pr_header AS h
 LEFT JOIN ct_master.v_item_pack AS p
     ON  p.tenant_id      = l.tenant_id
     AND p.cpy_cd         = l.cpy_cd
+    AND p.item_facl      = l.item_facl
+    AND p.item_whse      = l.item_whse
     AND p.item_owner     = l.item_owner
     AND p.item_code      = l.item_code
-    AND p.item_pack_code = l.item_pack_code;
+    AND p.item_pack_code = l.item_pack_code
+LEFT JOIN ship_pack AS s
+    ON  s.tenant_id  = l.tenant_id
+    AND s.cpy_cd     = l.cpy_cd
+    AND s.item_facl  = l.item_facl
+    AND s.item_whse  = l.item_whse
+    AND s.item_owner = l.item_owner
+    AND s.item_code  = l.item_code;
 
 -- dv_booking — one row per inbound booking. Feeds planned-receiving and
 -- arrived-on-time detail (M-032, M-069).
@@ -458,6 +529,14 @@ SELECT
     1                            AS booking_count,
     toUInt8(t.truck_arrive_date IS NOT NULL
         AND t.truck_arrive_date > toDate('1970-01-01')) AS is_arrived,
+    -- M-069 (2026-10-16): arrived within 30 minutes either side of the
+    -- scheduled time. 30 is a literal until the parameters table exists.
+    toUInt8(t.truck_arrive_date > toDate('1970-01-01')
+        AND abs(dateDiff('minute',
+            parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
+                replaceAll(ifNull(t.schedule_time, ''), '.', ':'))),
+            parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',
+                replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':'))))) <= 30) AS is_on_time,
     parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
         replaceAll(t.maint_time, '.', ':')))         AS as_at
 FROM ct_master.v_scwt_booking AS t;
@@ -688,14 +767,11 @@ SELECT
     l.shipped_qty                AS shipped_units,
     greatest(l.released_qty - l.shipped_qty, 0) AS scratched_units,
 
-    -- the same in SHIPPERS (units / pack_qty of the item's boh_display_pack)
-    -- A line whose item has no item_master row gets the join's default, not
-    -- NULL: ship_pack_code is Nullable so it arrives as NULL, but ship_pack_qty
-    -- is not, so it arrives as 0 (join_use_nulls = 0). Test > 0, never ifNull,
-    -- or such a line divides by zero and one NaN makes every sum NaN (5 lines
-    -- of item 846477 in warehouse 02 on Cloud, 16 Oct 2026).
-    ifNull(sp.ship_pack_code, 'EA')             AS ship_pack_code,
-    if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS ship_pack_qty,
+    -- the same in SHIPPERS (units / pack_qty of the item's boh_display_pack).
+    -- A join miss (item not in item_master) gives 0, not NULL, so the guard is
+    -- > 0: those lines count as units.
+    if(sp.ship_pack_code != '', sp.ship_pack_code, 'EA')             AS ship_pack_code,
+    if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1)                 AS ship_pack_qty,
     l.order_qty    / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS order_shippers,
     l.released_qty / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS released_shippers,
     l.shipped_qty  / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS shipped_shippers,

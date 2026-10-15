@@ -689,12 +689,17 @@ SELECT
     greatest(l.released_qty - l.shipped_qty, 0) AS scratched_units,
 
     -- the same in SHIPPERS (units / pack_qty of the item's boh_display_pack)
+    -- A line whose item has no item_master row gets the join's default, not
+    -- NULL: ship_pack_code is Nullable so it arrives as NULL, but ship_pack_qty
+    -- is not, so it arrives as 0 (join_use_nulls = 0). Test > 0, never ifNull,
+    -- or such a line divides by zero and one NaN makes every sum NaN (5 lines
+    -- of item 846477 in warehouse 02 on Cloud, 16 Oct 2026).
     ifNull(sp.ship_pack_code, 'EA')             AS ship_pack_code,
-    ifNull(sp.ship_pack_qty, 1)                 AS ship_pack_qty,
-    l.order_qty    / ifNull(sp.ship_pack_qty, 1) AS order_shippers,
-    l.released_qty / ifNull(sp.ship_pack_qty, 1) AS released_shippers,
-    l.shipped_qty  / ifNull(sp.ship_pack_qty, 1) AS shipped_shippers,
-    greatest(l.released_qty - l.shipped_qty, 0) / ifNull(sp.ship_pack_qty, 1) AS scratched_shippers,
+    if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS ship_pack_qty,
+    l.order_qty    / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS order_shippers,
+    l.released_qty / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS released_shippers,
+    l.shipped_qty  / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS shipped_shippers,
+    greatest(l.released_qty - l.shipped_qty, 0) / if(sp.ship_pack_qty > 0, sp.ship_pack_qty, 1) AS scratched_shippers,
 
     l.pack_cube                  AS pack_cube,
     1                            AS line_count,

@@ -188,7 +188,7 @@ SELECT count() AS locations FROM ct_reporting.dv_location;
 -- FRD measure views (2026-10-05)
 SELECT count() AS assignments, sum(case_qty) AS shippers, sum(actual_minutes) AS minutes FROM ct_reporting.dv_assignment;
 SELECT count() AS assignment_lines, sum(picked_units) AS units FROM ct_reporting.dv_assignment_line;
-SELECT count() AS plan_lines, sum(released_qty) AS released, sum(scratched_qty) AS scratched FROM ct_reporting.dv_planned_shipment_line;
+SELECT count() AS plan_lines, sum(released_units) AS released_units, sum(released_shippers) AS released_shippers, sum(scratched_shippers) AS scratched FROM ct_reporting.dv_planned_shipment_line;
 SELECT count() AS counts, sum(is_accurate) AS accurate, sum(is_pick_face) AS pick_face FROM ct_reporting.dv_cycle_count;
 SELECT count() AS receipt_lines_with_pack, sum(planned_pallets) AS planned_pallets FROM ct_reporting.dv_receipt_line WHERE pack_units > 0;
 SELECT count() AS employees FROM ct_reporting.dv_employee;

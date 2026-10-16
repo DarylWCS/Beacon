@@ -13,6 +13,12 @@ import { MetricEditPage } from './pages/metrics/MetricEditPage';
 import { ReportListPage } from './pages/reports/ReportListPage';
 import { ReportCreatePage } from './pages/reports/ReportCreatePage';
 import { ReportEditPage } from './pages/reports/ReportEditPage';
+import { BudgetListPage } from './pages/budgets/BudgetListPage';
+import { BudgetCreatePage } from './pages/budgets/BudgetCreatePage';
+import { BudgetEditPage } from './pages/budgets/BudgetEditPage';
+import { BudgetUploadPage } from './pages/budgets/BudgetUploadPage';
+import { ActivityListPage } from './pages/budgets/ActivityListPage';
+import { ActivityEditPage } from './pages/budgets/ActivityEditPage';
 import { TagListPage } from './pages/tags/TagListPage';
 import { TagCreatePage } from './pages/tags/TagCreatePage';
 import { TagEditPage } from './pages/tags/TagEditPage';
@@ -44,6 +50,12 @@ export default function App() {
           <Route path="metrics" element={<MetricListPage />} />
           <Route path="metrics/new" element={<MetricCreatePage />} />
           <Route path="metrics/:id" element={<MetricEditPage />} />
+          <Route path="budgets" element={<BudgetListPage />} />
+          <Route path="budgets/new" element={<BudgetCreatePage />} />
+          <Route path="budgets/upload" element={<BudgetUploadPage />} />
+          <Route path="budgets/activities" element={<ActivityListPage />} />
+          <Route path="budgets/activities/:code" element={<ActivityEditPage />} />
+          <Route path="budgets/:id" element={<BudgetEditPage />} />
           <Route path="reports" element={<ReportListPage />} />
           <Route path="reports/new" element={<ReportCreatePage />} />
           <Route path="reports/:id" element={<ReportEditPage />} />

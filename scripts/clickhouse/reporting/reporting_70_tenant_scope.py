@@ -6,7 +6,7 @@ WHAT THIS BUILDS (tenancy phase 4)
                                 tenant reader registry (/api/v1/tenants/readers)
     ct_admin.tenant_of_user     dictionary over it, looked up by currentUser()
     tenant_scope row policies   one per table that carries tenant_id in ct_master,
-                                ct_metric and ct_events
+                                ct_metric, ct_events and ct_plan (budgets, 2026-10-16)
     ct_tenant_reader profile    pins query_cache_share_between_users = 0 for the reader
                                 roles: a shared cache entry is served to another user
                                 whatever their row policy (phase 0 spike, H2/H6). ct-api
@@ -90,6 +90,8 @@ ADMIN_SQL = [
     # exists yet (ClickHouse 26.6, Cloud, 16 Oct 2026); without it no pre-aggregated
     # measure can be built.
     "GRANT CREATE ROW POLICY, ALTER ROW POLICY, DROP ROW POLICY ON ct_metric.* TO ct_metric_builder",
+    # ...and for ct_plan.budget_values, which ct-api creates on startup (app/budgets/ddl.py).
+    "GRANT CREATE ROW POLICY, ALTER ROW POLICY, DROP ROW POLICY ON ct_plan.* TO ct_metric_builder",
 
     "CREATE SETTINGS PROFILE OR REPLACE ct_tenant_reader\n"
     "SETTINGS query_cache_share_between_users = 0 CONST\n"

@@ -11,6 +11,7 @@ from app.models.tenant import Tenant, TenantCompany, TenantReader, UserTenant
 from app.models.api_client import ApiClient  # noqa: F401
 from app.models.api_dataset import ApiDataset  # noqa: F401
 from app.models.report import Report  # noqa: F401
+from app.models.budget import Budget, BudgetActivity  # noqa: F401
 from app.models.atlas import Board, Card, Alert, AlertRead, UserPref
 from app.models.ai_catalog import (
     AiCatalogTable, AiCatalogColumn, AiGlossaryTerm, AiQueryExample,

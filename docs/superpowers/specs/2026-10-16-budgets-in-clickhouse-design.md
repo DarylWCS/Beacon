@@ -1,6 +1,6 @@
 # Budgets as measures
 
-Date: 2026-10-16. Status: proposed. Owner: Daryl. Supersedes `Control Tower/spec-targets-budgets.md` (17 Jul 2026) for the budget half; the metric-target half of that spec is already covered by `metrics.thresholds`, `kv__thresholds` and migration 014.
+Date: 2026-10-16. Status: accepted and built, amended by the plan's review B1-B16 (`docs/superpowers/plans/2026-10-16-budgets-in-clickhouse.md`). Owner: Daryl. Supersedes `Control Tower/spec-targets-budgets.md` (17 Jul 2026) for the budget half; the metric-target half of that spec is already covered by `metrics.thresholds`, `kv__thresholds` and migration 014.
 
 ## Problem
 

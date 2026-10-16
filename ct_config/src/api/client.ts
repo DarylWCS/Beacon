@@ -1,5 +1,21 @@
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 
+/** A failed request. `message` is what it always was; `status` and the parsed `detail`
+ *  (or whole body) are there for callers that need the structure, e.g. a list of problems. */
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+  body: unknown;
+
+  constructor(message: string, status: number, detail: unknown, body: unknown) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+    this.body = body;
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const url = `${BASE_URL}${path}`;
   const options: RequestInit = {
@@ -14,11 +30,14 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
   if (!response.ok) {
     let message = `Request failed with status ${response.status}`;
+    let detail: unknown;
+    let errBody: unknown;
     try {
-      const err = await response.json();
-      if (err.detail) message = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail);
+      errBody = await response.json();
+      detail = (errBody as { detail?: unknown })?.detail;
+      if (detail) message = typeof detail === 'string' ? detail : JSON.stringify(detail);
     } catch { /* use default */ }
-    throw new Error(message);
+    throw new ApiError(message, response.status, detail, errBody);
   }
 
   if (response.status === 204) return undefined as T;

@@ -193,6 +193,7 @@ SELECT count() AS counts, sum(is_accurate) AS accurate, sum(is_pick_face) AS pic
 SELECT count() AS receipt_lines_with_pack, round(sum(planned_pallets)) AS planned_pallets, round(sum(received_pallets_calc)) AS received_pallets, round(sum(received_shippers)) AS received_shippers FROM ct_reporting.dv_receipt_line WHERE pack_units > 0;
 SELECT count() AS bookings, sum(is_arrived) AS arrived, sum(is_on_time) AS on_time FROM ct_reporting.dv_booking;
 SELECT warehouse_code, sum(is_pick_face) AS pick_slots, sum(is_pick_face * has_item_assigned) AS pick_assigned, sum(is_reserve) AS reserve_slots, sum(is_reserve * has_pallet) AS reserve_with_pallet, any(snapshot_date) AS snapshot_date FROM ct_reporting.dv_location GROUP BY warehouse_code;
+SELECT count() AS budget_days, sum(is_period_first_day) AS budgets, sum(budget_value) AS budgeted FROM ct_reporting.dv_budget;
 SELECT count() AS employees FROM ct_reporting.dv_employee;
 SELECT count() AS customers FROM ct_reporting.dv_customer;
 SELECT count() AS vendors FROM ct_reporting.dv_vendor;
@@ -260,6 +261,27 @@ SELECT company_code, warehouse_code, item_code, ship_pack_qty,
 FROM ct_reporting.dv_planned_shipment_line
 WHERE NOT (isFinite(order_shippers) AND isFinite(released_shippers)
            AND isFinite(shipped_shippers) AND isFinite(scratched_shippers))
+LIMIT 20;
+
+-- ASSERT: dv_budget spreads exactly -- the days of every budget sum to the keyed
+-- value (budgets plan B1). A row means a slice or remainder went wrong.
+SELECT tenant_id, company_code, facility_code, warehouse_code, section_code,
+       activity_code, period_type, period_start,
+       sum(budget_value) AS spread, any(period_budget_value) AS keyed
+FROM ct_reporting.dv_budget
+GROUP BY tenant_id, company_code, facility_code, warehouse_code, section_code,
+         activity_code, period_type, period_start
+HAVING spread != keyed
+LIMIT 20;
+
+-- ASSERT: dv_budget has one row per budget per day of its period.
+SELECT tenant_id, company_code, warehouse_code, section_code, activity_code,
+       period_type, period_start, count() AS days
+FROM ct_reporting.dv_budget
+GROUP BY tenant_id, company_code, facility_code, warehouse_code, section_code,
+         activity_code, period_type, period_start
+HAVING days != multiIf(period_type = 'month', toDayOfMonth(toLastDayOfMonth(period_start)),
+                       period_type = 'week', 7, 1)
 LIMIT 20;
 
 

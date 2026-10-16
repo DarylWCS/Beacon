@@ -85,8 +85,11 @@ ADMIN_SQL = [
 
     # The policy condition runs dictGet as the definer it applies to.
     "GRANT dictGet ON ct_admin.tenant_of_user TO ct_metric_builder",
-    # The measure builder creates the policy for every agg_ table it builds.
-    "GRANT CREATE ROW POLICY, ALTER ROW POLICY ON ct_metric.* TO ct_metric_builder",
+    # The measure builder creates the policy for every agg_ table it builds. It uses
+    # CREATE ROW POLICY OR REPLACE, which needs DROP ROW POLICY too, even when no policy
+    # exists yet (ClickHouse 26.6, Cloud, 16 Oct 2026); without it no pre-aggregated
+    # measure can be built.
+    "GRANT CREATE ROW POLICY, ALTER ROW POLICY, DROP ROW POLICY ON ct_metric.* TO ct_metric_builder",
 
     "CREATE SETTINGS PROFILE OR REPLACE ct_tenant_reader\n"
     "SETTINGS query_cache_share_between_users = 0 CONST\n"

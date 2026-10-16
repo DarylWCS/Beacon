@@ -25,6 +25,13 @@ def test_evaluate():
     assert tenant_scope.evaluate(TABLES, TABLES, [], [])["ok"] is True
 
 
+def test_budget_copy_is_in_scope():
+    """ct_plan.budget_values feeds dv_budget, which Power BI reads (budgets plan B5)."""
+    assert "'ct_plan'" in tenant_scope.TENANT_TABLES_SQL
+    r = tenant_scope.evaluate([("ct_plan", "budget_values")], [], [], [])
+    assert r["missing_policies"] == ["ct_plan.budget_values"]
+
+
 async def _alerts(client):
     return {a["id"]: a for a in (await client.get("/api/v1/alerts")).json()}
 

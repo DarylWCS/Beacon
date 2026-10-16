@@ -8,7 +8,7 @@ from app.api.routes import (
     cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups,
-    values, connections, settings, api_clients, api_datasets, reports, tenants,
+    values, connections, settings, api_clients, api_datasets, reports, tenants, budgets,
 )
 
 
@@ -129,6 +129,12 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE accumulators DROP CONSTRAINT IF EXISTS accumulators_build_status_check",
             "ALTER TABLE accumulators ADD CONSTRAINT accumulators_build_status_check "
             "CHECK (build_status IN ('draft','live','error'))",
+            # budgets (alembic/versions/016_budgets.py): create_all makes the tables; the
+            # first-day-of-period rule needs EXTRACT(isodow), so it is Postgres-only here.
+            "ALTER TABLE budgets DROP CONSTRAINT IF EXISTS budgets_period_start_check",
+            "ALTER TABLE budgets ADD CONSTRAINT budgets_period_start_check CHECK ("
+            "(period_type <> 'month' OR EXTRACT(day FROM period_start) = 1) "
+            "AND (period_type <> 'week' OR EXTRACT(isodow FROM period_start) = 1))",
             "ALTER TABLE accumulators DROP CONSTRAINT IF EXISTS accumulators_refresh_minutes_check",
             "ALTER TABLE accumulators ADD CONSTRAINT accumulators_refresh_minutes_check "
             "CHECK (refresh_minutes IS NULL OR refresh_minutes BETWEEN 1 AND 1440)",
@@ -173,12 +179,32 @@ async def lifespan(app: FastAPI):
         logging.getLogger("ct_api").exception("report seed failed (non-fatal)")
 
     try:
+        from app.budgets.seed import seed_budget_activities
+        async with async_session() as session:
+            await seed_budget_activities(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("budget activity seed failed (non-fatal)")
+
+    try:
         from app.event_connection import refresh_event_clickhouse
         async with async_session() as session:
             await refresh_event_clickhouse(session)
     except Exception:
         import logging
         logging.getLogger("ct_api").exception("event clickhouse resolve failed (non-fatal)")
+
+    # The budget copy's table and tenant policy (app/budgets/ddl.py), on the server the
+    # measures are built on, so a fresh server needs no manual step (plan B13). After the
+    # event connection is resolved, which is what points the builder there.
+    try:
+        import asyncio as _asyncio
+        from app.budgets import sync as budget_sync
+        from app.metrics.ch_builder import Builder
+        await _asyncio.to_thread(budget_sync.ensure, Builder())
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("budget table ensure failed (non-fatal; retried on first push)")
 
     # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored
     # ClickHouse server gets the mapping without waiting for the next change. After the
@@ -237,6 +263,8 @@ app.include_router(api_clients.router, prefix="/api/v1")
 app.include_router(api_datasets.router, prefix="/api/v1")
 app.include_router(reports.router, prefix="/api/v1")
 app.include_router(tenants.router, prefix="/api/v1")
+app.include_router(budgets.router, prefix="/api/v1")
+app.include_router(budgets.activities_router, prefix="/api/v1")
 
 
 @app.get("/health")

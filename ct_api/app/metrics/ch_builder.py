@@ -28,6 +28,14 @@ def set_builder_location(params: dict | None) -> None:
     _get_client.cache_clear()
 
 
+def builder_location_key() -> str:
+    """Which server the builder writes to, for callers that remember per-server state
+    (app/budgets/sync.py ensures its table once per server)."""
+    where = _location or {"host": os.getenv("CLICKHOUSE_HOST", "clickhouse"),
+                          "port": os.getenv("CLICKHOUSE_PORT", "8123")}
+    return f"{where.get('host')}:{where.get('port')}"
+
+
 # No session: a session admits one query at a time, and cards refresh in parallel
 # ("Attempt to execute concurrent queries within the same session"). Nothing here
 # relies on session state, and without one the client is safe across threads.
@@ -55,6 +63,10 @@ class Builder:
 
     def query(self, sql: str, params: dict | None = None) -> list[tuple]:
         return _get_client().query(sql, parameters=params or {}).result_rows
+
+    def insert(self, table: str, rows: list[tuple], columns: list[str]) -> None:
+        """Rows into a table the builder owns (budgets, app/budgets/sync.py)."""
+        _get_client().insert(table, rows, column_names=columns)
 
     def refresh_and_wait(self, mv: str) -> str:
         """Run one refresh of a refreshable MV now and wait for it to finish.

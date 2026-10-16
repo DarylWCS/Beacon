@@ -33,6 +33,7 @@ async def db_session():
             or name == "api_datasets"
             or name == "reports"
             or name in ("event_types", "event_fields", "metrics", "accumulators")
+            or name in ("budget_activities", "budgets")
         ]
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=wanted))
     SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -53,6 +54,9 @@ class _OfflineBuilder:
         raise ConnectionError("no ClickHouse in tests")
 
     def refresh_and_wait(self, mv):
+        raise ConnectionError("no ClickHouse in tests")
+
+    def insert(self, table, rows, columns):
         raise ConnectionError("no ClickHouse in tests")
 
 

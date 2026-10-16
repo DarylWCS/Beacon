@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from app.metrics.ddl import TENANT_POLICY_NAME, TENANT_SERVICE_USERS
 
-SCOPED_DATABASES = ("ct_master", "ct_metric", "ct_events")
+SCOPED_DATABASES = ("ct_master", "ct_metric", "ct_events", "ct_plan")
 READER_ROLES = ("ct_powerbi_reader", "ct_app_reader")
 
 

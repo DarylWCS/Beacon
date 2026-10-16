@@ -1,3 +1,6 @@
+import asyncio
+import logging
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -10,6 +13,29 @@ from app.api.routes import (
     atlas_groups,
     values, connections, settings, api_clients, api_datasets, reports, tenants, budgets,
 )
+
+
+# A startup step that talks to the designated ClickHouse (often ClickHouse Cloud, which
+# can take minutes to wake from idle) gets this long before ct-api starts without it.
+# Both such steps are non-fatal and done again later, so waiting longer only delays the
+# API; on 2026-10-16 an idle Cloud service held startup for about five minutes.
+STARTUP_CH_TIMEOUT_S = float(os.getenv("CT_STARTUP_CH_TIMEOUT_S", "30"))
+
+
+async def _bounded_startup_step(what: str, step, timeout_s: float | None = None) -> bool:
+    """Run one non-fatal startup step with a time limit. False if it failed or ran out of
+    time; either is logged, and startup carries on. A step run in a thread keeps running
+    after the limit (a thread cannot be cancelled), which is harmless for idempotent DDL."""
+    timeout_s = STARTUP_CH_TIMEOUT_S if timeout_s is None else timeout_s
+    log = logging.getLogger("ct_api")
+    try:
+        await asyncio.wait_for(step, timeout_s)
+        return True
+    except TimeoutError:
+        log.warning("%s did not finish within %.0fs; starting without it", what, timeout_s)
+    except Exception:
+        log.exception("%s failed (non-fatal)", what)
+    return False
 
 
 @asynccontextmanager
@@ -198,29 +224,25 @@ async def lifespan(app: FastAPI):
     # The budget copy's table and tenant policy (app/budgets/ddl.py), on the server the
     # measures are built on, so a fresh server needs no manual step (plan B13). After the
     # event connection is resolved, which is what points the builder there.
-    try:
-        import asyncio as _asyncio
-        from app.budgets import sync as budget_sync
-        from app.metrics.ch_builder import Builder
-        await _asyncio.to_thread(budget_sync.ensure, Builder())
-    except Exception:
-        import logging
-        logging.getLogger("ct_api").exception("budget table ensure failed (non-fatal; retried on first push)")
+    # Retried on the first budget push if it does not finish here.
+    from app.budgets import sync as budget_sync
+    from app.metrics.ch_builder import Builder
+    await _bounded_startup_step("budget table ensure",
+                                asyncio.to_thread(budget_sync.ensure, Builder()))
 
     # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored
     # ClickHouse server gets the mapping without waiting for the next change. After the
     # event connection is resolved: that is the server the policies live on.
-    try:
-        from app.clickhouse import ch_admin
-        from app.tenant_sync import sync_tenant_readers
+    # Done again on every reader change; the nightly check reports a missing mapping.
+    from app.clickhouse import ch_admin
+    from app.tenant_sync import sync_tenant_readers
+
+    async def _sync_readers():
         async with async_session() as session:
             await sync_tenant_readers(session, ch_admin)
-    except Exception:
-        import logging
-        logging.getLogger("ct_api").exception("tenant reader sync failed (non-fatal)")
+    await _bounded_startup_step("tenant reader sync", _sync_readers())
 
     # Nightly tenant isolation check (app/tenant_check.py); CT_TENANT_CHECK_AT="" turns it off.
-    import asyncio
     from app.tenant_check import RUN_AT, nightly_loop
     from app.clickhouse import ch_query
     nightly = asyncio.create_task(nightly_loop(async_session, ch_query)) if RUN_AT else None

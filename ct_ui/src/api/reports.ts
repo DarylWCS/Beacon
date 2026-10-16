@@ -3,7 +3,11 @@ import type { ParamValue, Report, ReportRun, ReportSort } from '../types/report'
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1'
 
-export interface RunBody { params: Record<string, ParamValue>; sort?: ReportSort | null; offset?: number; limit?: number }
+export interface RunBody {
+  params: Record<string, ParamValue>; sort?: ReportSort | null; offset?: number; limit?: number
+  /** The board's Date: date presets count from it. */
+  as_of?: string | null
+}
 
 export function listReports(): Promise<Report[]> {
   return apiClient.get<Report[]>('/reports')
@@ -13,9 +17,10 @@ export function runReport(id: string, body: RunBody): Promise<ReportRun> {
   return apiClient.post<ReportRun>(`/reports/${encodeURIComponent(id)}/run`, body)
 }
 
-export function reportOptions(id: string, param: string, params: Record<string, ParamValue>): Promise<string[]> {
+export function reportOptions(id: string, param: string, params: Record<string, ParamValue>,
+  asOf: string | null = null): Promise<string[]> {
   return apiClient
-    .post<{ values: string[] }>(`/reports/${encodeURIComponent(id)}/options/${encodeURIComponent(param)}`, { params })
+    .post<{ values: string[] }>(`/reports/${encodeURIComponent(id)}/options/${encodeURIComponent(param)}`, { params, ...(asOf ? { as_of: asOf } : {}) })
     .then((r) => r.values)
 }
 

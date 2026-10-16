@@ -18,7 +18,7 @@ instead of one total per group.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -36,7 +36,7 @@ from app.metrics.sql import (
 from app.tenancy import Scope
 from app.metrics.window import (
     WindowError, bucket_count, check_grain, first_scalar, last_year_bounds, local_now,
-    parse_bucket, parse_span, pct_change, to_labels, to_spark, window_bounds,
+    parse_bucket, parse_span, pct_change, to_labels, to_spark, window_bounds, anchor,
 )
 from app.models.accumulator import Accumulator
 from app.models.metric import Metric
@@ -89,6 +89,30 @@ def resolve_filters(filters: dict[str, str] | None, accs: list[Accumulator]) -> 
     if len({c for c, _ in out}) != len(out):
         raise HTTPException(422, "each breakdown can be filtered only once")
     return out
+
+
+def board_filters_for(board: dict[str, str] | None, own: Filters, group_column: str | None,
+                      accs: list[Accumulator]) -> tuple[Filters, list[str]]:
+    """A board's variables as extra filters, and the breakdowns they came in on. Unlike a
+    card's own filter, a board variable is a suggestion: it is skipped for a metric that
+    does not offer the breakdown, for a breakdown the card already filters (the card
+    wins) and for the one it groups by (the card asked to see every value)."""
+    taken = {c for c, _ in own} | ({group_column} if group_column else set())
+    out: Filters = []
+    names: list[str] = []
+    for name, value in (board or {}).items():
+        if value is None or not str(value).strip():
+            continue
+        try:
+            column = resolve_breakdown(name, accs)
+        except HTTPException:
+            continue
+        if column in taken:
+            continue
+        taken.add(column)
+        out.append((column, str(value).strip()))
+        names.append(name)
+    return out, names
 
 
 def _local_from_utc(value, tz: str):
@@ -174,12 +198,16 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
                          group_by: str | None = None, compare: str | None = None,
                          cache: bool = True, filters: dict[str, str] | None = None,
                          group_series: bool = False, *, scope: Scope,
-                         release_db: bool = False) -> dict:
+                         release_db: bool = False, as_of: date | None = None,
+                         board_filters: dict[str, str] | None = None) -> dict:
     """Every query is limited to `scope.tenant_id`, and windows are in the tenant's zone.
     `cache` adds the query-cache SETTINGS clause; pass False for a read-only ClickHouse
     user (ct_ai), which may not change settings and gets them from its profile instead.
     `group_series` (with group_by) returns one series per group for a line card.
-    `release_db` closes `db` once the definitions are loaded (see _metric_measures)."""
+    `release_db` closes `db` once the definitions are loaded (see _metric_measures).
+    `as_of` (a Beacon board's Date) ends the window at that day instead of now, and
+    `board_filters` (its other variables) narrow it where the metric allows; see
+    board_filters_for."""
     try:
         span, bkt = parse_span(window), parse_bucket(bucket)
         n = bucket_count(span, bkt)
@@ -205,11 +233,18 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
         except WindowError as e:
             raise HTTPException(422, f"{e} ({a.id})")
 
+    column = resolve_breakdown(group_by, list(accs)) if group_by is not None else None
+    extra, from_board = board_filters_for(board_filters, flt, column, list(accs))
+    flt = flt + extra
+
     tz, tenant = scope.tz, scope.tenant_id
     now = local_now(tz)
-    bounds = window_bounds(now, span, bkt)
+    end_at, complete = anchor(now, as_of)
+    bounds = window_bounds(end_at, span, bkt, complete)
     window_info = {"start": bounds.cur_start.isoformat(), "end": bounds.cur_end.isoformat(),
                    "timezone": tz}
+    if complete:
+        window_info["as_of"] = as_of.isoformat()
 
     common = {"metric": m.id, "display_name": m.display_name, "unit": m.unit,
               "window": window_info, "definition_version": m.definition_version or 1}
@@ -217,8 +252,9 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
 
     if flt:
         common["filters"] = {c: v for c, v in flt}
-    if group_by is not None:
-        column = resolve_breakdown(group_by, list(accs))
+    if from_board:
+        common["board_filters"] = from_board
+    if column is not None:
         if group_series:
             return {**common, **await _grouped_series(m, by_id, ch, bounds, bkt, n, column,
                                                       cache, flt, tenant)}

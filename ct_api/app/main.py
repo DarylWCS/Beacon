@@ -37,6 +37,7 @@ async def lifespan(app: FastAPI):
         for sql in (
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS report_binding JSON",
+            "ALTER TABLE atlas_boards ADD COLUMN IF NOT EXISTS variables JSON",
             # Cards may span 1-4 columns of the board (was 1-2); create_all does not
             # change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_span_check",

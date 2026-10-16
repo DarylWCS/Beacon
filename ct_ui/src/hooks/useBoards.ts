@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { atlasApi } from '../api/atlas'
-import type { ReorderItem } from '../types/board'
+import type { Board, BoardVariable, ReorderItem } from '../types/board'
 import type { Card } from '../types/card'
 
 const BOARDS = 'boards'
@@ -33,3 +33,17 @@ export const useRefreshCard = () => useBoardsMutation((cardId: string) => atlasA
 export const useResizeCard = () =>
   useBoardsMutation(({ cardId, span }: { cardId: string; span: Card['span'] }) => atlasApi.resizeCard(cardId, span))
 export const useReorderCards = () => useBoardsMutation(({ boardId, items }: { boardId: string; items: ReorderItem[] }) => atlasApi.reorderCards(boardId, items))
+
+/** Saves a board's variables, showing the new values at once: the cards reload on the
+ *  change, not when the save comes back. */
+export function useSetBoardVariables() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ boardId, variables }: { boardId: string; variables: BoardVariable[] }) =>
+      atlasApi.setBoardVariables(boardId, variables),
+    onMutate: ({ boardId, variables }) => {
+      qc.setQueryData<Board[]>([BOARDS], (prev) => prev?.map((b) => (b.id === boardId ? { ...b, variables } : b)))
+    },
+    onSettled: () => { qc.invalidateQueries({ queryKey: [BOARDS] }) },
+  })
+}

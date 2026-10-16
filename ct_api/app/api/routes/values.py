@@ -4,6 +4,8 @@ The computation lives in app/metrics/service.py so the assistant can preview a m
 without calling its own API over HTTP. This module is now just the HTTP surface.
 """
 
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -38,6 +40,8 @@ async def get_values(
     compare: str | None = None,
     filter: list[str] = Query(default=[]),  # noqa: A002 -- the query parameter's name
     group_series: bool = False,
+    as_of: date | None = None,
+    board_filter: list[str] = Query(default=[]),
     db: AsyncSession = Depends(get_db),
     ch=Depends(get_ch_query),
     scope: Scope = Depends(current_scope),
@@ -45,10 +49,14 @@ async def get_values(
     """`compare=last_year` adds value_ly and delta_yoy; `compare=none` suppresses them
     for a metric that has Show last year ticked. `filter=warehouse:01` (repeatable)
     narrows every measure to one breakdown value; `group_series=true` with group_by
-    returns one series per group, for a line card."""
+    returns one series per group, for a line card. A Beacon board passes its variables:
+    `as_of=YYYY-MM-DD` ends the window at that day, and `board_filter=facility:1`
+    (repeatable) is a filter the metric takes only if it offers that breakdown and the
+    card does not filter or group by it itself."""
     return await compute_values(db, ch, metric, window, bucket, group_by, compare,
                                 filters=parse_filters(filter), group_series=group_series,
-                                scope=scope, release_db=True)
+                                scope=scope, release_db=True, as_of=as_of,
+                                board_filters=parse_filters(board_filter))
 
 
 @router.get("/dimensions")

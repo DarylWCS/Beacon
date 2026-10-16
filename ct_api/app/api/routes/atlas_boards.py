@@ -1,6 +1,7 @@
 import copy
+from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
@@ -10,7 +11,7 @@ from app.atlas.deps import current_user
 from app.atlas import seed
 from app.models.atlas import Board, Card, BoardGroup
 from app.schemas.atlas import (
-    BoardResponse, BoardCreate, BoardUpdate, MoveBoard,
+    BoardResponse, BoardCreate, BoardUpdate, BoardVariables, MoveBoard, DATE_VARIABLE,
     CardResponse, CardCreate, CardUpdate, ReorderItem, LibraryGroup,
 )
 
@@ -87,6 +88,17 @@ async def move_board(board_id: str, data: MoveBoard,
         if group is None:
             raise HTTPException(404, "Group not found")
     board.group_id = data.group_id
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
+@router.put("/boards/{board_id}/variables", response_model=BoardResponse)
+async def set_board_variables(board_id: str, data: BoardVariables,
+                              db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    """Replace the board's variables (which exist, and their saved values)."""
+    board = await _load_board(db, board_id, owner)
+    board.variables = [v.model_dump() for v in data.variables]
     await db.commit()
     await db.refresh(board, ["cards"])
     return board
@@ -186,10 +198,36 @@ async def update_card(card_id: str, data: CardUpdate,
     return card
 
 
+# Placeholders a query card's SQL may use for the board's Date.
+_DATE_PLACEHOLDERS = (DATE_VARIABLE, "as_of")
+
+
+def board_query_params(sql: str, as_of: date | None, variables: dict[str, str], today: date
+                       ) -> dict:
+    """Bind values for a query card's {name:Type} placeholders from its board: `date` /
+    `as_of` take the board's Date (today when it is not set), any other name the board
+    variable of that name, '' when it has no value -- so a query reads "every value"
+    with `({facility:String} = '' OR facility = {facility:String})`."""
+    from app.reports.engine import placeholders
+
+    out: dict = {}
+    for name in placeholders(sql):
+        if name in _DATE_PLACEHOLDERS:
+            out[name] = min(as_of, today) if as_of else today
+        else:
+            out[name] = variables.get(name, "")
+    return out
+
+
 @router.get("/cards/{card_id}/query")
-async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
+async def run_card_query(card_id: str, as_of: date | None = None,
+                         var: list[str] = Query(default=[]),
+                         db: AsyncSession = Depends(get_db),
                          owner: str = Depends(current_user)):
     """Execute a card's stored query and return it shaped for the card's type.
+
+    `as_of` and `var=facility:1` (repeatable) are the board's variables, bound to the
+    query's placeholders (board_query_params).
 
     A table card gets TableData; kpi/line/bar/donut get the same data dicts their static
     counterparts render (app/atlas/query_shapes.py). The SQL is re-validated here rather than trusted because it passed once: the
@@ -220,10 +258,20 @@ async def run_card_query(card_id: str, db: AsyncSession = Depends(get_db),
 
     # Hand the Postgres connection back before waiting on ClickHouse (card_type and
     # binding are already read): a stalled ClickHouse must not drain the pool.
+    from app.api.routes.values import parse_filters
+    from app.metrics.tz import ZoneError, tenant_tz
+    from app.metrics.window import local_now
+
+    try:
+        today = local_now(await tenant_tz(db)).date()
+    except ZoneError as e:
+        raise HTTPException(500, f"Tenant time zone: {e}")
+    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today)
+
     card_type = card.type
     await db.close()
     try:
-        result = await asyncio.to_thread(ch_ai_query, safe.sql, {})
+        result = await asyncio.to_thread(ch_ai_query, safe.sql, params)
     except Exception as e:
         raise HTTPException(503, f"ClickHouse query failed: {e}")
 

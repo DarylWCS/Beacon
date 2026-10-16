@@ -1,11 +1,16 @@
 import type { Card } from './card'
 
+/** A value chosen once on a board and fed to its cards (ct_api BoardVariable). `date`
+ *  ends metric windows at that day; any other key is a breakdown such as facility. */
+export interface BoardVariable { key: string; label?: string | null; value?: string | null }
+
 export interface Board {
   id: string
   name: string
   icon: string
   position: number
   group_id?: string | null
+  variables?: BoardVariable[]
   cards: Card[]
 }
 

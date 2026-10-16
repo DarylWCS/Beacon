@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { AppShell } from './components/shell/AppShell'
 import { Board } from './components/board/Board'
@@ -11,7 +11,9 @@ import { ALERTS_BOARD_ID } from './lib/constants'
 import {
   useBoards, useLibrary, useCreateBoard, useRenameBoard, useDeleteBoard, useMoveBoard,
   useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards, useResizeCard,
+  useSetBoardVariables,
 } from './hooks/useBoards'
+import { readUrl, withUrlValues, writeUrl } from './lib/boardScope'
 import { useUnbindCard } from './hooks/useMetrics'
 import { useUnbindReport } from './hooks/useReports'
 import { useGroups, useCreateGroup, useRenameGroup, useDeleteGroup } from './hooks/useGroups'
@@ -43,14 +45,26 @@ export default function App() {
   const unbindCard = useUnbindCard()
   const unbindReport = useUnbindReport()
   const updatePrefs = useUpdatePrefs()
+  const setVariables = useSetBoardVariables()
   const push = useToastStore((s) => s.push)
 
-  const [activeId, setActiveId] = useState<string | null>(null)
+  // A link can name the board and carry its variable values (?board=…&bv.facility=1).
+  // Those values show until the viewer changes one, which saves them to the board.
+  const [link, setLink] = useState(() => readUrl())
+  const [activeId, setActiveId] = useState<string | null>(link.board)
   const boards = boardsQ.data ?? []
-  const active = boards.find((b) => b.id === activeId) ?? boards[0]
+  const found = boards.find((b) => b.id === activeId) ?? boards[0]
+  const linkValues = found && found.id === link.board ? link.values : null
+  const active = useMemo(
+    () => (found && linkValues ? { ...found, variables: withUrlValues(found.variables, linkValues) } : found),
+    [found, linkValues])
   const prefs = prefsQ.data
   const assistant = useAssistant(active?.id)
   const alertsQ = useAlerts()
+
+  useEffect(() => {
+    if (active && activeId !== ALERTS_BOARD_ID) writeUrl(active.id, active.variables)
+  }, [active, activeId])
 
   // apply persisted theme on first load
   useEffect(() => {
@@ -132,6 +146,10 @@ export default function App() {
             onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
             onUnbindCard={(id) => unbindCard.mutate(id, { onError: mutErr })}
             onUnbindReport={(id) => unbindReport.mutate(id, { onError: mutErr })}
+            onSetVariables={(variables) => {
+              setLink({ board: null, values: {} })
+              setVariables.mutate({ boardId: active.id, variables }, { onError: mutErr })
+            }}
           />
         )}
       </AppShell>

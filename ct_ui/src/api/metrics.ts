@@ -1,12 +1,16 @@
 import { apiClient } from '../lib/api'
 import type { MetricBinding, MetricValue } from '../types/card'
+import { NO_SCOPE, type BoardScope } from '../lib/boardScope'
 
-/** `groupSeries`: with a group_by, one series per group (a line card) instead of totals. */
-export function getMetricValue(b: MetricBinding, groupSeries = false): Promise<MetricValue> {
+/** `groupSeries`: with a group_by, one series per group (a line card) instead of totals.
+ *  `scope`: the board's variables; the server applies each only where it fits the card. */
+export function getMetricValue(b: MetricBinding, groupSeries = false, scope: BoardScope = NO_SCOPE): Promise<MetricValue> {
   let q = `metric=${encodeURIComponent(b.metric_id)}&window=${encodeURIComponent(b.window)}&bucket=${encodeURIComponent(b.bucket)}`
   if (b.group_by) q += `&group_by=${encodeURIComponent(b.group_by)}`
   if (b.group_by && groupSeries) q += '&group_series=true'
   for (const [k, v] of Object.entries(b.filters ?? {})) q += `&filter=${encodeURIComponent(`${k}:${v}`)}`
+  if (scope.asOf) q += `&as_of=${encodeURIComponent(scope.asOf)}`
+  for (const [k, v] of Object.entries(scope.values)) q += `&board_filter=${encodeURIComponent(`${k}:${v}`)}`
   return apiClient.get<MetricValue>(`/values?${q}`)
 }
 
@@ -23,6 +27,8 @@ export interface MetricSummary {
   breakdowns?: string[]
   /** The coarsest detail level among the measures: 1m, 15m, 1h or 1d. */
   detail_level?: string | null
+  /** Red / amber / green rules; a KPI card colours its value by them. */
+  thresholds?: { red?: string; amber?: string; green?: string } | null
 }
 export interface NewMetric { id: string; display_name: string; formula: string; unit: string }
 

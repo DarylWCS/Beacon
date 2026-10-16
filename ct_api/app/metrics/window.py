@@ -11,13 +11,16 @@ contains "now", so a live card includes the bucket in progress. The previous win
 runs to the same elapsed point, so "vs previous" compares like with like. The elapsed
 time is floored to the minute, which keeps the bound stable for a minute and lets the
 query cache answer repeated board loads (C3).
+
+A Beacon board's Date variable moves "now" back to the end of an earlier day (anchor()).
+Such a window is complete, so it compares with the whole previous window.
 """
 from __future__ import annotations
 
 import calendar
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from app.metrics.definition import DETAIL_SECONDS
@@ -159,12 +162,31 @@ class Bounds:
     elapsed: timedelta
 
 
-def window_bounds(now_local: datetime, window: Span, bucket: Bucket) -> Bounds:
+def anchor(now_local: datetime, as_of: date | None) -> tuple[datetime, bool]:
+    """(the "now" a window ends at, whether that window is complete). `as_of` is a
+    board's Date: a past day ends its windows at that day's last instant; today, a
+    future day or none is live."""
+    if as_of is None or as_of >= now_local.date():
+        return now_local, False
+    return datetime.combine(as_of, time.max), True
+
+
+def window_bounds(now_local: datetime, window: Span, bucket: Bucket,
+                  complete: bool = False) -> Bounds:
     """D8: the current window ends at the end of the bucket containing now; the previous
-    window covers the same number of buckets before it, cut at the same elapsed point."""
+    window covers the same number of buckets before it, cut at the same elapsed point.
+    An anchored window (`complete`, see anchor) stops at the end of that day: whole for
+    buckets up to a day; a week or month bucket stays aligned but is cut there, and is
+    then the bucket in progress, compared to the same point of the previous window."""
     cur_end = bucket_add(bucket_floor(now_local, bucket), bucket)
     cur_start = span_back(cur_end, window)
     prev_start = span_back(cur_start, window)
+    if complete:
+        day_end = datetime.combine(now_local.date() + timedelta(days=1), time())
+        end = min(cur_end, day_end)
+        return Bounds(prev_start=prev_start, prev_end=prev_start + (end - cur_start),
+                      cur_start=cur_start, cur_end=end, partial=end < cur_end,
+                      elapsed=end - cur_start)
     elapsed = floor_to_minute(now_local - cur_start)
     return Bounds(prev_start=prev_start, prev_end=prev_start + elapsed, cur_start=cur_start,
                   cur_end=cur_end, partial=now_local < cur_end, elapsed=elapsed)

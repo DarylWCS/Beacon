@@ -30,6 +30,8 @@ export interface MetricBinding {
   metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string
   /** Breakdown -> value: the card shows the metric for these values only. */
   filters?: Record<string, string> | null
+  /** The card ignores its board's variables. */
+  ignore_board?: boolean
 }
 
 /** How a chart reads a stored-query result; every field optional (server convention otherwise). */
@@ -48,6 +50,8 @@ export interface MetricValue {
   series?: { name: string; values: number[] }[]
   /** The filters applied, keyed by breakdown column. */
   filters?: Record<string, string>
+  /** The board variables among them (their names as the board has them). */
+  board_filters?: string[]
   /** The last bucket is still in progress (the window includes "now"). */
   partial_last_bucket?: boolean
   /** When the slowest of the metric's measures last refreshed, warehouse-local time. */
@@ -56,7 +60,7 @@ export interface MetricValue {
   /** A measure missed two refreshes in a row. */
   stale?: boolean
   rag?: Rag | null
-  window?: { start: string; end: string; timezone: string }
+  window?: { start: string; end: string; timezone: string; as_of?: string }
   latest_bucket?: string | null
   value_ly?: number | null
   delta_yoy?: number | null

@@ -170,3 +170,15 @@ def test_seed_definitions_are_valid():
     from app.reports.engine import check_definition
     for spec in SYSTEM_REPORTS:
         check_definition(spec["sql"], spec["params"])
+
+
+@pytest.mark.asyncio
+async def test_board_date_anchors_date_presets(client, fake):
+    assert (await client.post("/api/v1/reports", json=DEF)).status_code == 201
+    r = await client.post("/api/v1/reports/shipments/run",
+                          json={"params": {"when": "last_7_days"}, "as_of": "2026-10-10"})
+    assert r.status_code == 200, r.text
+    _, params = fake.calls[-1]
+    bound = sorted(v for v in params.values() if isinstance(v, date))
+    assert bound == [datetime(2026, 10, 4), datetime(2026, 10, 11)]
+    assert r.json()["applied"]["when"] == "2026-10-04 to 2026-10-10"

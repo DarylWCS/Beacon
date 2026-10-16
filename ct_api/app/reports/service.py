@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+from datetime import date
 from typing import Any
 
 from fastapi import HTTPException
@@ -47,11 +48,14 @@ async def get_visible(db: AsyncSession, report_id: str, owner: str) -> Report:
     return r
 
 
-async def _today(db: AsyncSession):
+async def _today(db: AsyncSession, as_of: date | None = None):
+    """The day date presets count from: the tenant's today, or a Beacon board's earlier
+    Date (`as_of`). A future Date is today."""
     try:
-        return local_now(await tenant_tz(db)).date()
+        today = local_now(await tenant_tz(db)).date()
     except ZoneError as e:
         raise HTTPException(500, f"Tenant time zone: {e}")
+    return min(as_of, today) if as_of else today
 
 
 async def _execute(db: AsyncSession, ch, built: engine.Built, max_limit: int):
@@ -91,7 +95,7 @@ async def describe(db: AsyncSession, ch, sql: str, params: list, existing_column
 
 
 async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict | None,
-              offset: int, limit: int | None) -> dict:
+              offset: int, limit: int | None, as_of: date | None = None) -> dict:
     """`report` is a Report or a ReportBase (an unsaved definition being tested)."""
     params, columns = _as_dicts(report.params), _as_dicts(report.columns)
     if not columns:
@@ -103,7 +107,7 @@ async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict
     sort = sort or (report.default_sort.model_dump() if hasattr(report.default_sort, "model_dump")
                     else report.default_sort)
     try:
-        values = engine.resolve_values(params, supplied, await _today(db))
+        values = engine.resolve_values(params, supplied, await _today(db, as_of))
         built = engine.build(report.sql, params, values, columns=columns, sort=sort,
                              limit=want, offset=offset)
     except ReportError as e:
@@ -118,13 +122,13 @@ async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict
 
 
 async def export_csv(db: AsyncSession, ch, report: Report, supplied: dict[str, Any],
-                     sort: dict | None) -> tuple[str, bool]:
+                     sort: dict | None, as_of: date | None = None) -> tuple[str, bool]:
     """CSV text (labels as headers) and whether it stopped at EXPORT_MAX_ROWS."""
     params, columns = _as_dicts(report.params), _as_dicts(report.columns)
     if not columns:
         columns = await describe(db, ch, report.sql, params)
     try:
-        values = engine.resolve_values(params, supplied, await _today(db))
+        values = engine.resolve_values(params, supplied, await _today(db, as_of))
         built = engine.build(report.sql, params, values, columns=columns,
                              sort=sort or report.default_sort, limit=EXPORT_MAX_ROWS - 1)
     except ReportError as e:
@@ -140,8 +144,8 @@ async def export_csv(db: AsyncSession, ch, report: Report, supplied: dict[str, A
     return buf.getvalue(), len(result.rows) >= EXPORT_MAX_ROWS
 
 
-async def options(db: AsyncSession, ch, report: Report, name: str, supplied: dict[str, Any]
-                  ) -> list[str]:
+async def options(db: AsyncSession, ch, report: Report, name: str, supplied: dict[str, Any],
+                  as_of: date | None = None) -> list[str]:
     """Choices for a select criterion: its fixed list, its options query, or the
     distinct values of the column it filters."""
     params = _as_dicts(report.params)
@@ -156,7 +160,7 @@ async def options(db: AsyncSession, ch, report: Report, name: str, supplied: dic
     elif p.get("column"):
         others = {k: v for k, v in supplied.items() if k != name}
         try:
-            values = engine.resolve_values(params, others, await _today(db), for_describe=True)
+            values = engine.resolve_values(params, others, await _today(db, as_of), for_describe=True)
             built = engine.build_options(report.sql, params, values, p["column"], OPTIONS_MAX)
         except ReportError as e:
             raise HTTPException(422, str(e))

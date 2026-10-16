@@ -16,3 +16,10 @@ export function formatterFor(token?: string): (v: number) => string {
 export function kpiDeltaSuffix(value: string, unit: string): string {
   return unit === '%' || value.includes('.') ? 'pp' : ''
 }
+
+const KPI = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+
+/** A KPI's headline number: thousands separated, at most one decimal place. */
+export function formatKpiValue(v: number): string {
+  return KPI.format(v)
+}

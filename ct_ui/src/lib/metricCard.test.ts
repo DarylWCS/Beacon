@@ -105,3 +105,11 @@ describe('bucketLabels', () => {
     expect(line.tipLabels).toEqual(['Thu 8 Oct', 'Fri 9 Oct (so far)'])
   })
 })
+
+describe('metricValueToKpi value', () => {
+  it('shows at most one decimal place, thousands separated', () => {
+    const kpi = metricValueToKpi({ metric: 'm', display_name: 'M', unit: '', value: 1600.7376207447592 })
+    expect(kpi.value).toBe((1600.7).toLocaleString(undefined, { maximumFractionDigits: 1 }))
+    expect(metricValueToKpi({ metric: 'm', display_name: 'M', unit: '', value: 42 }).value).toBe('42')
+  })
+})

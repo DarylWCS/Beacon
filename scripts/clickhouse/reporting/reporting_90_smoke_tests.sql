@@ -190,7 +190,9 @@ SELECT count() AS assignments, sum(case_qty) AS shippers, sum(actual_minutes) AS
 SELECT count() AS assignment_lines, sum(picked_units) AS units FROM ct_reporting.dv_assignment_line;
 SELECT count() AS plan_lines, sum(released_units) AS released_units, sum(released_shippers) AS released_shippers, sum(scratched_shippers) AS scratched FROM ct_reporting.dv_planned_shipment_line;
 SELECT count() AS counts, sum(is_accurate) AS accurate, sum(is_pick_face) AS pick_face FROM ct_reporting.dv_cycle_count;
-SELECT count() AS receipt_lines_with_pack, sum(planned_pallets) AS planned_pallets FROM ct_reporting.dv_receipt_line WHERE pack_units > 0;
+SELECT count() AS receipt_lines_with_pack, round(sum(planned_pallets)) AS planned_pallets, round(sum(received_pallets_calc)) AS received_pallets, round(sum(received_shippers)) AS received_shippers FROM ct_reporting.dv_receipt_line WHERE pack_units > 0;
+SELECT count() AS bookings, sum(is_arrived) AS arrived, sum(is_on_time) AS on_time FROM ct_reporting.dv_booking;
+SELECT warehouse_code, sum(is_pick_face) AS pick_slots, sum(is_pick_face * has_item_assigned) AS pick_assigned, sum(is_reserve) AS reserve_slots, sum(is_reserve * has_pallet) AS reserve_with_pallet, any(snapshot_date) AS snapshot_date FROM ct_reporting.dv_location GROUP BY warehouse_code;
 SELECT count() AS employees FROM ct_reporting.dv_employee;
 SELECT count() AS customers FROM ct_reporting.dv_customer;
 SELECT count() AS vendors FROM ct_reporting.dv_vendor;

@@ -1,5 +1,19 @@
 import type { ReportColumn, ReportRunResponse } from '../../types/report';
 
+/** A sparkline cell, drawn small. (ct-config has no chart library; Beacon draws the same.) */
+function Spark({ values }: { values: unknown }) {
+  if (!Array.isArray(values) || values.length < 2) return null;
+  const nums = values.map((v) => (typeof v === 'number' ? v : 0));
+  const w = 72, h = 20, max = Math.max(...nums), min = Math.min(...nums), rng = max - min || 1;
+  const pts = nums.map((v, i) => `${((i / (nums.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / rng) * (h - 4)).toFixed(1)}`);
+  return (
+    <svg data-testid="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
+      <title>{nums.join(' ')}</title>
+      <polyline points={pts.join(' ')} fill="none" stroke="var(--c-primary, #2563eb)" strokeWidth={1.5} />
+    </svg>
+  );
+}
+
 function formatCell(value: unknown, col: ReportColumn): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') {
@@ -29,6 +43,7 @@ export function ReportResultsTable({ result, columns }: { result: ReportRunRespo
   const byKey = new Map(columns.map((c) => [c.k, c]));
   const shown = result.columns.map((c) => byKey.get(c.k) ?? c);
   const applied = Object.entries(result.applied ?? {});
+  const seriesErrors = Object.entries(result.series_errors ?? {});
 
   return (
     <div data-testid="report-results">
@@ -39,6 +54,11 @@ export function ReportResultsTable({ result, columns }: { result: ReportRunRespo
           <span> · showing {applied.map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join(', ')}</span>
         )}
       </p>
+      {seriesErrors.map(([k, msg]) => (
+        <p key={k} role="alert" style={{ fontSize: 12, color: '#b91c1c', margin: '0 0 8px' }}>
+          Sparkline {byKey.get(k)?.label ?? k}: {msg}
+        </p>
+      ))}
       {result.rows.length === 0 ? (
         <p style={{ fontSize: 13, color: 'var(--c-text-muted)' }}>No rows match.</p>
       ) : (
@@ -55,7 +75,9 @@ export function ReportResultsTable({ result, columns }: { result: ReportRunRespo
               {result.rows.map((row, i) => (
                 <tr key={i}>
                   {shown.map((c, j) => (
-                    <td key={c.k} style={{ ...td, textAlign: c.align }}>{formatCell(row[j], c)}</td>
+                    <td key={c.k} style={{ ...td, textAlign: c.align }}>
+                      {c.format === 'spark' ? <Spark values={row[j]} /> : formatCell(row[j], c)}
+                    </td>
                   ))}
                 </tr>
               ))}

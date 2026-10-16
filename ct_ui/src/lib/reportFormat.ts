@@ -8,6 +8,7 @@ const DEC = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 })
  *  numbers as numbers, dates as "YYYY-MM-DD" and date-times as "YYYY-MM-DD HH:MM:SS". */
 export function formatCell(value: unknown, format: ColumnFormat): string {
   if (value === null || value === undefined || value === '') return ''
+  if (format === 'spark') return ''           // drawn, not written: see SparkCell
   switch (format) {
     case 'integer': return typeof value === 'number' ? INT.format(value) : String(value)
     case 'decimal': return typeof value === 'number' ? DEC.format(value) : String(value)
@@ -39,4 +40,17 @@ export function initialValues(params: ReportParam[], saved: Record<string, Param
     if (!isEmptyValue(v)) out[p.name] = v
   }
   return out
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** A sparkline cell's tooltip: each point with the date its bucket starts, the last one
+ *  marked "so far" (the window ends with the bucket in progress). */
+export function sparkTitle(values: number[], starts: string[] | undefined): string {
+  if (!values.length) return ''
+  return values.map((v, i) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(starts?.[i] ?? '')
+    const when = m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : `#${i + 1}`
+    return `${when}: ${DEC.format(v)}${i === values.length - 1 ? ' (so far)' : ''}`
+  }).join('\n')
 }

@@ -69,6 +69,12 @@ async def _execute(db: AsyncSession, ch, built: engine.Built, max_limit: int):
         raise HTTPException(503, f"ClickHouse query failed: {e}")
 
 
+def _learned(columns: list[dict]) -> bool:
+    """Whether the query's own columns are known. A seeded report may arrive with only
+    its sparkline columns, which never come from the query."""
+    return any(not c.get("series") for c in columns)
+
+
 def _as_dicts(items) -> list[dict]:
     return [i.model_dump() if hasattr(i, "model_dump") else dict(i) for i in (items or [])]
 
@@ -91,15 +97,33 @@ async def describe(db: AsyncSession, ch, sql: str, params: list, existing_column
         engine.check_definition(sql, params, columns)
     except ReportError as e:
         raise HTTPException(422, str(e))
+    await _describe_series(db, ch, params, values, columns)
     return columns
+
+
+async def _describe_series(db: AsyncSession, ch, params: list[dict], values: dict,
+                           columns: list[dict]) -> None:
+    """Run each sparkline query for no keys and no rows, so a query that the guard or
+    ClickHouse refuses, or that does not return key / bucket / value, fails the save."""
+    today = await _today(db)
+    for c in columns:
+        spec = c.get("series")
+        if not spec:
+            continue
+        window = engine.series_window(spec["bucket"], spec["points"], today)
+        built = engine.build_series(spec, [], window, params, values, limit=0)
+        try:
+            await _execute(db, ch, built, max_limit=1)
+        except HTTPException as e:
+            raise HTTPException(422, f"Sparkline column {c['label']!r}: {e.detail}") from None
 
 
 async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict | None,
               offset: int, limit: int | None, as_of: date | None = None) -> dict:
     """`report` is a Report or a ReportBase (an unsaved definition being tested)."""
     params, columns = _as_dicts(report.params), _as_dicts(report.columns)
-    if not columns:
-        columns = await describe(db, ch, report.sql, params)
+    if not _learned(columns):
+        columns = await describe(db, ch, report.sql, params, columns)
         if isinstance(report, Report):          # a seeded report learns its columns once
             report.columns = columns
             await db.commit()
@@ -113,20 +137,77 @@ async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict
     except ReportError as e:
         raise HTTPException(422, str(e))
     result = await _execute(db, ch, built, max_limit=want + 1)
+    page = result.rows[:want]
     index = {name: i for i, name in enumerate(result.columns)}
-    shown = [c for c in columns if c["k"] in index]
-    rows = [[engine.cell(r[index[c["k"]]]) for c in shown] for r in result.rows[:want]]
+    series = await _page_series(db, ch, params, values, columns, index, page, as_of)
+    shown = [c for c in columns if c["k"] in index or c["k"] in series.points]
+    rows = [[_cell(c, r, index, series) for c in shown] for r in page]
     return {"columns": shown, "rows": rows, "offset": offset, "limit": want,
             "has_more": len(result.rows) > want, "elapsed_ms": result.elapsed_ms,
-            "applied": built.applied}
+            "applied": built.applied, "series_buckets": series.buckets,
+            "series_errors": series.errors}
+
+
+class _PageSeries:
+    """The sparkline columns of one page: {column: {key: points}}, each column's point
+    dates, and the columns whose query failed."""
+
+    def __init__(self):
+        self.points: dict[str, dict[str, list[float]]] = {}
+        self.keys: dict[str, str] = {}
+        self.buckets: dict[str, list[str]] = {}
+        self.starts: dict[str, list] = {}
+        self.errors: dict[str, str] = {}
+
+
+async def _page_series(db: AsyncSession, ch, params: list[dict], values: dict,
+                       columns: list[dict], index: dict[str, int], page: list,
+                       as_of: date | None) -> _PageSeries:
+    """One query per sparkline column for the keys on this page. A failing one leaves
+    its cells empty and is reported; it never fails the report."""
+    out = _PageSeries()
+    specs = [c for c in columns if c.get("series") and c["series"]["key"] in index]
+    if not specs:
+        return out
+    today = await _today(db, as_of)
+    for c in specs:
+        spec, k = c["series"], c["k"]
+        window = engine.series_window(spec["bucket"], spec["points"], today)
+        out.keys[k] = spec["key"]
+        out.starts[k] = window[2]
+        out.buckets[k] = [d.isoformat() for d in window[2]]
+        out.points[k] = {}
+        keys = sorted({str(v).strip() for r in page
+                       if (v := r[index[spec["key"]]]) is not None and str(v).strip()})
+        if not keys:
+            continue
+        built = engine.build_series(spec, keys, window, params, values)
+        try:
+            res = await _execute(db, ch, built, max_limit=len(keys) * spec["points"])
+            out.points[k] = engine.assemble_series(res.rows, window[2])
+        except HTTPException as e:
+            out.errors[k] = str(e.detail)
+    return out
+
+
+def _cell(c: dict, row, index: dict[str, int], series: _PageSeries):
+    k = c["k"]
+    if k not in series.points:
+        return engine.cell(row[index[k]])
+    if k in series.errors:
+        return None
+    key = row[index[series.keys[k]]]
+    if key is None or not str(key).strip():
+        return []
+    return series.points[k].get(str(key).strip(), [0.0] * len(series.starts[k]))
 
 
 async def export_csv(db: AsyncSession, ch, report: Report, supplied: dict[str, Any],
                      sort: dict | None, as_of: date | None = None) -> tuple[str, bool]:
     """CSV text (labels as headers) and whether it stopped at EXPORT_MAX_ROWS."""
     params, columns = _as_dicts(report.params), _as_dicts(report.columns)
-    if not columns:
-        columns = await describe(db, ch, report.sql, params)
+    if not _learned(columns):
+        columns = await describe(db, ch, report.sql, params, columns)
     try:
         values = engine.resolve_values(params, supplied, await _today(db, as_of))
         built = engine.build(report.sql, params, values, columns=columns,
@@ -134,14 +215,26 @@ async def export_csv(db: AsyncSession, ch, report: Report, supplied: dict[str, A
     except ReportError as e:
         raise HTTPException(422, str(e))
     result = await _execute(db, ch, built, max_limit=EXPORT_MAX_ROWS)
+    page = result.rows[:EXPORT_MAX_ROWS]
     index = {name: i for i, name in enumerate(result.columns)}
-    shown = [c for c in columns if c["k"] in index]
+    series = await _page_series(db, ch, params, values, columns, index, page, as_of)
+    shown = [c for c in columns if c["k"] in index or c["k"] in series.points]
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow([c["label"] for c in shown])
-    for r in result.rows[:EXPORT_MAX_ROWS]:
-        w.writerow(["" if (v := engine.cell(r[index[c["k"]]])) is None else v for c in shown])
+    w.writerow([engine.series_heading(c["label"], series.starts[c["k"]]) if c["k"] in series.starts
+                else c["label"] for c in shown])
+    for r in page:
+        w.writerow([_csv_value(_cell(c, r, index, series)) for c in shown])
     return buf.getvalue(), len(result.rows) >= EXPORT_MAX_ROWS
+
+
+def _csv_value(v):
+    """A sparkline's points as space-separated numbers; anything else as it is."""
+    if v is None:
+        return ""
+    if isinstance(v, list):
+        return " ".join(str(int(x)) if float(x).is_integer() else f"{x:g}" for x in v)
+    return v
 
 
 async def options(db: AsyncSession, ch, report: Report, name: str, supplied: dict[str, Any],

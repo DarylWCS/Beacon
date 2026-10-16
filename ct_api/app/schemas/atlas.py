@@ -1,5 +1,8 @@
+from datetime import date
 from typing import Any, Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.atlas.board_vars import DATE_VARIABLE
 
 
 class MetricBinding(BaseModel):
@@ -10,6 +13,8 @@ class MetricBinding(BaseModel):
     group_by: str | None = None
     # {breakdown: value}: the card shows the metric for these values only.
     filters: dict[str, str] | None = None
+    # The card ignores its board's variables (Date, Facility, ...).
+    ignore_board: bool = False
 
 
 class ReportBinding(BaseModel):
@@ -70,6 +75,48 @@ class CardResponse(BaseModel):
     report_binding: ReportBinding | None = None
 
 
+# DATE_VARIABLE anchors windows and date presets; every other key is a breakdown
+# (facility, warehouse, section, company_code, ...).
+MAX_BOARD_VARIABLES = 8
+
+
+class BoardVariable(BaseModel):
+    """A value chosen once on a board and fed to its cards. `date` ends metric windows
+    at that day and anchors report date presets; any other key is a breakdown that
+    metric cards are filtered by (where the metric offers it and the card does not set
+    it itself), report criteria of the same name take, and query cards can read as a
+    {key:String} placeholder. An empty value means "not set": live, or every value."""
+    key: str = Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=40)
+    label: str | None = Field(default=None, max_length=60)
+    value: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _date_value(self):
+        if self.value is not None and not self.value.strip():
+            self.value = None
+        if self.key == DATE_VARIABLE and self.value is not None:
+            try:
+                date.fromisoformat(self.value)
+            except ValueError:
+                raise ValueError(f"date must be YYYY-MM-DD, got {self.value!r}") from None
+        return self
+
+
+def _unique_variables(v: list[BoardVariable]) -> list[BoardVariable]:
+    keys = [x.key for x in v]
+    if len(set(keys)) != len(keys):
+        raise ValueError("each board variable can appear only once")
+    if len(v) > MAX_BOARD_VARIABLES:
+        raise ValueError(f"a board can have at most {MAX_BOARD_VARIABLES} variables")
+    return v
+
+
+class BoardVariables(BaseModel):
+    variables: list[BoardVariable] = Field(default_factory=list)
+
+    _unique = field_validator("variables")(_unique_variables)
+
+
 class BoardResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -77,7 +124,13 @@ class BoardResponse(BaseModel):
     icon: str
     position: int
     group_id: str | None = None
+    variables: list[BoardVariable] = []
     cards: list[CardResponse] = []
+
+    @field_validator("variables", mode="before")
+    @classmethod
+    def _none_is_empty(cls, v):
+        return v or []
 
 
 class BoardCreate(BaseModel):

@@ -5,6 +5,7 @@ import { Icon } from '../ui/Icon'
 import { useReportRun, useReports } from '../../hooks/useReports'
 import { exportReport, reportOptions } from '../../api/reports'
 import { formatCell, initialValues } from '../../lib/reportFormat'
+import { reportValuesWithBoard, useBoardScope, type BoardScope } from '../../lib/boardScope'
 import { useToastStore } from '../../store/toast'
 import type { ReportBinding } from '../../types/card'
 import type { ParamValue, Report, ReportSort } from '../../types/report'
@@ -13,8 +14,10 @@ const center = { height: '100%', display: 'flex', alignItems: 'center', justifyC
   fontSize: 12.5, textAlign: 'center' as const, padding: '0 16px' }
 
 /** A table card bound to a stored report. Viewers can change the criteria and the sort
- *  here; the card's saved criteria are where it starts (and what Reset returns to). */
+ *  here; the card's saved criteria, then the board's variables, are where it starts (and
+ *  what Reset returns to). */
 export function ReportCardLive({ binding }: { binding: ReportBinding }) {
+  const scope = useBoardScope()
   const reportsQ = useReports()
   const report = reportsQ.data?.find((r) => r.id === binding.report_id)
   if (reportsQ.isLoading) return <div data-testid="report-loading" style={{ ...center, color: 'var(--text-faint)' }}>Loading…</div>
@@ -23,14 +26,16 @@ export function ReportCardLive({ binding }: { binding: ReportBinding }) {
       {reportsQ.isError ? 'Reports are unavailable' : 'This report no longer exists. Connect the card to another one.'}
     </div>
   }
-  return <ReportView report={report} binding={binding} />
+  // A new board value starts the criteria again from the board.
+  return <ReportView key={JSON.stringify(scope)} report={report} binding={binding} scope={scope} />
 }
 
-function ReportView({ report, binding }: { report: Report; binding: ReportBinding }) {
-  const start = useMemo(() => initialValues(report.params, binding.params), [report.params, binding.params])
+function ReportView({ report, binding, scope }: { report: Report; binding: ReportBinding; scope: BoardScope }) {
+  const start = useMemo(() => initialValues(report.params, reportValuesWithBoard(report.params, binding.params, scope)),
+    [report.params, binding.params, scope])
   const [values, setValues] = useState<Record<string, ParamValue>>(start)
   const [sort, setSort] = useState<ReportSort | null>(binding.sort ?? report.default_sort)
-  const run = useReportRun(report.id, values, sort)
+  const run = useReportRun(report.id, values, sort, scope.asOf)
   const push = useToastStore((s) => s.push)
   const [exporting, setExporting] = useState(false)
 
@@ -41,8 +46,8 @@ function ReportView({ report, binding }: { report: Report; binding: ReportBindin
   const loadOptions = useCallback((name: string) => {
     const others = { ...valuesRef.current }
     delete others[name]
-    return reportOptions(report.id, name, others)
-  }, [report.id])
+    return reportOptions(report.id, name, others, scope.asOf)
+  }, [report.id, scope.asOf])
 
   const pages = run.data?.pages ?? []
   const columns = pages[0]?.columns ?? report.columns
@@ -61,7 +66,7 @@ function ReportView({ report, binding }: { report: Report; binding: ReportBindin
   async function doExport() {
     setExporting(true)
     try {
-      const { blob, truncatedAt } = await exportReport(report.id, { params: values, sort })
+      const { blob, truncatedAt } = await exportReport(report.id, { params: values, sort, ...(scope.asOf ? { as_of: scope.asOf } : {}) })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url

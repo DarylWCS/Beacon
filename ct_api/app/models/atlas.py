@@ -15,6 +15,9 @@ class Board(Base, TimestampMixin):
     # nullable group membership; plain column (no DB FK) so it can be added to the
     # existing table via a simple ADD COLUMN and orphaning on group delete is app-managed.
     group_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # [{key, label, value}]: values chosen on the board and fed to its cards
+    # (app/schemas/atlas.py BoardVariable).
+    variables: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
     cards: Mapped[list["Card"]] = relationship(
         back_populates="board",

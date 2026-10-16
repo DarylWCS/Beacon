@@ -89,6 +89,8 @@ export function BindMetricDialog({
     Object.entries(existing?.filters ?? {}).map(([breakdown, value]) => ({ breakdown, value })),
   )
 
+  const [followBoard, setFollowBoard] = useState(!existing?.ignore_board)
+
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
   )
@@ -159,6 +161,7 @@ export function BindMetricDialog({
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
     if (canGroup && groupBy) binding.group_by = groupBy
     if (filters.length) binding.filters = Object.fromEntries(filters.map((f) => [f.breakdown, f.value.trim()]))
+    if (!followBoard) binding.ignore_board = true
     onSubmit({ type: chartType, title, binding })
   }
 
@@ -280,6 +283,25 @@ export function BindMetricDialog({
                 Optional: show the metric for one warehouse, section or other dimension only.
               </div>
             )}
+          </div>
+        )}
+
+        <div style={row}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+            <input type="checkbox" aria-label="Follow the board's variables" checked={followBoard}
+              onChange={(e) => setFollowBoard(e.target.checked)} />
+            Follow the board's variables (Date, Facility, …)
+          </label>
+          <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4 }}>
+            A filter or grouping set here wins over the board's value for that dimension.
+          </div>
+        </div>
+
+        {chartType === 'kpi' && selectedMetric && selectedMetric.thresholds === null && (
+          <div role="note" style={{ ...row, fontSize: 12, color: 'var(--warn)', background: 'var(--warn-soft)',
+            padding: '8px 10px', borderRadius: 8 }}>
+            This metric has no red / amber / green thresholds, so the value will not be coloured.
+            Set them on the metric in ct-config (Metrics).
           </div>
         )}
 

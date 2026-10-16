@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable'
 import { Button } from '../ui/Button'
@@ -8,9 +8,11 @@ import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
+import { BoardVariablesBar } from './BoardVariablesBar'
+import { BoardScopeContext, scopeOf } from '../../lib/boardScope'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
-import type { Board as BoardT, LibraryGroup } from '../../types/board'
+import type { Board as BoardT, BoardVariable, LibraryGroup } from '../../types/board'
 import type { Card } from '../../types/card'
 
 /** The library's "Report" item (ct_api/app/atlas/seed.py, blank_report). */
@@ -18,7 +20,7 @@ export const REPORT_CARD_KEY = 'blank_report'
 
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
-  onResizeCard, onUnbindReport,
+  onResizeCard, onUnbindReport, onSetVariables,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -32,6 +34,8 @@ export function Board({
   onUnbindCard: (cardId: string) => void
   onResizeCard?: (cardId: string, span: Card['span']) => void
   onUnbindReport?: (cardId: string) => void
+  /** Saves the board's variables; without it the bar is not shown. */
+  onSetVariables?: (variables: BoardVariable[]) => void
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
@@ -40,6 +44,10 @@ export function Board({
   const addAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
   const cards = board.cards
+  const variables = useMemo(() => board.variables ?? [], [board.variables])
+  const scope = useMemo(() => scopeOf(variables), [variables])
+  const metricIds = useMemo(
+    () => [...new Set(cards.map((c) => c.metric_binding?.metric_id).filter((m): m is string => !!m))], [cards])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -67,6 +75,7 @@ export function Board({
   const refresh = (id: string) => { onRefreshCard(id); push('Refreshed just now', 'ok') }
 
   return (
+    <BoardScopeContext.Provider value={scope}>
     <div className="board-wrap">
       <div className="board-toolbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -83,6 +92,8 @@ export function Board({
           {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
         </div>
       </div>
+
+      {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
 
       <div className="board-scroll scroll">
         {cards.length === 0 ? (
@@ -124,5 +135,6 @@ export function Board({
       {connecting && <BindMetricDialogContainer card={connecting} onClose={() => setConnecting(null)} />}
       {connectingReport && <ConnectReportDialogContainer card={connectingReport} onClose={() => setConnectingReport(null)} />}
     </div>
+    </BoardScopeContext.Provider>
   )
 }

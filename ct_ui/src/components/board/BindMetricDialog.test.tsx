@@ -227,3 +227,26 @@ describe('BindMetricDialog', () => {
     })
   })
 })
+
+describe('BindMetricDialog and the board', () => {
+  it('follows the board unless told not to', () => {
+    const { onSubmit } = setup()
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    expect(screen.getByLabelText("Follow the board's variables")).toBeChecked()
+    fireEvent.click(screen.getByLabelText("Follow the board's variables"))
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding.ignore_board).toBe(true)
+  })
+
+  it('warns that a KPI on a metric without thresholds is not coloured', () => {
+    setup({ metrics: [{ ...metrics[0], thresholds: null }] })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    expect(screen.getByRole('note')).toHaveTextContent(/no red \/ amber \/ green thresholds/)
+  })
+
+  it('does not warn when the metric has thresholds', () => {
+    setup({ metrics: [{ ...metrics[0], thresholds: { red: '< 95', amber: '< 98', green: '>= 98' } }] })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+})

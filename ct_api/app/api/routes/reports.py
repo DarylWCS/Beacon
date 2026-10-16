@@ -90,21 +90,23 @@ async def preview_report(req: PreviewRequest, db: AsyncSession = Depends(get_db)
     if not definition.columns:
         definition.columns = await service.describe(db, ch, definition.sql,
                                                     [p.model_dump() for p in definition.params])
-    return await service.run(db, ch, definition, req.params, _sort(req), req.offset, req.limit)
+    return await service.run(db, ch, definition, req.params, _sort(req), req.offset, req.limit,
+                             req.as_of)
 
 
 @router.post("/{report_id}/run", response_model=RunResponse)
 async def run_report(report_id: str, req: RunRequest, db: AsyncSession = Depends(get_db),
                      owner: str = Depends(current_user), ch=Depends(get_ch_ai_query)):
     report = await service.get_visible(db, report_id, owner)
-    return await service.run(db, ch, report, req.params, _sort(req), req.offset, req.limit)
+    return await service.run(db, ch, report, req.params, _sort(req), req.offset, req.limit,
+                             req.as_of)
 
 
 @router.post("/{report_id}/export")
 async def export_report(report_id: str, req: RunRequest, db: AsyncSession = Depends(get_db),
                         owner: str = Depends(current_user), ch=Depends(get_ch_ai_query)):
     report = await service.get_visible(db, report_id, owner)
-    text, truncated = await service.export_csv(db, ch, report, req.params, _sort(req))
+    text, truncated = await service.export_csv(db, ch, report, req.params, _sort(req), req.as_of)
     headers = {"Content-Disposition": f'attachment; filename="{report.id}.csv"'}
     if truncated:
         headers["X-Report-Truncated"] = str(service.EXPORT_MAX_ROWS)
@@ -116,4 +118,4 @@ async def report_options(report_id: str, param: str, req: OptionsRequest,
                          db: AsyncSession = Depends(get_db), owner: str = Depends(current_user),
                          ch=Depends(get_ch_ai_query)):
     report = await service.get_visible(db, report_id, owner)
-    return {"values": await service.options(db, ch, report, param, req.params)}
+    return {"values": await service.options(db, ch, report, param, req.params, req.as_of)}

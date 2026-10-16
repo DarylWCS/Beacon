@@ -9,10 +9,11 @@ export function useReports() {
 }
 
 /** Pages of a report for the given criteria; "load more" fetches the next page. */
-export function useReportRun(reportId: string, params: Record<string, ParamValue>, sort: ReportSort | null) {
+export function useReportRun(reportId: string, params: Record<string, ParamValue>, sort: ReportSort | null,
+  asOf: string | null = null) {
   return useInfiniteQuery({
-    queryKey: ['report-run', reportId, params, sort],
-    queryFn: ({ pageParam }) => runReport(reportId, { params, sort, offset: pageParam }),
+    queryKey: ['report-run', reportId, params, sort, asOf],
+    queryFn: ({ pageParam }) => runReport(reportId, { params, sort, offset: pageParam, ...(asOf ? { as_of: asOf } : {}) }),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.has_more ? last.offset + last.limit : undefined),
     // Reports are not live tiles; refresh every five minutes like a query card.

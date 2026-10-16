@@ -1,6 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiClient } from '../lib/api'
+import { useBoardScope, type BoardScope } from '../lib/boardScope'
 import type { CardData, QueryBinding } from '../types/card'
+
+function boardQuery(scope: BoardScope): string {
+  const q = new URLSearchParams()
+  if (scope.asOf) q.set('as_of', scope.asOf)
+  for (const [k, v] of Object.entries(scope.values)) q.append('var', `${k}:${v}`)
+  const s = q.toString()
+  return s ? `?${s}` : ''
+}
 
 /**
  * Re-run a card's stored query on the server.
@@ -8,13 +17,15 @@ import type { CardData, QueryBinding } from '../types/card'
  * The card id rather than the SQL is the query key: the server owns the statement,
  * re-validates it on every read, and returns the result already shaped for the card's
  * type (KpiData for a kpi, LineData for a line, ...), so the caller renders it with the
- * same static component an unbound card uses.
+ * same static component an unbound card uses. The board's variables go along for the
+ * query's {name:Type} placeholders (ct_api board_query_params).
  */
 export function useCardQuery(cardId: string, binding: QueryBinding) {
   const refreshMs = (binding.refresh_s ?? 300) * 1000
+  const scope = useBoardScope()
   return useQuery({
-    queryKey: ['card-query', cardId],
-    queryFn: () => apiClient.get<CardData>(`/cards/${cardId}/query`),
+    queryKey: ['card-query', cardId, scope],
+    queryFn: () => apiClient.get<CardData>(`/cards/${cardId}/query${boardQuery(scope)}`),
     refetchInterval: refreshMs,
     staleTime: refreshMs / 2,
   })

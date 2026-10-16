@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -75,6 +75,8 @@ class RunRequest(BaseModel):
     sort: ReportSort | None = None
     offset: int = Field(default=0, ge=0)
     limit: int | None = Field(default=None, ge=1, le=1000)
+    # A Beacon board's Date: date presets ("today", "last_7_days", ...) count from it.
+    as_of: date | None = None
 
 
 class PreviewRequest(RunRequest):
@@ -95,3 +97,4 @@ class RunResponse(BaseModel):
 
 class OptionsRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
+    as_of: date | None = None

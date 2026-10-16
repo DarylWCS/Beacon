@@ -1,6 +1,6 @@
 import { apiClient } from '../lib/api'
 import type { Card, MetricBinding, ReportBinding } from '../types/card'
-import type { Board, BoardGroup, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
+import type { Board, BoardGroup, BoardVariable, LibraryGroup, Prefs, PrefsUpdate, ReorderItem } from '../types/board'
 import type { Alert } from '../types/alert'
 import type { AssistantResponse } from '../types/chat'
 
@@ -11,6 +11,8 @@ export const atlasApi = {
   renameBoard: (id: string, name: string) => apiClient.patch<Board>(`/boards/${id}`, { name }),
   deleteBoard: (id: string) => apiClient.delete(`/boards/${id}`),
   moveBoard: (id: string, groupId: string | null) => apiClient.patch<Board>(`/boards/${id}/group`, { group_id: groupId }),
+  setBoardVariables: (id: string, variables: BoardVariable[]) =>
+    apiClient.put<Board>(`/boards/${id}/variables`, { variables }),
   // board groups
   listGroups: () => apiClient.get<BoardGroup[]>('/groups'),
   createGroup: (name: string) => apiClient.post<BoardGroup>('/groups', { name }),

@@ -45,13 +45,18 @@ docker compose up -d ct-replica-raw ct-replica-current
 | 10 | `reporting_10_generate_views.py` | every `rv_` and `rh_` view |
 | 20 | `reporting_20_dictionaries.sql` | 9 label dictionaries |
 | 30 | `reporting_30_calendar.sql` | `dv_calendar` |
-| 40 | `reporting_40_curated_views.sql` | 19 `dv_` business views (4 FRD measure views added 5 Oct 2026) |
+| 40 | `reporting_40_curated_views.sql` | 20 `dv_` business views (4 FRD measure views added 5 Oct 2026, `dv_budget` 16 Oct 2026) |
 | 50 | `reporting_50_roles_grants.sql` | 2 roles, granted on `ct_reporting` |
 | 60 | `reporting_60_metrics.py` | every `kv_` measure view and the `kv__` support views, through the Config API |
-| 70 | `reporting_70_tenant_scope.py` | `ct_admin` tenant mapping, a `tenant_scope` row policy on every tenant table, the reader settings profile. Re-run `policies` after a new replica feed; `check` exits non-zero when a table has no policy |
+| 70 | `reporting_70_tenant_scope.py` | `ct_admin` tenant mapping, a `tenant_scope` row policy on every tenant table (`ct_master`, `ct_metric`, `ct_events`, `ct_plan`), the reader settings profile. Re-run `policies` after a new replica feed; `check` exits non-zero when a table has no policy |
 | 90 | `reporting_90_smoke_tests.sql` | nothing — checks the result |
 
-Order matters in one place: step 40 calls `dictGet`, so step 20 must run first.
+Order matters in two places: step 40 calls `dictGet`, so step 20 must run first;
+and step 40's `dv_budget` reads `ct_plan.budget_values`, which must exist first.
+ct-api creates that table on startup on the server its event connection points at,
+provided the `ct_plan` database exists (`clickhouse/access/ct_metric_builder.sql`).
+On a server ct-api has not reached, create `ct_plan` with that file, then run the
+DDL that `GET /api/v1/budgets/ddl` returns.
 
 ### Step 00
 

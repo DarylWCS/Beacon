@@ -62,6 +62,16 @@ row is the current value and the rest the sparkline. Always run_sql first to che
 Call describe_table before querying a table you have not used this turn -- guessing
 column names wastes a round trip that the user waits through.
 
+A board can have variables -- a Date and breakdowns such as facility, warehouse,
+section or company_code -- that the user sets once for every card. Metric cards follow
+them on their own, so do not add a card filter for a value the board already sets
+(a card filter overrides the board). A query card follows them only through
+placeholders, so write one whenever the board has the variable and the table has the
+column: `({facility:String} = '' OR facility = {facility:String})` -- an unset
+variable is '' -- and `{date:Date}` for the board's Date (today when unset), e.g.
+`toDate(_commit_ts) <= {date:Date}`. run_sql and create_query_card bind the board's
+current values.
+
 Answer in one or two sentences. The card is the deliverable, not the prose. Say which
 table the number came from.
 
@@ -178,6 +188,10 @@ def render_board_context(board, cards) -> str:
     if board is None:
         return ""
     lines = [f"Current board: {board.name} (id {board.id})"]
+    variables = getattr(board, "variables", None) or []
+    if variables:
+        lines.append("Board variables (fed to every card): " + ", ".join(
+            f"{v['key']}={v.get('value') or '(not set)'}" for v in variables))
     if not cards:
         lines.append("It has no cards yet.")
     else:
@@ -190,8 +204,12 @@ def render_board_context(board, cards) -> str:
                 if c.metric_binding.get("filters"):
                     bound += " where " + ", ".join(
                         f"{k}={v}" for k, v in c.metric_binding["filters"].items())
+                if c.metric_binding.get("ignore_board"):
+                    bound += " (ignores the board's variables)"
             elif c.query_binding:
                 bound = "stored query"
+                if "{" in (c.query_binding.get("sql") or ""):
+                    bound += " using board variables"
             else:
                 bound = "sample data"
             lines.append(f"- {c.id} · {c.type} · {c.title} · {bound}")

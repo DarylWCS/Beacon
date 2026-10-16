@@ -3,7 +3,7 @@ from datetime import date, datetime
 
 import pytest
 
-from app.api.routes.atlas_boards import board_query_params
+from app.atlas.board_vars import board_query_params, saved_values
 from app.metrics.window import anchor, parse_bucket, parse_span, window_bounds
 from app.models.metric import Metric
 from tests.test_values import SplitRecorder, _get, measure, _tenant  # noqa: F401 -- fixture
@@ -148,3 +148,10 @@ def test_query_placeholders_take_board_values():
     assert board_query_params(sql, date(2026, 10, 1), {}, today)["as_of"] == date(2026, 10, 1)
     assert board_query_params(sql, date(2027, 1, 1), {}, today)["as_of"] == today
     assert board_query_params("SELECT 1", None, {"facility": "1"}, today) == {}
+
+
+def test_saved_values_reads_the_stored_variables():
+    assert saved_values([{"key": "date", "value": "2026-10-10"}, {"key": "facility", "value": " 1 "},
+                         {"key": "warehouse", "value": None}, {"key": "date2", "value": ""}]) == (
+        date(2026, 10, 10), {"facility": "1"})
+    assert saved_values(None) == (None, {})

@@ -26,14 +26,28 @@ from sqlalchemy.orm import selectinload
 
 from app.ai.sql_guard import SqlNotAllowed, validate_sql
 from app.ai.tools import ToolContext, register
+from app.atlas.board_vars import board_query_params, saved_values
 from app.models.atlas import Board, Card
 
 MAX_CELL_CHARS = 200          # keep one runaway cell from filling the context window
 DEFAULT_REFRESH_S = 300
 
 
-async def _execute(ctx: ToolContext, sql: str):
-    return await asyncio.to_thread(ctx.ch_ai, sql, {})
+async def _board_params(ctx: ToolContext, sql: str, board: Board | None) -> dict:
+    """Values for the query's board placeholders ({facility:String}, {date:Date}, ...):
+    the board's saved variables, as a query card on it would get them."""
+    if "{" not in sql:
+        return {}
+    from app.metrics.tz import tenant_tz
+    from app.metrics.window import local_now
+
+    as_of, values = saved_values(board.variables if board else None)
+    today = local_now(await tenant_tz(ctx.db)).date()
+    return board_query_params(sql, as_of, values, today)
+
+
+async def _execute(ctx: ToolContext, sql: str, params: dict | None = None):
+    return await asyncio.to_thread(ctx.ch_ai, sql, params or {})
 
 
 def _rows_out(result) -> list[dict]:
@@ -82,8 +96,9 @@ async def run_sql(ctx: ToolContext, sql: str, purpose: str = "") -> dict:
         ctx.sql_retries += 1
         return {"error": str(e)}
 
+    board = await ctx.db.get(Board, ctx.board_id) if ctx.board_id and "{" in safe.sql else None
     try:
-        result = await _execute(ctx, safe.sql)
+        result = await _execute(ctx, safe.sql, await _board_params(ctx, safe.sql, board))
     except Exception as e:
         ctx.sql_retries += 1
         # The server's own message names the bad column or function; passing it through
@@ -146,7 +161,7 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
     # Run it once before persisting: a card that fails on first render is worse than a
     # tool error, because the user sees it and the model does not.
     try:
-        result = await _execute(ctx, safe.sql)
+        result = await _execute(ctx, safe.sql, await _board_params(ctx, safe.sql, board))
     except Exception as e:
         return {"error": f"The query failed, so no card was created: {e}"}
 
@@ -199,7 +214,10 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
     "numeric column per series; a kpi is one row, or an ordered series whose last row is "
     "the current value and the rest the sparkline. Name label/value columns only when the "
     "convention would read the result wrongly. A table card shows every returned column; "
-    "use create_table_card to control its headings.",
+    "use create_table_card to control its headings. To follow the board's variables, "
+    "use placeholders: {facility:String} etc. ('' when unset, so write "
+    "({facility:String} = '' OR facility = {facility:String})) and {date:Date} "
+    "(the board's Date, else today).",
     {
         "type": "object",
         "properties": {

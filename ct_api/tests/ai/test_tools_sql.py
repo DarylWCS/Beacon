@@ -311,3 +311,61 @@ async def test_create_query_card_table_defaults_to_every_returned_column(seeded)
     card = (await seeded.execute(select(Card))).scalar_one()
     assert [c["k"] for c in card.query_binding["columns"]] == ["task_status", "n"]
     assert card.data["rows"][0] == {"task_status": "C", "n": "220353"}
+
+
+# ------------------------------------------------------------------ board variables
+
+SQL_VARS = ("SELECT task_status, count() AS n FROM ct_master.v_scwt_task "
+            "WHERE ({facility:String} = '' OR facility = {facility:String}) "
+            "AND toDate(_commit_ts) <= {date:Date} GROUP BY 1")
+
+
+def recording_ch():
+    seen = []
+    inner = fake_ch()
+
+    def run(sql, params=None):
+        seen.append(params or {})
+        return inner(sql, params)
+    return run, seen
+
+
+@pytest.mark.asyncio
+async def test_run_sql_binds_the_board_variables(seeded):
+    from datetime import date
+    board = await seeded.get(Board, "b1")
+    board.variables = [{"key": "facility", "value": "1"}, {"key": "date", "value": "2026-10-10"},
+                       {"key": "warehouse", "value": None}]
+    await seeded.commit()
+    ch, seen = recording_ch()
+    out = await run_sql(ctx_for(seeded, ch), sql=SQL_VARS, purpose="p")
+    assert "error" not in out, out
+    assert seen[-1] == {"facility": "1", "date": date(2026, 10, 10)}
+
+
+@pytest.mark.asyncio
+async def test_create_query_card_tests_with_unset_variables_as_all(seeded):
+    from app.ai.tools.sql import create_query_card
+    ch, seen = recording_ch()
+    out = await create_query_card(ctx_for(seeded, ch), board_id="b1", title="T", type="bar", sql=SQL_VARS)
+    assert out.get("created") == "card", out
+    assert seen[-1]["facility"] == ""
+    card = await seeded.get(Card, out["card_id"])
+    assert "{facility:String}" in card.query_binding["sql"]
+
+
+@pytest.mark.asyncio
+async def test_card_query_endpoint_binds_the_viewers_values(client, seeded, monkeypatch):
+    from app.ai import ch_ai
+    seen = []
+
+    def ch(sql, params=None):
+        seen.append(params or {})
+        return fake_ch()(sql, params)
+    monkeypatch.setattr(ch_ai, "ch_ai_query", ch)
+    seeded.add(Card(id="qv", board_id="b1", key="ai_query", type="table", title="T", span=2,
+                    position=0, data={}, query_binding={"sql": SQL_VARS, "columns": []}))
+    await seeded.commit()
+    r = await client.get("/api/v1/cards/qv/query?var=facility:2&as_of=2026-10-01")
+    assert r.status_code == 200, r.text
+    assert seen[-1]["facility"] == "2" and str(seen[-1]["date"]) == "2026-10-01"

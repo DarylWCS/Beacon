@@ -9,9 +9,10 @@ from sqlalchemy.orm import selectinload
 from app.db import get_db
 from app.atlas.deps import current_user
 from app.atlas import seed
+from app.atlas.board_vars import board_query_params
 from app.models.atlas import Board, Card, BoardGroup
 from app.schemas.atlas import (
-    BoardResponse, BoardCreate, BoardUpdate, BoardVariables, MoveBoard, DATE_VARIABLE,
+    BoardResponse, BoardCreate, BoardUpdate, BoardVariables, MoveBoard,
     CardResponse, CardCreate, CardUpdate, ReorderItem, LibraryGroup,
 )
 
@@ -196,27 +197,6 @@ async def update_card(card_id: str, data: CardUpdate,
     await db.commit()
     await db.refresh(card)
     return card
-
-
-# Placeholders a query card's SQL may use for the board's Date.
-_DATE_PLACEHOLDERS = (DATE_VARIABLE, "as_of")
-
-
-def board_query_params(sql: str, as_of: date | None, variables: dict[str, str], today: date
-                       ) -> dict:
-    """Bind values for a query card's {name:Type} placeholders from its board: `date` /
-    `as_of` take the board's Date (today when it is not set), any other name the board
-    variable of that name, '' when it has no value -- so a query reads "every value"
-    with `({facility:String} = '' OR facility = {facility:String})`."""
-    from app.reports.engine import placeholders
-
-    out: dict = {}
-    for name in placeholders(sql):
-        if name in _DATE_PLACEHOLDERS:
-            out[name] = min(as_of, today) if as_of else today
-        else:
-            out[name] = variables.get(name, "")
-    return out
 
 
 @router.get("/cards/{card_id}/query")

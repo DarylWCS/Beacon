@@ -2,6 +2,8 @@ from datetime import date
 from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.atlas.board_vars import DATE_VARIABLE
+
 
 class MetricBinding(BaseModel):
     metric_id: str
@@ -73,9 +75,8 @@ class CardResponse(BaseModel):
     report_binding: ReportBinding | None = None
 
 
-# The board variable that anchors windows and date presets; every other key is a
-# breakdown (facility, warehouse, section, company_code, ...).
-DATE_VARIABLE = "date"
+# DATE_VARIABLE anchors windows and date presets; every other key is a breakdown
+# (facility, warehouse, section, company_code, ...).
 MAX_BOARD_VARIABLES = 8
 
 

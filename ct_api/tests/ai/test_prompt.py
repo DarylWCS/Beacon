@@ -224,3 +224,15 @@ def test_expired_cache_returns_nothing():
     cache = CatalogCache(ttl_s=0)
     cache.put("x")
     assert cache.get() is None
+
+
+def test_board_context_lists_the_board_variables():
+    from types import SimpleNamespace
+    from app.ai.prompt import render_board_context
+    board = SimpleNamespace(name="Ops", id="b1", variables=[
+        {"key": "facility", "value": "1"}, {"key": "date", "value": None}])
+    cards = [SimpleNamespace(id="c1", type="kpi", title="UPH", position=0, query_binding=None,
+                             metric_binding={"metric_id": "uph", "ignore_board": True})]
+    text = render_board_context(board, cards)
+    assert "Board variables (fed to every card): facility=1, date=(not set)" in text
+    assert "metric uph (ignores the board's variables)" in text

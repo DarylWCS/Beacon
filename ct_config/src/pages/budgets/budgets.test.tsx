@@ -103,8 +103,8 @@ describe('BudgetForm', () => {
     const calls = stubApi({
       ...COMMON,
       'POST /budgets': () => ({ status: 409, json: { detail: {
-        message: 'overlaps the existing month Oct 2026 budget for the whole warehouse; the two would be counted twice',
-        problems: [{ row_index: null, field: 'period_start', message: 'overlaps the existing month Oct 2026 budget for the whole warehouse; the two would be counted twice', conflicts_with: 'b1' }],
+        message: 'overlaps the existing Oct 2026 budget (month, whole warehouse); the two would be counted twice',
+        problems: [{ row_index: null, field: 'period_start', message: 'overlaps the existing Oct 2026 budget (month, whole warehouse); the two would be counted twice', conflicts_with: 'b1' }],
       } } }),
     });
     const user = userEvent.setup();

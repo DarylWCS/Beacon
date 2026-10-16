@@ -61,8 +61,9 @@ def _clash(a, b) -> bool:
 
 
 def _describe(row) -> str:
-    where = f"section {row.section_code}" if row.section_code else "the whole warehouse"
-    return f"{row.period_type} {periods.label(row.period_type, row.period_start)} for {where}"
+    """'Oct 2026 budget (month, whole warehouse)', 'w/c 12 Oct 2026 budget (week, section 03)'."""
+    where = f"section {row.section_code}" if row.section_code else "whole warehouse"
+    return f"{periods.label(row.period_type, row.period_start)} budget ({row.period_type}, {where})"
 
 
 async def validate(db: AsyncSession, rows: list[Candidate], *, editing_id: str | None = None) -> list[Problem]:
@@ -84,7 +85,7 @@ async def validate(db: AsyncSession, rows: list[Candidate], *, editing_id: str |
     for r in rows:
         if r.key() in seen:
             problems.append(Problem(row_index=r.index, field="period_start",
-                                    message=f"the same budget appears twice in this request "
+                                    message=f"the same budget appears twice in this upload "
                                             f"(also row {seen[r.key()].index})"))
         else:
             seen[r.key()] = r
@@ -107,14 +108,14 @@ async def validate(db: AsyncSession, rows: list[Candidate], *, editing_id: str |
                 if _clash(c, e):
                     problems.append(Problem(
                         row_index=c.index, field="period_start", conflicts_with=e.id,
-                        message=f"overlaps the existing {_describe(e)} budget; the two would "
-                                f"be counted twice"))
+                        message=f"overlaps the existing {_describe(e)}; the two would be "
+                                f"counted twice"))
         for i, a in enumerate(cands):
             for b in cands[i + 1:]:
                 if _clash(a, b):
                     problems.append(Problem(
                         row_index=b.index, field="period_start",
-                        message=f"overlaps row {a.index} ({_describe(a)}) in this request; "
+                        message=f"overlaps row {a.index} of this upload, the {_describe(a)}; "
                                 f"the two would be counted twice"))
     return problems
 

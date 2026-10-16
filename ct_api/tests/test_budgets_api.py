@@ -107,6 +107,19 @@ async def test_overlaps_with_a_whole_warehouse_month(client, fake, over, clash):
         assert "counted twice" in r.json()["detail"]["message"]
 
 
+async def test_overlap_messages_name_the_other_budget(client, fake):
+    assert (await _create(client)).status_code == 201
+    r = await _create(client, period_type="day", period_start="2026-10-15")
+    assert r.json()["detail"]["message"] == (
+        "overlaps the existing Oct 2026 budget (month, whole warehouse); the two would be counted twice")
+    r = await client.post(f"{URL}/bulk", params={"dry_run": True}, json={"rows": [
+        dict(MONTH, warehouse_code="02", section_code="03", period_type="week", period_start="2026-10-12"),
+        dict(MONTH, warehouse_code="02", period_type="day", period_start="2026-10-14")]})
+    assert [p["message"] for p in r.json()["problems"]] == [
+        "overlaps row 1 of this upload, the w/c 12 Oct 2026 budget (week, section 03); "
+        "the two would be counted twice"]
+
+
 async def test_two_sections_never_clash(client, fake):
     assert (await _create(client, section_code="03")).status_code == 201
     r = await _create(client, section_code="04", period_type="day", period_start="2026-10-15")

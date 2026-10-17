@@ -120,6 +120,7 @@ BLANK_DATA: dict[str, dict] = {
     # A table card is bindable to a stored query (query_binding), so switching a card
     # to this type must land on a valid empty shape rather than raising a KeyError.
     "table": {"cols": [], "rows": []},
+    "bullet": {"rows": [], "unit": ""},
 }
 
 FORM_TEMPLATES = {
@@ -163,7 +164,7 @@ LIBRARY = [
         {"key": "throughput", "label": "Warehouse throughput", "icon": "line", "desc": "Area · 30 days"},
         {"key": "invregion", "label": "Inventory by region", "icon": "bar", "desc": "Bar · on-hand"},
         {"key": "fulfilchan", "label": "Fulfillment by channel", "icon": "bar", "desc": "Bar · orders"},
-        {"key": "carriermix", "label": "Carrier mix", "icon": "donut", "desc": "Donut · share"}]},
+        ]},
     {"group": "Query results", "items": [
         {"key": "blank_report", "label": "Report", "icon": "table", "desc": "Table · pick a stored report"},
         {"key": "topskus", "label": "Top SKUs by velocity", "icon": "table", "desc": "Table · 7 days"},
@@ -210,7 +211,7 @@ ALERTS = [
 INITIAL_BOARD_SPECS = [
     {"name": "Daily operations", "icon": "home", "keys": ["otd", "fillrate", "backorders", "revtrend", "topskus", "invregion"]},
     {"name": "Fulfillment", "icon": "truck", "keys": ["cycletime", "fillrate", "throughput", "latelanes", "fulfilchan"]},
-    {"name": "Sales & revenue", "icon": "kpi", "keys": ["revenue", "revtrend", "fulfilchan", "carriermix"]},
+    {"name": "Sales & revenue", "icon": "kpi", "keys": ["revenue", "revtrend", "fulfilchan"]},
 ]
 
 

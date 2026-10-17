@@ -141,10 +141,11 @@ _COLUMNS_SCHEMA = {
 async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: str, type: str,
                              columns: list | None, shape: dict | None, subtitle: str | None,
                              refresh_s: int) -> dict:
-    from app.atlas.query_shapes import CARD_TYPES, ShapeError, shape_result
+    from app.atlas.query_shapes import OFFERED_CHART_TYPES, ShapeError, shape_result
 
-    if type not in CARD_TYPES:
-        return {"error": f"type must be one of {', '.join(CARD_TYPES)}."}
+    offered = OFFERED_CHART_TYPES + ("table",)
+    if type not in offered:
+        return {"error": f"type must be one of {', '.join(offered)}."}
     columns = columns or []
 
     board = (await ctx.db.execute(
@@ -186,8 +187,8 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
         binding["shape"] = shape
     card = Card(
         board_id=board.id, key="ai_query", type=type, title=title, subtitle=subtitle,
-        icon={"kpi": "kpi", "line": "line", "bar": "bar", "donut": "donut", "table": "table"}[type],
-        span=1 if type in ("kpi", "donut") else 2,
+        icon={"kpi": "kpi", "line": "line", "bar": "bar", "bullet": "bar", "table": "table"}[type],
+        span=1 if type == "kpi" else 2,
         position=max((c.position for c in board.cards), default=-1) + 1,
         # Seeded so the card renders immediately rather than waiting for its first refresh.
         data=data,
@@ -207,7 +208,7 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
 
 @register(
     "create_query_card",
-    "Add a card of any type (kpi, line, bar, donut, table) to a board, backed by a stored "
+    "Add a card of any type (kpi, line, bar, bullet, table) to a board, backed by a stored "
     "ClickHouse query that re-runs when the card refreshes. Use it when the data lives in "
     "a replica table rather than an event type. Run the query with run_sql first. Shape "
     "the SELECT by convention: first column the label (date/bucket/category), then one "
@@ -223,7 +224,11 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
         "properties": {
             "board_id": {"type": "string"},
             "title": {"type": "string"},
-            "type": {"type": "string", "enum": ["kpi", "line", "bar", "donut", "table"]},
+            "type": {"type": "string", "enum": ["kpi", "line", "bar", "bullet", "table"]},
+            "target_column": {"type": "string",
+                              "description": "A column holding the target per row: kpi variance, "
+                                             "line target line, bullet tick."},
+            "target_value": {"type": "number", "description": "Or a fixed target."},
             "sql": {"type": "string"},
             "label_column": {"type": "string",
                              "description": "Label / x-axis / segment-name column, if not the first."},
@@ -250,9 +255,15 @@ async def create_query_card(ctx: ToolContext, board_id: str, title: str, type: s
                             label_column: str | None = None, value_columns: list | None = None,
                             previous_column: str | None = None, unit: str | None = None,
                             good: str | None = None, subtitle: str | None = None,
-                            refresh_s: int = DEFAULT_REFRESH_S) -> dict:
+                            refresh_s: int = DEFAULT_REFRESH_S, target_column: str | None = None,
+                            target_value: float | None = None) -> dict:
     shape = {k: v for k, v in {"label": label_column, "values": value_columns,
-                               "previous": previous_column, "unit": unit, "good": good}.items() if v}
+                               "previous": previous_column, "unit": unit, "good": good,
+                               "target": target_column}.items() if v}
+    if target_value is not None:
+        shape["target_value"] = target_value
+    if type == "bar":
+        shape.update(horizontal=True, sort="desc")
     return await _create_query_card(ctx, board_id, title, sql, type, None, shape or None,
                                     subtitle, refresh_s)
 
@@ -262,7 +273,7 @@ async def create_query_card(ctx: ToolContext, board_id: str, title: str, type: s
     "Add a table card to a board, backed by a stored query that re-runs when the card "
     "refreshes. Run the query with run_sql first to check it. Give one column entry per "
     "column the query returns, in order. (create_query_card with type 'table' does the "
-    "same and also makes kpi/line/bar/donut cards.)",
+    "same and also makes kpi/line/bar/bullet cards.)",
     {
         "type": "object",
         "properties": {

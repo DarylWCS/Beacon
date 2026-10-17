@@ -99,3 +99,44 @@ def test_kpi_value_has_one_decimal_place():
     from app.atlas.query_shapes import shape_result
     out = shape_result("kpi", ["n"], [{"n": 1600.7376}], None, None)
     assert out["value"] == "1,600.7"
+
+
+# --------------------------------------------------------------------------- targets, bullet
+
+def test_kpi_with_a_target_column_shows_the_variance():
+    rows = [{"d": "2026-10-15", "picks": 90, "budget": 100}, {"d": "2026-10-16", "picks": 110, "budget": 100}]
+    out = shape_result("kpi", ["d", "picks", "budget"], rows, {"target": "budget"})
+    assert out["value"] == "110"
+    assert (out["target"], out["variance"], out["variancePct"]) == (100.0, 10.0, 10.0)
+    assert out["targetSpark"] == [100.0, 100.0] and out["spark"] == [90.0, 110.0]
+
+
+def test_kpi_with_a_fixed_target():
+    out = shape_result("kpi", ["n"], [{"n": 45}], {"target_value": 50})
+    assert (out["target"], out["variance"], out["targetLabel"]) == (50.0, -5.0, "Target")
+
+
+def test_line_draws_the_target_column_as_a_target_series():
+    rows = [{"d": "a", "picks": 1, "budget": 2}, {"d": "b", "picks": 3, "budget": 2}]
+    out = shape_result("line", ["d", "picks", "budget"], rows, {"target": "budget"})
+    assert [s.get("role") for s in out["series"]] == [None, "target"]
+    assert out["series"][1]["values"] == [2.0, 2.0]
+
+
+def test_bar_passes_orientation_sort_and_target():
+    out = shape_result("bar", ["c", "n"], [{"c": "x", "n": 1}], {"horizontal": True, "sort": "desc", "target_value": 5})
+    assert (out["horizontal"], out["sort"], out["target"]) == (True, "desc", 5.0)
+
+
+def test_bullet_rows_with_targets_and_bands():
+    rows = [{"section": "01", "picks": 80, "budget": 100}, {"section": "02", "picks": 120, "budget": None}]
+    out = shape_result("bullet", ["section", "picks", "budget"], rows,
+                       {"target": "budget", "target_value": 90, "bands": [95, 60, 70], "good": "down"})
+    assert out["lowerIsBetter"] is True
+    assert out["rows"][0] == {"label": "01", "value": 80.0, "target": 100.0, "bands": [60.0, 70.0]}
+    assert out["rows"][1]["target"] == 90.0         # no target in the row: the fixed one
+
+
+def test_a_missing_target_column_is_a_shape_error():
+    with pytest.raises(ShapeError, match="target column"):
+        shape_result("kpi", ["n"], [{"n": 1}], {"target": "budget"})

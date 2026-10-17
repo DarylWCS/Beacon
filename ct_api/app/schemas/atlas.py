@@ -1,8 +1,38 @@
 from datetime import date
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.atlas.board_vars import DATE_VARIABLE
+
+
+class TargetMetric(BaseModel):
+    """A budget or plan metric, read with the card's window, bucket, filters and board."""
+    kind: Literal["metric"]
+    metric_id: str
+
+
+class TargetThreshold(BaseModel):
+    """The number in the metric's green rule (">= 95" -> 95)."""
+    kind: Literal["threshold"]
+
+
+class TargetValue(BaseModel):
+    kind: Literal["value"]
+    value: float
+
+
+TargetSource = Annotated[TargetMetric | TargetThreshold | TargetValue, Field(discriminator="kind")]
+
+
+def target_param(t: "TargetMetric | TargetThreshold | TargetValue | None") -> str | None:
+    """The binding's target as GET /values' `target` parameter."""
+    if t is None:
+        return None
+    if t.kind == "metric":
+        return f"metric:{t.metric_id}"
+    if t.kind == "value":
+        return f"value:{t.value:g}"
+    return "threshold"
 
 
 class MetricBinding(BaseModel):
@@ -15,6 +45,12 @@ class MetricBinding(BaseModel):
     filters: dict[str, str] | None = None
     # The card ignores its board's variables (Date, Facility, ...).
     ignore_board: bool = False
+    # What the card is measured against (badge, target line, bullet tick).
+    target: TargetSource | None = None
+    # A bar card: drawn across, and in what order. Absent on cards saved before these
+    # existed, which keep the vertical, unsorted drawing.
+    horizontal: bool | None = None
+    sort: Literal["desc", "asc", "none"] | None = None
 
 
 class ReportBinding(BaseModel):
@@ -42,6 +78,11 @@ class QueryShape(BaseModel):
     delta_label: str | None = None                    # kpi
     foot: str | None = None                           # kpi footer text
     yfmt: str | None = None                           # line/bar axis format token
+    target: str | None = None                         # column holding the target per row
+    target_value: float | None = None                 # or a fixed target
+    sort: Literal["desc", "asc", "none"] | None = None  # bar
+    horizontal: bool | None = None                    # bar
+    bands: list[float] | None = None                  # bullet: up to two band boundaries
 
 
 class QueryBinding(BaseModel):
@@ -167,7 +208,7 @@ class CardCreate(BaseModel):
 
 
 class CardUpdate(BaseModel):
-    type: Literal["kpi", "line", "bar", "donut", "table"] | None = None
+    type: Literal["kpi", "line", "bar", "donut", "table", "bullet"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=4)   # columns of the 4-column board

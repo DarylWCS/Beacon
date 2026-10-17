@@ -199,7 +199,8 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
                          cache: bool = True, filters: dict[str, str] | None = None,
                          group_series: bool = False, *, scope: Scope,
                          release_db: bool = False, as_of: date | None = None,
-                         board_filters: dict[str, str] | None = None) -> dict:
+                         board_filters: dict[str, str] | None = None,
+                         target: str | None = None) -> dict:
     """Every query is limited to `scope.tenant_id`, and windows are in the tenant's zone.
     `cache` adds the query-cache SETTINGS clause; pass False for a read-only ClickHouse
     user (ct_ai), which may not change settings and gets them from its profile instead.
@@ -207,7 +208,8 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     `release_db` closes `db` once the definitions are loaded (see _metric_measures).
     `as_of` (a Beacon board's Date) ends the window at that day instead of now, and
     `board_filters` (its other variables) narrow it where the metric allows; see
-    board_filters_for."""
+    board_filters_for. `target` (`metric:<id>`, `threshold` or `value:<n>`) adds the
+    card's target and its variance; see _with_target."""
     try:
         span, bkt = parse_span(window), parse_bucket(bucket)
         n = bucket_count(span, bkt)
@@ -219,8 +221,30 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
         raise HTTPException(422, "compare must be last_year or none")
     if group_series and group_by is None:
         raise HTTPException(422, "group_series needs group_by")
+    want = parse_target(target)
 
+    # A target metric is loaded with the card's own, before the session is released.
+    target_defs, target_note = None, None
+    if want and want[0] == "metric":
+        try:
+            target_defs = await _load_metric_measures(db, want[1])
+        except HTTPException as e:
+            target_note = f"Target metric {want[1]!r}: {e.detail}"
     m, accs = await _metric_measures(db, metric, release_db)
+    args = dict(span=span, bkt=bkt, n=n, window=window, group_by=group_by, compare=compare,
+                cache=cache, filters=filters, group_series=group_series, scope=scope,
+                as_of=as_of, board_filters=board_filters)
+    out = await _evaluate(m, accs, ch, **args)
+    if want:
+        out.update(await _with_target(want, m, out, target_defs, target_note, ch, args))
+    return out
+
+
+async def _evaluate(m: Metric, accs: list[Accumulator], ch, *, span, bkt, n, window,
+                    group_by, compare, cache, filters, group_series, scope: Scope,
+                    as_of, board_filters) -> dict:
+    """One metric's values over the window: the body of compute_values, shared with the
+    target metric so both are read exactly the same way."""
     by_id = {a.id: a for a in accs}
     flt = resolve_filters(filters, accs)
     for a in accs:
@@ -248,6 +272,9 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
 
     common = {"metric": m.id, "display_name": m.display_name, "unit": m.unit,
               "window": window_info, "definition_version": m.definition_version or 1}
+    edges = thresholds.band_edges(thresholds.thresholds_for(m, tenant, _company_of(flt)))
+    if edges:
+        common["bands"] = edges
     common.update(await _freshness(ch, list(accs), tz, now))
 
     if flt:
@@ -262,6 +289,71 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     with_ly = compare == "last_year" or (compare in (None, "") and bool(m.compare_last_year))
     return {**common, **await _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt,
                                       tenant)}
+
+
+def parse_target(raw: str | None) -> tuple | None:
+    """`metric:<id>` | `threshold` | `value:<number>` -> a tuple, None for no target."""
+    if raw is None or not raw.strip():
+        return None
+    kind, _, arg = raw.strip().partition(":")
+    if kind == "threshold" and not arg:
+        return ("threshold",)
+    if kind == "metric" and arg.strip():
+        return ("metric", arg.strip())
+    if kind == "value":
+        try:
+            return ("value", float(arg))
+        except ValueError:
+            pass
+    raise HTTPException(422, f"target must be metric:<id>, threshold or value:<number>, got {raw!r}")
+
+
+def _variance(value, target) -> dict:
+    """value - target, and that as a percentage of the target (None at 0)."""
+    if value is None or target is None:
+        return {"variance": None, "variance_pct": None}
+    pct = None if target == 0 else round((value - target) / abs(target) * 100, 1)
+    return {"variance": value - target, "variance_pct": pct}
+
+
+async def _with_target(want: tuple, m: Metric, out: dict, target_defs, target_note, ch,
+                       args: dict) -> dict:
+    """The card's target: a fixed value, the number in the metric's green rule, or another
+    metric read with the card's window, bucket, filters and board variables. A target
+    that cannot be read is null with a note; it never fails the card (spec C2, C9)."""
+    company = (out.get("filters") or {}).get("company_code")
+    res: dict = {"target": None, "target_label": None, "target_note": target_note}
+    if want[0] == "value":
+        res.update(target=want[1], target_label="Target")
+    elif want[0] == "threshold":
+        rules = thresholds.thresholds_for(m, args["scope"].tenant_id, company)
+        try:
+            green = thresholds.parse_thresholds(rules).get("green")
+        except thresholds.ThresholdError:
+            green = None
+        if green is None:
+            res["target_note"] = "The metric has no green threshold to use as the target."
+        else:
+            res.update(target=green[1], target_label="Target")
+    elif target_defs is not None:
+        tm, taccs = target_defs
+        res["target_label"] = tm.display_name
+        if args["group_series"]:
+            res["target_note"] = "A line split by group has no target."
+        else:
+            try:
+                t = await _evaluate(tm, taccs, ch, **{**args, "compare": "none"})
+            except HTTPException as e:
+                res["target_note"] = f"Target {tm.display_name}: {e.detail}"
+            else:
+                if "groups" in t and "groups" in out:
+                    by_label = dict(zip(t["groups"]["labels"], t["groups"]["values"]))
+                    out["groups"]["target"] = [by_label.get(lbl) for lbl in out["groups"]["labels"]]
+                else:
+                    res["target"] = t.get("value")
+                    res["target_series"] = t.get("spark")
+    res.update(_variance(out.get("value"), res["target"]))
+    return res
 
 
 def _company_of(flt) -> str | None:

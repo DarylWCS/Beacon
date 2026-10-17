@@ -11,6 +11,11 @@ and get a line card without describing it. The output dicts are exactly the KpiD
 LineData / BarData / DonutData / TableData shapes the UI's static cards already draw, so
 a query card and a metric card render through the same components.
 
+Targets (chart-types plan): `shape.target` names a column holding the target per row,
+`shape.target_value` is a fixed one. A KPI shows the variance to it, a line draws the
+target column as a `role: "target"` series, a bar draws a target line, and a bullet
+draws a tick per row.
+
 Pure functions, no I/O: the route and the assistant tool both call `shape_result`, and
 the tests exercise it directly.
 """
@@ -19,7 +24,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-CHART_TYPES = ("kpi", "line", "bar", "donut")
+CHART_TYPES = ("kpi", "line", "bar", "donut", "bullet")
+# Offered to people and the assistant; donut still renders for cards that have it.
+OFFERED_CHART_TYPES = ("kpi", "line", "bar", "bullet")
 CARD_TYPES = CHART_TYPES + ("table",)
 
 _NUMERIC = (int, float, Decimal)
@@ -114,6 +121,27 @@ def _pct_change(cur: float, prev: float | None) -> float:
     return round((cur - prev) / abs(prev) * 100.0, 1)
 
 
+def _target_column(shape: dict, columns: list[str]) -> str | None:
+    col = shape.get("target")
+    if col and col not in columns:
+        raise ShapeError(f"Shape names target column {col!r} but the query returns: {', '.join(columns)}.")
+    return col
+
+
+def _row_target(shape: dict, col: str | None, row: dict | None) -> float | None:
+    if col and row is not None and row.get(col) is not None:
+        return _num(row.get(col))
+    v = shape.get("target_value")
+    return None if v is None else float(v)
+
+
+def _variance(value: float, target: float | None) -> dict:
+    if target is None:
+        return {}
+    pct = None if target == 0 else round((value - target) / abs(target) * 100, 1)
+    return {"target": target, "variance": value - target, "variancePct": pct}
+
+
 def shape_result(card_type: str, columns: list[str], rows: list[dict],
                  shape: dict | None = None, columns_meta: list[dict] | None = None) -> dict:
     """Turn (columns, rows) into the data dict for `card_type`.
@@ -132,7 +160,11 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
         return {"cols": cols,
                 "rows": [{c["k"]: _text(r.get(c["k"])) for c in cols} for r in rows]}
 
+    target_col = _target_column(shape, columns)
     label, values = resolve_shape(columns, rows, shape, card_type)
+    # The target column is drawn as the target, not as one more series.
+    if target_col and not shape.get("values"):
+        values = [c for c in values if c != target_col]
     if not values:
         raise ShapeError(f"A {card_type} card needs at least one numeric column; the query returns: "
                          f"{', '.join(columns)}.")
@@ -156,7 +188,7 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
             delta_label = "vs previous"
         else:
             previous, delta_label = None, ""
-        return {
+        out = {
             "value": _fmt_value(current),
             "unit": shape.get("unit", ""),
             "delta": _pct_change(current, previous),
@@ -165,6 +197,13 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
             "good": shape.get("good", "up"),
             "foot": shape.get("foot") or names.get(first, first),
         }
+        target = _row_target(shape, target_col, rows[-1])
+        if target is not None:
+            out.update(_variance(current, target))
+            out["targetLabel"] = names.get(target_col, "Target") if target_col else "Target"
+            if target_col and len(rows) > 1:
+                out["targetSpark"] = [_num(r.get(target_col)) for r in rows]
+        return out
 
     labels = [_text(r.get(label)) if label else str(i + 1) for i, r in enumerate(rows)]
 
@@ -175,12 +214,31 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
                         **({"accent": True} if i == 0 else {})}
                        for i, c in enumerate(values)],
         }
+        if target_col:
+            out["series"].append({"name": names.get(target_col, "Target"), "role": "target", "dashed": True,
+                                  "values": [_num(r.get(target_col)) for r in rows]})
         if shape.get("yfmt"):
             out["yfmt"] = shape["yfmt"]
         return out
 
     if card_type == "bar":
         out = {"labels": labels, "values": [_num(r.get(first)) for r in rows]}
+        if shape.get("yfmt"):
+            out["yfmt"] = shape["yfmt"]
+        for k in ("horizontal", "sort"):
+            if shape.get(k) is not None:
+                out[k] = shape[k]
+        if shape.get("target_value") is not None:
+            out["target"] = float(shape["target_value"])
+        return out
+
+    if card_type == "bullet":
+        bands = sorted(float(b) for b in (shape.get("bands") or []))[:2]
+        out = {"unit": shape.get("unit", ""), "lowerIsBetter": shape.get("good") == "down",
+               "rows": [{"label": labels[i], "value": _num(r.get(first)),
+                         "target": _row_target(shape, target_col, r),
+                         **({"bands": bands} if bands else {})}
+                        for i, r in enumerate(rows)]}
         if shape.get("yfmt"):
             out["yfmt"] = shape["yfmt"]
         return out

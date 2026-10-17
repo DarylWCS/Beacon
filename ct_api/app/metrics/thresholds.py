@@ -77,3 +77,13 @@ def evaluate(value: float | None, thresholds: dict | None) -> str | None:
         if band in rules and _holds(rules[band][0], float(value), rules[band][1]):
             return band
     return None
+
+
+def band_edges(thresholds: dict | None) -> list[float]:
+    """The boundaries a bullet chart draws its bands at: the numbers in the red and amber
+    rules, low to high. Empty when there are none or a rule no longer parses."""
+    try:
+        rules = parse_thresholds(thresholds)
+    except ThresholdError:
+        return []
+    return sorted({rules[b][1] for b in ("red", "amber") if b in rules})

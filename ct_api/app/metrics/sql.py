@@ -147,9 +147,11 @@ def build_series_sql(view: str, acc_type: str, bucket: Bucket, start, end, *,
     if is_snapshot:
         inner = (f"SELECT {b} AS b, bucket_date AS bd, {value} AS v FROM {v} WHERE {where} "
                  f"GROUP BY b, bd")
-        head = f"SELECT b, argMax(v, bd) AS v FROM ({inner})\nGROUP BY b"
+        head = f"SELECT b, argMax(v, bd) AS v, count() AS r FROM ({inner})\nGROUP BY b"
     else:
-        head = f"SELECT {b} AS b, {value} AS v\nFROM {v}\nWHERE {where}\nGROUP BY b"
+        # r: source rows in the bucket. WITH FILL gives a filled bucket r = 0, which is how
+        # a card tells "no data" from a real zero (has_data; a heatmap hatches it).
+        head = f"SELECT {b} AS b, {value} AS v, count() AS r\nFROM {v}\nWHERE {where}\nGROUP BY b"
     sql = (f"{head}\nORDER BY b WITH FILL\n"
            f"  FROM {fill_from}\n  TO {{end:DateTime}} STEP {step}")
     return _cached(sql, cache), {"start": start, "end": end, **fp}

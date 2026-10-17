@@ -194,14 +194,30 @@ async def update_card(card_id: str, data: CardUpdate,
         card.query_binding = data.query_binding.model_dump() if data.query_binding else None
     if "report_binding" in data.model_fields_set:
         card.report_binding = data.report_binding.model_dump() if data.report_binding else None
+    _check_binding_fits_type(card.type, card.metric_binding)
     await db.commit()
     await db.refresh(card)
     return card
 
 
+def _check_binding_fits_type(card_type: str, binding: dict | None) -> None:
+    """A metric binding the card type cannot draw is refused rather than saved: a heatmap's
+    two axes are time, so it takes no group_by; a stacked bar's segments are its groups."""
+    if not binding:
+        return
+    if card_type == "heatmap" and binding.get("group_by"):
+        raise HTTPException(422, "A heatmap's axes are hour of day and day, so it cannot be grouped; "
+                                 "filter it instead.")
+    if card_type == "heatmap" and binding.get("bucket") != "1h":
+        raise HTTPException(422, "A heatmap needs hourly buckets (bucket 1h).")
+    if card_type == "stacked_bar" and not binding.get("group_by"):
+        raise HTTPException(422, "A stacked bar needs group_by: its segments are the groups.")
+
+
 @router.get("/cards/{card_id}/query")
 async def run_card_query(card_id: str, as_of: date | None = None,
                          var: list[str] = Query(default=[]),
+                         only: str | None = Query(default=None, pattern="^(breached|all)$"),
                          db: AsyncSession = Depends(get_db),
                          owner: str = Depends(current_user)):
     """Execute a card's stored query and return it shaped for the card's type.
@@ -259,7 +275,8 @@ async def run_card_query(card_id: str, as_of: date | None = None,
     rows = [dict(zip(result.columns, row)) for row in result.rows]
     try:
         return shape_result(card_type, list(result.columns), rows,
-                            binding.get("shape"), binding.get("columns"))
+                            binding.get("shape"), binding.get("columns"),
+                            only=only or binding.get("only"))
     except ShapeError as e:
         raise HTTPException(422, f"The stored query no longer fits a {card_type} card: {e}")
 

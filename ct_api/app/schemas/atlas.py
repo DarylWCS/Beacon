@@ -57,6 +57,16 @@ class ReportBinding(BaseModel):
     report_id: str
     params: dict[str, Any] = Field(default_factory=dict)
     sort: dict[str, str] | None = None        # {column, dir}
+    # An exception table: the report column holding red / amber / green, and whether the
+    # card shows only the breached (red and amber) rows.
+    rag_column: str | None = None
+    only: Literal["breached", "all"] | None = None
+
+    @model_validator(mode="after")
+    def _only_needs_a_rag_column(self):
+        if self.only == "breached" and not self.rag_column:
+            raise ValueError("only='breached' needs rag_column: the column that says which rows are breached")
+        return self
 
 
 class TableCol(BaseModel):
@@ -83,6 +93,8 @@ class QueryShape(BaseModel):
     sort: Literal["desc", "asc", "none"] | None = None  # bar
     horizontal: bool | None = None                    # bar
     bands: list[float] | None = None                  # bullet: up to two band boundaries
+    column: str | None = None                         # heatmap: the column-axis column
+    rag: str | None = None                            # table: a column holding red/amber/green
 
 
 class QueryBinding(BaseModel):
@@ -98,6 +110,8 @@ class QueryBinding(BaseModel):
     columns: list[TableCol] = Field(default_factory=list)
     shape: QueryShape | None = None
     refresh_s: int = 300
+    # A table with shape.rag: "breached" shows only red and amber rows.
+    only: Literal["breached", "all"] | None = None
 
 
 class CardResponse(BaseModel):
@@ -208,7 +222,7 @@ class CardCreate(BaseModel):
 
 
 class CardUpdate(BaseModel):
-    type: Literal["kpi", "line", "bar", "donut", "table", "bullet"] | None = None
+    type: Literal["kpi", "line", "bar", "donut", "table", "bullet", "heatmap", "stacked_bar"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=4)   # columns of the 4-column board

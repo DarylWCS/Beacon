@@ -24,9 +24,13 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-CHART_TYPES = ("kpi", "line", "bar", "donut", "bullet")
+CHART_TYPES = ("kpi", "line", "bar", "donut", "bullet", "heatmap", "stacked_bar")
 # Offered to people and the assistant; donut still renders for cards that have it.
-OFFERED_CHART_TYPES = ("kpi", "line", "bar", "bullet")
+OFFERED_CHART_TYPES = ("kpi", "line", "bar", "bullet", "heatmap", "stacked_bar")
+# A stacked bar draws this many named segments; later columns fold into "Other" (plan C13).
+STACK_TOP = 5
+RAG_ORDER = {"red": 0, "amber": 1, "green": 2}
+BREACHED = ("red", "amber")
 CARD_TYPES = CHART_TYPES + ("table",)
 
 _NUMERIC = (int, float, Decimal)
@@ -142,8 +146,37 @@ def _variance(value: float, target: float | None) -> dict:
     return {"target": target, "variance": value - target, "variancePct": pct}
 
 
+def _rag_of(v) -> str | None:
+    t = _text(v).strip().lower()
+    return t if t in RAG_ORDER else None
+
+
+def _table(columns: list[str], rows: list[dict], shape: dict, columns_meta: list[dict] | None,
+           only: str | None) -> dict:
+    """A table; with shape.rag an exception table: that column drawn as a RAG dot, red
+    first, and with only='breached' just the red and amber rows (the rest counted)."""
+    cols = [dict(c) for c in (columns_meta or [{"k": c, "label": c} for c in columns])]
+    rag = shape.get("rag")
+    if rag and rag not in columns:
+        raise ShapeError(f"Shape names rag column {rag!r} but the query returns: {', '.join(columns)}.")
+    out: dict = {}
+    if rag:
+        for c in cols:
+            if c["k"] == rag:
+                c["type"] = "rag"
+        rows = sorted(rows, key=lambda r: RAG_ORDER.get(_rag_of(r.get(rag)) or "", 3))
+        out["only"] = only or "all"
+        if only == "breached":
+            shown = [r for r in rows if _rag_of(r.get(rag)) in BREACHED]
+            out["hiddenCount"] = len(rows) - len(shown)
+            rows = shown
+    out.update(cols=cols, rows=[{c["k"]: _text(r.get(c["k"])) for c in cols} for r in rows])
+    return out
+
+
 def shape_result(card_type: str, columns: list[str], rows: list[dict],
-                 shape: dict | None = None, columns_meta: list[dict] | None = None) -> dict:
+                 shape: dict | None = None, columns_meta: list[dict] | None = None,
+                 only: str | None = None) -> dict:
     """Turn (columns, rows) into the data dict for `card_type`.
 
     `rows` are dicts keyed by result column name with native values (numbers, dates,
@@ -156,9 +189,10 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
     names = _labels_for(columns_meta)
 
     if card_type == "table":
-        cols = columns_meta or [{"k": c, "label": c} for c in columns]
-        return {"cols": cols,
-                "rows": [{c["k"]: _text(r.get(c["k"])) for c in cols} for r in rows]}
+        return _table(columns, rows, shape, columns_meta, only)
+
+    if card_type == "heatmap":
+        return _heatmap(columns, rows, shape)
 
     target_col = _target_column(shape, columns)
     label, values = resolve_shape(columns, rows, shape, card_type)
@@ -232,6 +266,19 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
             out["target"] = float(shape["target_value"])
         return out
 
+    if card_type == "stacked_bar":
+        named, rest = values[:STACK_TOP], values[STACK_TOP:]
+        series = [{"name": names.get(c, c), "values": [_num(r.get(c)) for r in rows]} for c in named]
+        if rest:
+            series.append({"name": "Other", "other": True,
+                           "values": [sum(_num(r.get(c)) for c in rest) for r in rows]})
+        out = {"labels": labels, "series": series, "unit": shape.get("unit", "")}
+        if shape.get("horizontal"):
+            out["horizontal"] = True
+        if shape.get("yfmt"):
+            out["yfmt"] = shape["yfmt"]
+        return out
+
     if card_type == "bullet":
         bands = sorted(float(b) for b in (shape.get("bands") or []))[:2]
         out = {"unit": shape.get("unit", ""), "lowerIsBetter": shape.get("good") == "down",
@@ -245,3 +292,36 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
 
     # donut
     return {"segments": [{"name": labels[i], "value": _num(r.get(first))} for i, r in enumerate(rows)]}
+
+
+def _heatmap(columns: list[str], rows: list[dict], shape: dict) -> dict:
+    """shape.label is the row axis, shape.column the column axis, the first other numeric
+    column the value. Axes are in order of first appearance: the SQL's ORDER BY decides.
+    A missing (row, column) pair is null, drawn hatched."""
+    row_col, col_col = shape.get("label"), shape.get("column")
+    if not row_col or not col_col:
+        raise ShapeError("A heatmap needs shape.label (rows) and shape.column (columns).")
+    for c in (row_col, col_col):
+        if c not in columns:
+            raise ShapeError(f"Shape names column {c!r} but the query returns: {', '.join(columns)}.")
+    values = [c for c in (shape.get("values") or _numeric_columns(columns, rows)) if c not in (row_col, col_col)]
+    if not values and rows:
+        raise ShapeError(f"A heatmap needs a numeric value column; the query returns: {', '.join(columns)}.")
+    ys: list[str] = []
+    xs: list[str] = []
+    cells: dict[tuple[str, str], float] = {}
+    for r in rows:
+        y, x = _text(r.get(row_col)), _text(r.get(col_col))
+        if y not in ys:
+            ys.append(y)
+        if x not in xs:
+            xs.append(x)
+        if values and r.get(values[0]) is not None:
+            cells[(y, x)] = _num(r.get(values[0]))
+    out = {"rows": ys, "cols": xs, "values": [[cells.get((y, x)) for x in xs] for y in ys],
+           "unit": shape.get("unit", ""), "lowerIsBetter": shape.get("good") == "down"}
+    if shape.get("target_value") is not None:
+        out["target"] = float(shape["target_value"])
+    if shape.get("yfmt"):
+        out["yfmt"] = shape["yfmt"]
+    return out

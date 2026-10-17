@@ -30,10 +30,10 @@ from app.models.metric import Metric
 SUPPORTED_TYPES = ("COUNT", "SUM", "AVG", "MIN", "MAX", "LAST", "DISTINCT")
 VALUE_TYPES = ("SUM", "AVG", "MIN", "MAX")
 # Donut is no longer offered (chart-types plan C7); existing donut cards still render.
-CHART_TYPES = ("kpi", "line", "bar", "bullet")
-GROUPED_TYPES = ("bar",)
+CHART_TYPES = ("kpi", "line", "bar", "bullet", "heatmap", "stacked_bar")
+GROUPED_TYPES = ("bar", "stacked_bar")
 # A line may also take group_by (one line per group), and a bullet (one row per group).
-SPLITTABLE_TYPES = ("bar", "line", "bullet")
+SPLITTABLE_TYPES = ("bar", "line", "bullet", "stacked_bar")
 
 FILTERS_SCHEMA = {
     "type": "array",
@@ -390,9 +390,12 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
 
 @register(
     "bind_card",
-    "Add a chart card to a board, bound to a metric. Use for kpi, line, bar and bullet. "
-    "bar needs group_by (drawn across, sorted largest first); a line may take it (one line "
-    "per group), and a bullet (one row per group); kpi must not. filters narrows any card "
+    "Add a chart card to a board, bound to a metric. Use for kpi, line, bar, bullet, heatmap "
+    "and stacked_bar. bar needs group_by (drawn across, sorted largest first); a line may "
+    "take it (one line per group), and a bullet (one row per group); kpi must not. "
+    "stacked_bar needs group_by and a metric that is a count or sum (its groups must add "
+    "up); it shows the top 5 groups and Other. heatmap is hour of day x day: bucket 1h, a "
+    "window of whole days (7d), no group_by. filters narrows any card "
     "to breakdown values. target_metric_id measures the card against another metric (a "
     "budget or plan), read the same way: a kpi shows the variance, a line a target line, "
     "a bullet a target tick.",
@@ -431,7 +434,10 @@ async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
         return {"error": f"A {type} card needs group_by — the dimension to break the "
                          f"metric down by."}
     if type not in SPLITTABLE_TYPES and group_by:
-        return {"error": f"A {type} card is a single value; remove group_by."}
+        return {"error": f"A {type} card is a single value; remove group_by."
+                if type != "heatmap" else "A heatmap's axes are hour and day; remove group_by."}
+    if type == "heatmap" and (bucket != "1h" or not window.endswith("d")):
+        return {"error": "A heatmap needs bucket 1h and a window of whole days, e.g. 7d."}
     flt = _filters_dict(filters)
     if flt and len(flt) != len(filters):
         return {"error": "Each breakdown can be filtered only once."}
@@ -463,7 +469,8 @@ async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
 
     card = Card(
         board_id=board.id, key="ai_metric", type=type, title=title, subtitle=subtitle,
-        icon={"kpi": "kpi", "line": "line", "bar": "bar", "bullet": "bar"}[type],
+        icon={"kpi": "kpi", "line": "line", "bar": "bar", "bullet": "feed", "heatmap": "grid",
+              "stacked_bar": "layers"}[type],
         span=1 if type == "kpi" else 2,
         position=max((c.position for c in board.cards), default=-1) + 1,
         data=seed.BLANK_DATA.get(type, {}),

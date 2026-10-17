@@ -121,6 +121,8 @@ BLANK_DATA: dict[str, dict] = {
     # to this type must land on a valid empty shape rather than raising a KeyError.
     "table": {"cols": [], "rows": []},
     "bullet": {"rows": [], "unit": ""},
+    "heatmap": {"rows": [], "cols": [], "values": [], "unit": ""},
+    "stacked_bar": {"labels": [], "series": [], "unit": ""},
 }
 
 FORM_TEMPLATES = {

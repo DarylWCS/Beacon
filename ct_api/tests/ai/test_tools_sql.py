@@ -369,3 +369,25 @@ async def test_card_query_endpoint_binds_the_viewers_values(client, seeded, monk
     r = await client.get("/api/v1/cards/qv/query?var=facility:2&as_of=2026-10-01")
     assert r.status_code == 200, r.text
     assert seen[-1]["facility"] == "2" and str(seen[-1]["date"]) == "2026-10-01"
+
+
+@pytest.mark.asyncio
+async def test_a_query_table_with_a_rag_column_starts_breached_only(seeded):
+    from app.ai.tools.sql import create_query_card
+    ch = fake_ch(rows=[("red", 2), ("green", 9)], columns=("task_status", "n"))
+    out = await create_query_card(ctx_for(seeded, ch), board_id="b1", title="Breaches", type="table",
+                                  sql=SQL_OK, rag_column="task_status")
+    card = await seeded.get(Card, out["card_id"])
+    assert card.query_binding["only"] == "breached" and card.query_binding["shape"]["rag"] == "task_status"
+    assert card.data["hiddenCount"] == 1
+
+
+@pytest.mark.asyncio
+async def test_create_query_card_offers_heatmap_and_stacked_bar_not_donut(seeded):
+    from app.ai.tools.sql import create_query_card
+    ch = fake_ch(rows=[("06:00", "Mon", 4)], columns=("hour", "day", "n"))
+    out = await create_query_card(ctx_for(seeded, ch), board_id="b1", title="Heat", type="heatmap",
+                                  sql=SQL_OK, label_column="hour", column_column="day")
+    assert out.get("created") == "card", out
+    out = await create_query_card(ctx_for(seeded), board_id="b1", title="D", type="donut", sql=SQL_OK)
+    assert "error" in out

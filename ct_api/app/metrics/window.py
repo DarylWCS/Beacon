@@ -207,6 +207,15 @@ def to_spark(rows: list[tuple], n: int) -> list[float]:
     return [0.0] * (n - len(vals)) + vals
 
 
+def to_has_data(rows: list[tuple], n: int) -> list[bool]:
+    """Whether each bucket had source rows, aligned like to_spark. A row without the count
+    column (an older query shape) counts as data."""
+    vals = [bool(r[2]) if len(r) > 2 else True for r in rows]
+    if len(vals) >= n:
+        return vals[-n:]
+    return [False] * (n - len(vals)) + vals
+
+
 def pct_change(cur: float | None, prev: float | None) -> float | None:
     if cur is None or prev is None or prev == 0:
         return None

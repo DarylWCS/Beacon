@@ -152,9 +152,9 @@ async def test_card_binding_round_trips_and_duplicates(client, fake, db_session)
     await db_session.commit()
     binding = {"report_id": "shipments", "params": {"wh": "02"}, "sort": {"column": "cases", "dir": "desc"}}
     r = await client.patch("/api/v1/cards/c2", json={"report_binding": binding})
-    assert r.status_code == 200 and r.json()["report_binding"] == binding
+    assert r.status_code == 200 and r.json()["report_binding"] == {**binding, "rag_column": None, "only": None}
     dup = (await client.post("/api/v1/cards/c2/duplicate")).json()
-    assert dup["report_binding"] == binding
+    assert dup["report_binding"] == {**binding, "rag_column": None, "only": None}
 
 
 @pytest.mark.asyncio

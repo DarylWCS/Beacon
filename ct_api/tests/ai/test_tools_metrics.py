@@ -342,3 +342,19 @@ async def test_bind_card_bar_is_across_and_sorted_and_takes_a_target(seeded):
     bad = await bind_card(ctx_for(seeded), board_id="b1", type="kpi", title="K", metric_id="picks",
                           window="24h", bucket="1h", target_metric_id="nope")
     assert "Unknown target metric" in bad["error"]
+
+
+@pytest.mark.asyncio
+async def test_bind_card_heatmap_and_stacked_bar_rules(seeded):
+    ok = await bind_card(ctx_for(seeded), board_id="b1", type="heatmap", title="H", metric_id="picks",
+                         window="7d", bucket="1h")
+    assert ok.get("card_id"), ok
+    grouped = await bind_card(ctx_for(seeded), board_id="b1", type="heatmap", title="H", metric_id="picks",
+                              window="7d", bucket="1h", group_by="warehouse")
+    assert "hour and day" in grouped["error"]
+    daily = await bind_card(ctx_for(seeded), board_id="b1", type="heatmap", title="H", metric_id="picks",
+                            window="7d", bucket="1d")
+    assert "bucket 1h" in daily["error"]
+    stack = await bind_card(ctx_for(seeded), board_id="b1", type="stacked_bar", title="S", metric_id="picks",
+                            window="7d", bucket="1d")
+    assert "group_by" in stack["error"]

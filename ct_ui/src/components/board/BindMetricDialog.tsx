@@ -4,15 +4,26 @@ import { Button } from '../ui/Button'
 import { WINDOW_PRESETS, bucketFitsDetail, isValidCustomWindow } from '../../lib/windowPresets'
 import { slugify } from '../../lib/slug'
 import { groupableFields } from '../../lib/groupable'
-import type { Card, MetricBinding } from '../../types/card'
+import type { Card, MetricBinding, TargetSource } from '../../types/card'
 import type { MetricSummary, NewMetric } from '../../api/metrics'
 import type { AccumulatorSummary } from '../../api/accumulators'
 
 const NEW = '__new__'
 
-const CHART_TYPES = ['kpi', 'line', 'bar', 'donut'] as const
+const CHART_TYPES = ['kpi', 'line', 'bar', 'bullet', 'donut'] as const
 type ChartType = (typeof CHART_TYPES)[number]
-const CHART_TYPE_LABELS: Record<ChartType, string> = { kpi: 'KPI', line: 'Line', bar: 'Bar', donut: 'Donut' }
+const CHART_TYPE_LABELS: Record<ChartType, string> = {
+  kpi: 'KPI', line: 'Line', bar: 'Bar', bullet: 'Bullet (actual vs target)', donut: 'Donut',
+}
+/** Donut is no longer offered; a card that already is one can still be re-bound. */
+const offeredTypes = (current: string) => CHART_TYPES.filter((t) => t !== 'donut' || current === 'donut')
+
+type TargetKind = 'none' | TargetSource['kind']
+const DETAIL_ORDER = ['1m', '15m', '1h', '1d']
+/** Whether a metric at `detail` can be read at `bucket` (a daily budget cannot be hourly). */
+function fitsBucket(detail: string | null | undefined, bucket: string): boolean {
+  return bucketFitsDetail(bucket, detail ?? null) || !DETAIL_ORDER.includes(detail ?? '')
+}
 
 type FilterRow = { breakdown: string; value: string }
 
@@ -90,6 +101,12 @@ export function BindMetricDialog({
   )
 
   const [followBoard, setFollowBoard] = useState(!existing?.ignore_board)
+  const [targetKind, setTargetKind] = useState<TargetKind>(existing?.target?.kind ?? 'none')
+  const [targetMetric, setTargetMetric] = useState(existing?.target?.kind === 'metric' ? existing.target.metric_id : '')
+  const [targetValue, setTargetValue] = useState(existing?.target?.kind === 'value' ? String(existing.target.value) : '')
+  // A bar saved from here is drawn across and sorted unless the card says otherwise.
+  const [horizontal, setHorizontal] = useState(existing?.horizontal ?? true)
+  const [sort, setSort] = useState<'desc' | 'asc' | 'none'>(existing?.sort ?? 'desc')
 
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
@@ -109,8 +126,8 @@ export function BindMetricDialog({
   const hiddenPresets = WINDOW_PRESETS.length - presets.length
   const customOk = !isCustom || (isValidCustomWindow(cw, cb) && bucketFitsDetail(cb, detailLevel))
   const needsGroup = chartType === 'bar' || chartType === 'donut'
-  // A line may split into one line per group; it does not have to.
-  const canGroup = needsGroup || chartType === 'line'
+  // A line may split into one line per group, and a bullet into one row per group.
+  const canGroup = needsGroup || chartType === 'line' || chartType === 'bullet'
   const selectedMetric = allMetrics.find((mm) => mm.id === metricId)
   // The API lists the breakdowns every measure of the metric shares; an older API does
   // not, so fall back to the event-field intersection worked out here.
@@ -123,7 +140,15 @@ export function BindMetricDialog({
   const filtersOk = filters.every((f) => f.breakdown !== '' && f.value.trim() !== '' && breakdowns.includes(f.breakdown))
     && filtered.size === filters.length
   const groupOk = groupBy === '' ? !needsGroup : groupOptions.includes(groupBy)
-  const canConnect = !isNew && metricId !== '' && customOk && !busy && filtersOk && (!canGroup || groupOk)
+  const resolvedBucket = isCustom ? cb : (presets.find((p) => p.window === preset)?.bucket ?? '1h')
+  const canTarget = chartType !== 'donut'
+  const hasGreen = !!selectedMetric?.thresholds?.green?.trim()
+  const targetChoice = allMetrics.find((mm) => mm.id === targetMetric)
+  const targetTooCoarse = targetKind === 'metric' && !!targetChoice && !fitsBucket(targetChoice.detail_level, resolvedBucket)
+  const targetOk = !canTarget || targetKind === 'none' || targetKind === 'threshold'
+    || (targetKind === 'metric' && targetMetric !== '')
+    || (targetKind === 'value' && targetValue.trim() !== '' && Number.isFinite(Number(targetValue)))
+  const canConnect = !isNew && metricId !== '' && customOk && !busy && filtersOk && (!canGroup || groupOk) && targetOk
 
   function selectMetric(id: string) {
     setMetricId(id)
@@ -157,11 +182,14 @@ export function BindMetricDialog({
 
   function connect() {
     const resolvedWindow = isCustom ? cw : preset
-    const resolvedBucket = isCustom ? cb : (presets.find((p) => p.window === preset)?.bucket ?? '1h')
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
     if (canGroup && groupBy) binding.group_by = groupBy
     if (filters.length) binding.filters = Object.fromEntries(filters.map((f) => [f.breakdown, f.value.trim()]))
     if (!followBoard) binding.ignore_board = true
+    if (canTarget && targetKind === 'metric') binding.target = { kind: 'metric', metric_id: targetMetric }
+    if (canTarget && targetKind === 'threshold') binding.target = { kind: 'threshold' }
+    if (canTarget && targetKind === 'value') binding.target = { kind: 'value', value: Number(targetValue) }
+    if (chartType === 'bar') { binding.horizontal = horizontal; binding.sort = sort }
     onSubmit({ type: chartType, title, binding })
   }
 
@@ -176,7 +204,7 @@ export function BindMetricDialog({
           <label style={label} htmlFor="bm-charttype">Chart type</label>
           <select id="bm-charttype" aria-label="Chart type" style={field} value={chartType}
             onChange={(e) => { setChartType(e.target.value as ChartType); setGroupBy('') }}>
-            {CHART_TYPES.map((t) => <option key={t} value={t}>{CHART_TYPE_LABELS[t]}</option>)}
+            {offeredTypes(card.type).map((t) => <option key={t} value={t}>{CHART_TYPE_LABELS[t]}</option>)}
           </select>
         </div>
         <div style={row}>
@@ -244,7 +272,7 @@ export function BindMetricDialog({
 
         {canGroup && (
           <div style={row}>
-            <label style={label} htmlFor="bm-group">{needsGroup ? 'Group by' : 'One line per'}</label>
+            <label style={label} htmlFor="bm-group">{needsGroup ? 'Group by' : chartType === 'bullet' ? 'One row per' : 'One line per'}</label>
             {groupOptions.length === 0 ? (
               <>
                 <select id="bm-group" aria-label="Group by" style={field} value="" disabled>
@@ -257,7 +285,7 @@ export function BindMetricDialog({
                 onChange={(e) => setGroupBy(e.target.value)}>
                 {needsGroup
                   ? <option value="" disabled>Choose a dimension…</option>
-                  : <option value="">Nothing — a single line</option>}
+                  : <option value="">{chartType === 'bullet' ? 'Nothing — a single row' : 'Nothing — a single line'}</option>}
                 {groupOptions.map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
             )}
@@ -281,6 +309,50 @@ export function BindMetricDialog({
             {filters.length === 0 && (
               <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 5 }}>
                 Optional: show the metric for one warehouse, section or other dimension only.
+              </div>
+            )}
+          </div>
+        )}
+
+        {chartType === 'bar' && (
+          <div style={{ ...row, display: 'flex', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer', flex: 1 }}>
+              <input type="checkbox" aria-label="Draw across" checked={horizontal} onChange={(e) => setHorizontal(e.target.checked)} />
+              Draw across (full labels)
+            </label>
+            <select aria-label="Sort" style={{ ...field, flex: 1 }} value={sort} onChange={(e) => setSort(e.target.value as typeof sort)}>
+              <option value="desc">Largest first</option>
+              <option value="asc">Smallest first</option>
+              <option value="none">As returned</option>
+            </select>
+          </div>
+        )}
+
+        {canTarget && selectedMetric && (
+          <div style={row}>
+            <label style={label} htmlFor="bm-target">Target</label>
+            <select id="bm-target" aria-label="Target" style={field} value={targetKind}
+              onChange={(e) => setTargetKind(e.target.value as TargetKind)}>
+              <option value="none">None</option>
+              <option value="metric">Another metric (a budget or plan)</option>
+              <option value="threshold" disabled={!hasGreen}>The green threshold{hasGreen ? ` (${selectedMetric.thresholds!.green})` : ' — none set'}</option>
+              <option value="value">A fixed number</option>
+            </select>
+            {targetKind === 'metric' && (
+              <select aria-label="Target metric" style={{ ...field, marginTop: 8 }} value={targetMetric}
+                onChange={(e) => setTargetMetric(e.target.value)}>
+                <option value="" disabled>Choose the target metric…</option>
+                {allMetrics.filter((mm) => mm.id !== metricId).map((mm) => <option key={mm.id} value={mm.id}>{mm.display_name}</option>)}
+              </select>
+            )}
+            {targetKind === 'value' && (
+              <input aria-label="Target value" type="number" style={{ ...field, marginTop: 8 }} value={targetValue}
+                onChange={(e) => setTargetValue(e.target.value)} />
+            )}
+            {targetTooCoarse && (
+              <div role="note" style={{ fontSize: 12, color: 'var(--warn)', marginTop: 4 }}>
+                {targetChoice!.display_name} is {targetChoice!.detail_level === '1d' ? 'daily' : `at ${targetChoice!.detail_level} detail`}, so it
+                cannot be read at this bucket; the card will show no target. Use a {targetChoice!.detail_level} bucket.
               </div>
             )}
           </div>

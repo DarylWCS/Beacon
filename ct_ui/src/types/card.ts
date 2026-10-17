@@ -1,6 +1,7 @@
 import type { ParamValue, ReportSort } from './report'
 
 export type CardType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'form'
+  | 'bullet' | 'heatmap' | 'stacked_bar' | 'waterfall'
 
 export type Rag = 'red' | 'amber' | 'green'
 export interface KpiData {
@@ -8,14 +9,46 @@ export interface KpiData {
   spark: number[]; good: 'up' | 'down'; foot: string
   /** Threshold colour for the value, from the metric's thresholds. */
   rag?: Rag | null
+  /** With a target the badge shows the variance to it, not the change. */
+  target?: number | null
+  variance?: number | null
+  variancePct?: number | null
+  /** "Budget picks", "Target": the footer reads "vs <targetLabel>". */
+  targetLabel?: string | null
+  /** The target per bucket, drawn dashed under the sparkline. */
+  targetSpark?: number[] | null
 }
-export interface SeriesItem { name: string; values: number[]; accent?: boolean; dashed?: boolean; color?: string }
+export interface SeriesItem {
+  name: string; values: number[]; accent?: boolean; dashed?: boolean; color?: string
+  /** target: dashed grey; previous: last year, light grey. */
+  role?: 'actual' | 'target' | 'previous'
+}
 export interface LineData {
   labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean
   /** Fuller labels for the hover tooltip; the axis labels otherwise. */
   tipLabels?: string[]
 }
-export interface BarData { labels: string[]; values: number[]; yfmt?: string; accent?: number }
+export interface BarData {
+  labels: string[]; values: number[]; yfmt?: string; accent?: number
+  /** Drawn across with full labels. Absent on cards saved before it existed: vertical. */
+  horizontal?: boolean
+  sort?: 'desc' | 'asc' | 'none'
+  /** One dashed line across every bar. */
+  target?: number | null
+  rag?: (Rag | null)[]
+}
+export interface BulletRow {
+  label: string; value: number; target?: number | null
+  /** Band boundaries low to high, e.g. [80, 95] gives three bands. 0 to 2 entries. */
+  bands?: number[]
+  rag?: Rag | null
+}
+export interface BulletData {
+  rows: BulletRow[]; unit: string; yfmt?: string
+  /** Shared scale for every row. Default: 1.1 x the largest value or target. */
+  max?: number
+  lowerIsBetter?: boolean
+}
 export interface DonutSegment { name: string; value: number }
 export interface DonutData { segments: DonutSegment[] }
 export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' }
@@ -24,7 +57,7 @@ export type FormFieldType = 'text' | 'number' | 'date' | 'textarea' | 'select' |
 export interface FormField { k: string; label: string; type: FormFieldType; placeholder?: string; req?: boolean; options?: string[] }
 export interface FormData { submitLabel: string; fields: FormField[] }
 
-export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData
+export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData | BulletData
 
 export interface MetricBinding {
   metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string
@@ -32,6 +65,24 @@ export interface MetricBinding {
   filters?: Record<string, string> | null
   /** The card ignores its board's variables. */
   ignore_board?: boolean
+  /** What the card is measured against: the KPI badge, a target line, a bullet tick. */
+  target?: TargetSource | null
+  /** A bar card: across and sorted. Absent on cards saved before: vertical, unsorted. */
+  horizontal?: boolean
+  sort?: 'desc' | 'asc' | 'none'
+}
+
+export type TargetSource =
+  | { kind: 'metric'; metric_id: string }   // a budget or plan metric, read the same way as the card
+  | { kind: 'threshold' }                  // the number in the metric's green rule
+  | { kind: 'value'; value: number }       // a fixed number
+
+/** The binding's target as GET /values' `target` parameter (ct_api target_param). */
+export function targetParam(t: TargetSource | null | undefined): string | null {
+  if (!t) return null
+  if (t.kind === 'metric') return `metric:${t.metric_id}`
+  if (t.kind === 'value') return `value:${t.value}`
+  return 'threshold'
 }
 
 /** How a chart reads a stored-query result; every field optional (server convention otherwise). */
@@ -45,7 +96,7 @@ export interface MetricValue {
   metric: string; display_name: string; unit: string
   value?: number | null; delta?: number; delta_label?: string; spark?: number[]
   bucket_labels?: string[]
-  groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[] }
+  groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[]; target?: (number | null)[] }
   /** One series per group: a line card with a group_by. */
   series?: { name: string; values: number[] }[]
   /** The filters applied, keyed by breakdown column. */
@@ -64,6 +115,16 @@ export interface MetricValue {
   latest_bucket?: string | null
   value_ly?: number | null
   delta_yoy?: number | null
+  /** With a target on the binding (all absent without one). */
+  target?: number | null
+  target_series?: number[] | null
+  target_label?: string | null
+  /** Why there is no target, when one was asked for and could not be read. */
+  target_note?: string | null
+  variance?: number | null
+  variance_pct?: number | null
+  /** Bullet bands: the red and amber rule numbers, low to high. */
+  bands?: number[]
 }
 
 /** A stored report behind a table card. `params` are the card's default criteria. */

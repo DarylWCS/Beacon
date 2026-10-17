@@ -1,5 +1,5 @@
 import { apiClient } from '../lib/api'
-import type { MetricBinding, MetricValue } from '../types/card'
+import { targetParam, type MetricBinding, type MetricValue } from '../types/card'
 import { NO_SCOPE, type BoardScope } from '../lib/boardScope'
 
 /** `groupSeries`: with a group_by, one series per group (a line card) instead of totals.
@@ -10,6 +10,8 @@ export function getMetricValue(b: MetricBinding, groupSeries = false, scope: Boa
   if (b.group_by && groupSeries) q += '&group_series=true'
   for (const [k, v] of Object.entries(b.filters ?? {})) q += `&filter=${encodeURIComponent(`${k}:${v}`)}`
   if (scope.asOf) q += `&as_of=${encodeURIComponent(scope.asOf)}`
+  const target = targetParam(b.target)
+  if (target) q += `&target=${encodeURIComponent(target)}`
   for (const [k, v] of Object.entries(scope.values)) q += `&board_filter=${encodeURIComponent(`${k}:${v}`)}`
   return apiClient.get<MetricValue>(`/values?${q}`)
 }

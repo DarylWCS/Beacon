@@ -137,9 +137,10 @@ describe('BindMetricDialog', () => {
       onSubmit={vi.fn()} onCreateMetric={vi.fn()} onClose={() => {}} />)
     fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
     fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'Warehouse' } })
-    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'donut' } })
+    // donut is no longer offered for a bar card; bullet takes an optional grouping
+    expect(screen.queryByRole('option', { name: 'Donut' })).toBeNull()
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'bullet' } })
     expect((screen.getByLabelText('Group by') as HTMLSelectElement).value).toBe('')
-    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
   })
 
   it('switching metric clears a stale group dimension', () => {
@@ -248,5 +249,56 @@ describe('BindMetricDialog and the board', () => {
     setup({ metrics: [{ ...metrics[0], thresholds: { red: '< 95', amber: '< 98', green: '>= 98' } }] })
     fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
     expect(screen.queryByRole('note')).toBeNull()
+  })
+})
+
+describe('BindMetricDialog targets and bars', () => {
+  const ms: MetricSummary[] = [
+    { id: 'picks', display_name: 'Picks', unit: '', formula: 'a', detail_level: '1h', thresholds: null },
+    { id: 'budget', display_name: 'Budget picks', unit: '', formula: 'b', detail_level: '1d' },
+  ]
+
+  it('saves a target metric on the binding', () => {
+    const { onSubmit } = setup({ metrics: ms })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks' } })
+    fireEvent.change(screen.getByLabelText('Window'), { target: { value: '7d' } })
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: 'metric' } })
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Target metric'), { target: { value: 'budget' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding.target).toEqual({ kind: 'metric', metric_id: 'budget' })
+  })
+
+  it('warns when the target is too coarse for the bucket', () => {
+    setup({ metrics: ms })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks' } })
+    fireEvent.change(screen.getByLabelText('Window'), { target: { value: '12h' } })
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: 'metric' } })
+    fireEvent.change(screen.getByLabelText('Target metric'), { target: { value: 'budget' } })
+    expect(screen.getAllByRole('note').some((n) => /daily/.test(n.textContent ?? ''))).toBe(true)
+  })
+
+  it('offers the green threshold only when the metric has one, and a fixed value', () => {
+    const { onSubmit } = setup({ metrics: ms })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks' } })
+    expect((screen.getByRole('option', { name: /green threshold/i }) as HTMLOptionElement).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: 'value' } })
+    fireEvent.change(screen.getByLabelText('Target value'), { target: { value: '95' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding.target).toEqual({ kind: 'value', value: 95 })
+  })
+
+  it('saves a bar across and sorted largest first unless changed', () => {
+    const { onSubmit } = setup({ card: { ...card, type: 'bar' } as Card, metrics: [{ ...ms[0], breakdowns: ['warehouse'] }] })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks' } })
+    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'warehouse' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding).toMatchObject({ horizontal: true, sort: 'desc' })
+  })
+
+  it('offers donut only when the card already is one', () => {
+    setup()
+    expect(screen.queryByRole('option', { name: 'Donut' })).toBeNull()
+    expect(screen.getByRole('option', { name: /bullet/i })).toBeInTheDocument()
   })
 })

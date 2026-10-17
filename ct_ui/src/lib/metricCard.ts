@@ -1,4 +1,4 @@
-import type { KpiData, LineData, BarData, DonutData, MetricValue } from '../types/card'
+import type { KpiData, LineData, BarData, BulletData, DonutData, MetricBinding, MetricValue } from '../types/card'
 import { SERIES_COLORS } from '../components/charts/palette'
 import { formatKpiValue } from './format'
 
@@ -12,6 +12,10 @@ export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up'): K
     good,
     foot: mv.display_name,
     rag: mv.rag ?? null,
+    ...(mv.target != null ? {
+      target: mv.target, variance: mv.variance ?? null, variancePct: mv.variance_pct ?? null,
+      targetLabel: mv.target_label ?? 'Target', targetSpark: mv.target_series ?? null,
+    } : {}),
   }
 }
 
@@ -69,15 +73,34 @@ export function metricValueToLine(mv: MetricValue, bucket?: string): LineData {
       series: mv.series.map((s, i) => ({ name: s.name, values: s.values, color: SERIES_COLORS[i % SERIES_COLORS.length] })),
     }
   }
-  return {
-    labels,
-    tipLabels,
-    series: [{ name: mv.display_name, values: mv.spark ?? [], accent: true }],
+  const series: LineData['series'] = [{ name: mv.display_name, values: mv.spark ?? [], accent: true }]
+  if (mv.target_series?.length) {
+    series.push({ name: mv.target_label ?? 'Target', values: mv.target_series, role: 'target' })
   }
+  return { labels, tipLabels, series }
 }
 
-export function metricValueToBar(mv: MetricValue): BarData {
-  return { labels: mv.groups?.labels ?? [], values: mv.groups?.values ?? [] }
+/** The binding says how a bar is drawn: across and sorted when saved from the dialog;
+ *  a card saved before those existed has neither, and stays vertical and unsorted. */
+export function metricValueToBar(mv: MetricValue, b?: Pick<MetricBinding, 'horizontal' | 'sort'>): BarData {
+  const out: BarData = { labels: mv.groups?.labels ?? [], values: mv.groups?.values ?? [] }
+  if (b?.horizontal) out.horizontal = true
+  if (b?.sort) out.sort = b.sort
+  if (mv.groups?.rag?.some((r) => r)) out.rag = mv.groups.rag
+  if (mv.target != null) out.target = mv.target
+  return out
+}
+
+/** One row per group (or one row for the whole metric), bands from its thresholds. */
+export function metricValueToBullet(mv: MetricValue, good: 'up' | 'down' = 'up'): BulletData {
+  const bands = mv.bands?.length ? mv.bands : undefined
+  const rows = mv.groups
+    ? mv.groups.labels.map((label, i) => ({
+      label, value: mv.groups!.values[i] ?? 0, target: mv.groups!.target?.[i] ?? null,
+      rag: mv.groups!.rag?.[i] ?? null, bands,
+    }))
+    : [{ label: mv.display_name, value: mv.value ?? 0, target: mv.target ?? null, rag: mv.rag ?? null, bands }]
+  return { rows, unit: mv.unit, lowerIsBetter: good === 'down' }
 }
 
 export function metricValueToDonut(mv: MetricValue): DonutData {

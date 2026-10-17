@@ -41,8 +41,11 @@
 | **C11** | **#38 and #39 are open and touch the same files** (`KpiCard.tsx`, `Sparkline.tsx`, `query_shapes.py`, the report engine). | Build on `main` **after #38 and #39 merge**. Until then, only the API-only tasks of Phase 1 (1.1–1.4) can start. |
 | **C12** | **`variance_pct`** is not defined. | `variance_pct = (value − target) / abs(target) × 100`, rounded to 1 place; `null` when the target is 0 or `null`. With `good: 'down'`, a positive variance is bad. The badge colour follows `good`, as the delta does now. |
 | **C13** | **The spec contradicts itself on stacked segments.** §6 says "at most 5 segments", but also "folds the sixth and smaller into `Other`", and acceptance 5 says "5 segments and `Other`". | Two of the three say 5 named + `Other`, so that is the rule: at most 6 segments drawn, the last always `Other`. 0.3 confirms. |
+| **C14** | **Beacon has no dark theme.** Its themes are calm, precise and soft, all light (`ct_ui/src/styles/tokens.css`), so acceptance 9's "light and dark" cannot be checked as written. | Every chart colour is a token (`--band-*`, `--gray-*`, `--accent`, `--pos/neg/warn`), so a dark theme, when one is added, needs no chart changes. Acceptance 9 is checked in the three themes there are. |
 
 ---
+
+**Status 2026-10-17:** Phase 1 built on `feat/beacon-chart-types` (API `1b02147`, Beacon in the next commit). Deviations: the vertical bar gets `sort` but not the target line or RAG colours; those are drawn only across, which is what the dialog saves. `CardUpdate.type` offers `bullet` only; the other new types join it with their phases, so a card cannot be switched to a type that does not draw yet (the database constraint already allows all four). The KPI badge with a target shows the variance as a percentage, or in points for a `%` metric (`−7.7%`, `−0.8pp`). Phase 2 has not started.
 
 ## Phase 0 — Decisions and set-up
 

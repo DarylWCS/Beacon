@@ -10,8 +10,10 @@ import { TableCard } from './TableCard'
 import { QueryCardLive } from './QueryCardLive'
 import { ReportCardLive } from './ReportCardLive'
 import { FormCard } from './FormCard'
+import { BulletCard } from './BulletCard'
+import { BulletCardLive } from './BulletCardLive'
 import { CardComingSoon } from './CardComingSoon'
-import type { Card, KpiData, LineData, BarData, DonutData, TableData, FormData } from '../../types/card'
+import type { Card, KpiData, LineData, BarData, BulletData, DonutData, TableData, FormData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
   // A stored report is the most specific binding a table card can have.
@@ -28,6 +30,7 @@ export function CardBody({ card }: { card: Card }) {
       case 'line': return <LineCardLive binding={b} />
       case 'bar': return <BarCardLive binding={b} />
       case 'donut': return <DonutCardLive binding={b} />
+      case 'bullet': return <BulletCardLive binding={b} />
       default: return <CardComingSoon type={card.type} metricId={b.metric_id} />
     }
   }
@@ -36,6 +39,7 @@ export function CardBody({ card }: { card: Card }) {
     case 'line': return <LineCard data={card.data as LineData} />
     case 'bar': return <BarCard data={card.data as BarData} />
     case 'donut': return <DonutCard data={card.data as DonutData} />
+    case 'bullet': return <BulletCard data={card.data as BulletData} />
     case 'table': {
       const data = card.data as TableData
       // A Report card whose picker was closed before a report was chosen.

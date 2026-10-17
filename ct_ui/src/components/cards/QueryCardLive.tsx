@@ -3,9 +3,10 @@ import { LineCard } from './LineCard'
 import { BarCard } from './BarCard'
 import { DonutCard } from './DonutCard'
 import { TableCard } from './TableCard'
+import { BulletCard } from './BulletCard'
 import { useCardQuery } from '../../hooks/useCardQuery'
 import { queryResultToTable, type QueryResult } from '../../lib/queryCard'
-import type { CardType, KpiData, LineData, BarData, DonutData, QueryBinding } from '../../types/card'
+import type { CardType, KpiData, LineData, BarData, BulletData, DonutData, QueryBinding } from '../../types/card'
 
 /**
  * A card of any type backed by a stored query.
@@ -32,6 +33,7 @@ export function QueryCardLive({ cardId, type, binding }: { cardId: string; type:
     case 'line': return <LineCard data={data as LineData} />
     case 'bar': return <BarCard data={data as BarData} />
     case 'donut': return <DonutCard data={data as DonutData} />
+    case 'bullet': return <BulletCard data={data as BulletData} />
     case 'table': return <TableCard data={queryResultToTable(data as QueryResult)} />
     default: return null
   }

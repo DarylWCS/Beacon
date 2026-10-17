@@ -1,6 +1,6 @@
 /** A stored report: a parameterised query shown on a table card (ct_api/app/reports). */
 export type ReportParamType = 'text' | 'number' | 'date' | 'date_range' | 'select'
-export type ColumnFormat = 'text' | 'integer' | 'decimal' | 'percent' | 'date' | 'datetime'
+export type ColumnFormat = 'text' | 'integer' | 'decimal' | 'percent' | 'date' | 'datetime' | 'spark'
 
 /** A date range: a preset name, or inclusive from/to dates (YYYY-MM-DD). */
 export type DateRangeValue = string | { from: string; to: string }
@@ -19,7 +19,13 @@ export interface ReportParam {
   help: string | null
 }
 
-export interface ReportColumn { k: string; label: string; format: ColumnFormat; align: 'left' | 'right' }
+/** A sparkline column's own query: one point per bucket for each row's key (ct_api SeriesSpec). */
+export interface SeriesSpec { key: string; bucket: 'day' | 'week' | 'month'; points: number; sql: string }
+
+export interface ReportColumn {
+  k: string; label: string; format: ColumnFormat; align: 'left' | 'right'
+  series?: SeriesSpec | null
+}
 export interface ReportSort { column: string; dir: 'asc' | 'desc' }
 
 export interface Report {
@@ -44,6 +50,9 @@ export interface ReportRun {
   elapsed_ms: number
   /** The criteria as applied, ready to show. */
   applied: Record<string, unknown>
+  /** Sparkline columns: each point's start date, and columns whose query failed. */
+  series_buckets?: Record<string, string[]>
+  series_errors?: Record<string, string>
 }
 
 export const DATE_PRESETS: { value: string; label: string }[] = [

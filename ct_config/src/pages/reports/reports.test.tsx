@@ -228,3 +228,73 @@ describe('ReportForm', () => {
       expect(useNotificationStore.getState().notifications.some((n) => n.message === detail)).toBe(true));
   });
 });
+
+describe('ReportForm sparkline columns', () => {
+  const SQL = 'SELECT item_code AS key, toStartOfWeek(d, 1) AS bucket, sum(q) AS value '
+    + 'FROM ct_reporting.dv_ship WHERE item_code IN {{keys:Array(String)} GROUP BY key, bucket';
+  const trend = {
+    k: 'trend', label: 'Trend', format: 'spark' as const, align: 'left' as const,
+    series: { key: 'warehouse', bucket: 'week' as const, points: 12, sql: SQL.replace('{{', '{') },
+  };
+
+  it('adds one keyed on a report column, sends it with a test run and draws it', async () => {
+    let previews = 0;
+    const calls = stubApi({
+      'POST /reports/preview': (body) => {
+        previews += 1;
+        const sent = (body as { report: { columns: { k: string }[] } }).report.columns;
+        return previews === 1
+          ? { status: 200, json: previewResult }
+          : { status: 200, json: { ...previewResult, columns: [...previewResult.columns, ...sent],
+              rows: [['01', 120, [1, 3, 2]], ['02', 75, [0, 0, 4]]] } };
+      },
+      'POST /reports': (body) => ({ status: 201, json: { ...(body as object), owner: null, created_at: null, updated_at: null } }),
+      'GET /reports': () => ({ status: 200, json: [] }),
+    });
+    const user = userEvent.setup();
+    renderAt('/reports/new');
+
+    await user.type(screen.getByLabelText('Name'), 'Trend by warehouse');
+    await user.type(screen.getByLabelText('SQL'), 'SELECT warehouse, cases FROM ct_reporting.dv_assignment');
+    expect(screen.getByRole('button', { name: /add sparkline column/i })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: /test run/i }));
+    await screen.findByTestId('report-results');
+
+    await user.click(screen.getByRole('button', { name: /add sparkline column/i }));
+    expect(screen.getByLabelText('Sparkline key')).toHaveValue('warehouse');
+    const sql = screen.getByLabelText('Sparkline SQL');
+    await user.clear(sql);
+    await user.type(sql, SQL);
+
+    await user.click(screen.getByRole('button', { name: /test run/i }));
+    await waitFor(() => expect(screen.getAllByTestId('spark')).toHaveLength(2));
+    const second = calls.filter((c) => c.path === '/reports/preview')[1];
+    expect((second.body as { report: { columns: unknown[] } }).report.columns).toEqual([trend]);
+    // the learned columns came back and the sparkline column is still there
+    expect(screen.getByTestId('series-column-2')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /create report/i }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/reports')).toBe(true));
+    const saved = calls.find((c) => c.method === 'POST' && c.path === '/reports')!;
+    const cols = (saved.body as { columns: { k: string }[] }).columns;
+    expect(cols[cols.length - 1]).toEqual(trend);
+    expect(cols[0]).toMatchObject({ k: 'warehouse', series: null });
+  });
+
+  it('refuses a sparkline query that does not filter on the keys', async () => {
+    const calls = stubApi({ 'POST /reports/preview': () => ({ status: 200, json: previewResult }) });
+    const user = userEvent.setup();
+    renderAt('/reports/new');
+    await user.type(screen.getByLabelText('Name'), 'Bad trend');
+    await user.type(screen.getByLabelText('SQL'), 'SELECT warehouse, cases FROM ct_reporting.dv_assignment');
+    await user.click(screen.getByRole('button', { name: /test run/i }));
+    await screen.findByTestId('report-results');
+    await user.click(screen.getByRole('button', { name: /add sparkline column/i }));
+    const sql = screen.getByLabelText('Sparkline SQL');
+    await user.clear(sql);
+    await user.type(sql, 'SELECT 1 AS key, today() AS bucket, 1 AS value');
+    await user.click(screen.getByRole('button', { name: /create report/i }));
+    expect(await screen.findByText(/filter on \{keys:Array\(String\)\}/i)).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/reports' && c.method === 'POST')).toBe(false);
+  });
+});

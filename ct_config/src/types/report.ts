@@ -1,5 +1,14 @@
 export type ReportParamType = 'text' | 'number' | 'date' | 'date_range' | 'select';
-export type ReportColumnFormat = 'text' | 'integer' | 'decimal' | 'percent' | 'date' | 'datetime';
+export type ReportColumnFormat = 'text' | 'integer' | 'decimal' | 'percent' | 'date' | 'datetime' | 'spark';
+export type SeriesBucket = 'day' | 'week' | 'month';
+
+/** A sparkline column's own query (ct_api SeriesSpec): key, bucket, value for the page's keys. */
+export interface SeriesSpec {
+  key: string;
+  bucket: SeriesBucket;
+  points: number;
+  sql: string;
+}
 export type ReportVisibility = 'system' | 'shared' | 'private';
 export type SortDir = 'asc' | 'desc';
 
@@ -24,6 +33,8 @@ export interface ReportColumn {
   label: string;
   format: ReportColumnFormat;
   align: 'left' | 'right';
+  /** Set on a sparkline column with its own query; it is not in the report's SQL. */
+  series?: SeriesSpec | null;
 }
 
 export interface ReportSort {
@@ -75,4 +86,6 @@ export interface ReportRunResponse {
   has_more: boolean;
   elapsed_ms: number;
   applied: Record<string, unknown>;
+  series_buckets?: Record<string, string[]>;
+  series_errors?: Record<string, string>;
 }

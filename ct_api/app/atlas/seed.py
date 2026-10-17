@@ -123,6 +123,7 @@ BLANK_DATA: dict[str, dict] = {
     "bullet": {"rows": [], "unit": ""},
     "heatmap": {"rows": [], "cols": [], "values": [], "unit": ""},
     "stacked_bar": {"labels": [], "series": [], "unit": ""},
+    "waterfall": {"steps": [], "unit": ""},
 }
 
 FORM_TEMPLATES = {
@@ -153,6 +154,67 @@ FORM_TEMPLATES = {
             {"k": "reason", "label": "Reason", "type": "textarea", "placeholder": "Why is this adjustment needed?"}]}},
 }
 
+# Sample cards for the chart types of 2026-10-16: what each looks like before it is
+# connected to a metric or a query. The "Chart examples" board (POST /boards/examples)
+# has the same types bound to live metrics.
+_HOURS = [f"{h:02d}:00" for h in range(6, 22)]
+_DAYS = ["Mon 12", "Tue 13", "Wed 14", "Thu 15", "Fri 16", "Sat 17", "Sun 18"]
+
+
+def _heat_values() -> list[list[int | None]]:
+    rows = []
+    for hi, _ in enumerate(_HOURS):
+        vals = series_from(31 + hi, len(_DAYS), 40 + 30 * math.sin(hi / 3), 30, 0)
+        rows.append([None if (di >= 5 and hi > 10) else v for di, v in enumerate(vals)])
+    return rows
+
+
+CARD_BUILDERS.update({
+    "ex_bullet": lambda: {
+        "type": "bullet", "title": "Picks vs budget by section", "subtitle": "Sample · this week", "icon": "feed",
+        "span": 2, "data": {"unit": "shippers", "rows": [
+            {"label": "01", "value": 11800, "target": 12500, "bands": [9000, 11500]},
+            {"label": "03", "value": 9400, "target": 9000, "bands": [6500, 8500]},
+            {"label": "05", "value": 12300, "target": 14000, "bands": [10000, 13000], "rag": "amber"},
+            {"label": "07", "value": 10600, "target": 10000, "bands": [7500, 9500]},
+            {"label": "13", "value": 6100, "target": 9500, "bands": [7000, 9000], "rag": "red"}]}},
+    "ex_hbar": lambda: {
+        "type": "bar", "title": "Receipts by supplier", "subtitle": "Sample · 30 days", "icon": "bar", "span": 2,
+        "data": {"horizontal": True, "sort": "desc", "target": 900,
+                 "labels": ["Unilever SA", "Tiger Brands", "Clover Industries", "Pioneer Foods", "Nestlé", "Distell"],
+                 "values": [1420, 980, 760, 1180, 640, 410]}},
+    "ex_heatmap": lambda: {
+        "type": "heatmap", "title": "Picks by hour", "subtitle": "Sample · last 7 days", "icon": "grid", "span": 2,
+        "data": {"rows": _HOURS, "cols": _DAYS, "values": _heat_values(), "unit": "picks"}},
+    "ex_stacked": lambda: {
+        "type": "stacked_bar", "title": "Picks by section", "subtitle": "Sample · 7 days", "icon": "layers", "span": 2,
+        "data": {"labels": _DAYS, "unit": "shippers", "series": [
+            {"name": "05", "values": series_from(41, 7, 1200, 300, 0)},
+            {"name": "01", "values": series_from(43, 7, 1000, 250, 0)},
+            {"name": "07", "values": series_from(47, 7, 900, 250, 0)},
+            {"name": "13", "values": series_from(53, 7, 700, 200, 0)},
+            {"name": "03", "values": series_from(59, 7, 500, 200, 0)},
+            {"name": "Other", "values": series_from(61, 7, 600, 150, 0), "other": True}]}},
+    "ex_waterfall": lambda: {
+        "type": "waterfall", "title": "Order cycle time", "subtitle": "Sample · hours, order to dispatch",
+        "icon": "bar", "span": 2, "data": {"unit": "h", "steps": [
+            {"name": "Order to release", "value": 3.5, "kind": "delta"},
+            {"name": "Release to pick", "value": 6.0, "kind": "delta"},
+            {"name": "Picking", "value": 4.25, "kind": "delta"},
+            {"name": "Pack and check", "value": 1.5, "kind": "delta"},
+            {"name": "Staging", "value": 2.75, "kind": "delta"},
+            {"name": "Order to dispatch", "value": 18.0, "kind": "total"}]}},
+    "ex_exceptions": lambda: {
+        "type": "table", "title": "Late shipments", "subtitle": "Sample · breached only", "icon": "table", "span": 4,
+        "data": {"only": "breached", "hiddenCount": 188,
+                 "cols": [{"k": "shipment", "label": "Shipment", "mono": True}, {"k": "customer", "label": "Customer"},
+                          {"k": "due", "label": "Due", "mono": True}, {"k": "late", "label": "Late by", "align": "right", "mono": True},
+                          {"k": "status", "label": "Status", "type": "rag"}],
+                 "rows": [{"shipment": "SH-204118", "customer": "Store 0412", "due": "16 Oct 14:00", "late": "6h 20m", "status": "red"},
+                          {"shipment": "SH-204131", "customer": "Store 0388", "due": "16 Oct 16:00", "late": "4h 05m", "status": "red"},
+                          {"shipment": "SH-204150", "customer": "Store 0219", "due": "16 Oct 18:00", "late": "1h 40m", "status": "amber"}]}},
+})
+
 LIBRARY = [
     {"group": "Summary stats", "items": [
         {"key": "blank_kpi", "label": "Blank card", "icon": "kpi", "desc": "Any chart · connect a metric"},
@@ -166,11 +228,17 @@ LIBRARY = [
         {"key": "throughput", "label": "Warehouse throughput", "icon": "line", "desc": "Area · 30 days"},
         {"key": "invregion", "label": "Inventory by region", "icon": "bar", "desc": "Bar · on-hand"},
         {"key": "fulfilchan", "label": "Fulfillment by channel", "icon": "bar", "desc": "Bar · orders"},
+        {"key": "ex_bullet", "label": "Actual vs target", "icon": "feed", "desc": "Bullet · rows on one scale"},
+        {"key": "ex_hbar", "label": "Compare categories", "icon": "bar", "desc": "Bar · across, sorted"},
+        {"key": "ex_heatmap", "label": "Hour of day × day", "icon": "grid", "desc": "Heatmap · when work happens"},
+        {"key": "ex_stacked", "label": "Composition", "icon": "layers", "desc": "Stacked bar · 5 parts + Other"},
+        {"key": "ex_waterfall", "label": "Cycle time", "icon": "bar", "desc": "Waterfall · query cards"},
         ]},
     {"group": "Query results", "items": [
         {"key": "blank_report", "label": "Report", "icon": "table", "desc": "Table · pick a stored report"},
         {"key": "topskus", "label": "Top SKUs by velocity", "icon": "table", "desc": "Table · 7 days"},
-        {"key": "latelanes", "label": "Lanes at risk", "icon": "table", "desc": "Table · predictive"}]},
+        {"key": "latelanes", "label": "Lanes at risk", "icon": "table", "desc": "Table · predictive"},
+        {"key": "ex_exceptions", "label": "Exceptions", "icon": "alert", "desc": "Table · breached rows only"}]},
     {"group": "Data entry", "items": [
         {"key": "form-supplier", "label": "New supplier", "icon": "form", "desc": "Form · create record"},
         {"key": "form-maintenance", "label": "Maintenance request", "icon": "form", "desc": "Form · log issue"},

@@ -24,9 +24,9 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-CHART_TYPES = ("kpi", "line", "bar", "donut", "bullet", "heatmap", "stacked_bar")
+CHART_TYPES = ("kpi", "line", "bar", "donut", "bullet", "heatmap", "stacked_bar", "waterfall")
 # Offered to people and the assistant; donut still renders for cards that have it.
-OFFERED_CHART_TYPES = ("kpi", "line", "bar", "bullet", "heatmap", "stacked_bar")
+OFFERED_CHART_TYPES = ("kpi", "line", "bar", "bullet", "heatmap", "stacked_bar", "waterfall")
 # A stacked bar draws this many named segments; later columns fold into "Other" (plan C13).
 STACK_TOP = 5
 RAG_ORDER = {"red": 0, "amber": 1, "green": 2}
@@ -264,6 +264,20 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
                 out[k] = shape[k]
         if shape.get("target_value") is not None:
             out["target"] = float(shape["target_value"])
+        return out
+
+    if card_type == "waterfall":
+        # Each row a step; the rows named in shape.total_rows (default: the last) are totals
+        # drawn from zero, the others deltas floating from the running total.
+        totals = set(shape.get("total_rows") or ([labels[-1]] if labels else []))
+        missing = totals - set(labels)
+        if shape.get("total_rows") and missing:
+            raise ShapeError(f"total_rows names {', '.join(sorted(missing))}, which the query does not return.")
+        out = {"unit": shape.get("unit", ""),
+               "steps": [{"name": labels[i], "value": _num(r.get(first)),
+                          "kind": "total" if labels[i] in totals else "delta"} for i, r in enumerate(rows)]}
+        if shape.get("yfmt"):
+            out["yfmt"] = shape["yfmt"]
         return out
 
     if card_type == "stacked_bar":

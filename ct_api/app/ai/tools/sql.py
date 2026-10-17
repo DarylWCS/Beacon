@@ -192,7 +192,7 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
     card = Card(
         board_id=board.id, key="ai_query", type=type, title=title, subtitle=subtitle,
         icon={"kpi": "kpi", "line": "line", "bar": "bar", "bullet": "feed", "heatmap": "grid",
-              "stacked_bar": "layers", "table": "table"}[type],
+              "stacked_bar": "layers", "waterfall": "bar", "table": "table"}[type],
         span=1 if type == "kpi" else 2,
         position=max((c.position for c in board.cards), default=-1) + 1,
         # Seeded so the card renders immediately rather than waiting for its first refresh.
@@ -213,7 +213,8 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
 
 @register(
     "create_query_card",
-    "Add a card of any type (kpi, line, bar, bullet, heatmap, stacked_bar, table) to a board, "
+    "Add a card of any type (kpi, line, bar, bullet, heatmap, stacked_bar, waterfall, table) to "
+    "a board, "
     "backed by a stored "
     "ClickHouse query that re-runs when the card refreshes. Use it when the data lives in "
     "a replica table rather than an event type. Run the query with run_sql first. Shape "
@@ -231,7 +232,9 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
             "board_id": {"type": "string"},
             "title": {"type": "string"},
             "type": {"type": "string", "enum": ["kpi", "line", "bar", "bullet", "heatmap",
-                                                "stacked_bar", "table"]},
+                                                "stacked_bar", "waterfall", "table"]},
+            "total_rows": {"type": "array", "items": {"type": "string"},
+                           "description": "waterfall: the step labels drawn as totals (default: the last row)."},
             "column_column": {"type": "string",
                               "description": "heatmap: the column-axis column (label_column is the rows)."},
             "rag_column": {"type": "string",
@@ -269,11 +272,11 @@ async def create_query_card(ctx: ToolContext, board_id: str, title: str, type: s
                             good: str | None = None, subtitle: str | None = None,
                             refresh_s: int = DEFAULT_REFRESH_S, target_column: str | None = None,
                             target_value: float | None = None, column_column: str | None = None,
-                            rag_column: str | None = None) -> dict:
+                            rag_column: str | None = None, total_rows: list | None = None) -> dict:
     shape = {k: v for k, v in {"label": label_column, "values": value_columns,
                                "previous": previous_column, "unit": unit, "good": good,
                                "target": target_column, "column": column_column,
-                               "rag": rag_column}.items() if v}
+                               "rag": rag_column, "total_rows": total_rows}.items() if v}
     if target_value is not None:
         shape["target_value"] = target_value
     if type == "bar":

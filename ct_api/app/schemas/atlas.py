@@ -51,6 +51,8 @@ class MetricBinding(BaseModel):
     # existed, which keep the vertical, unsorted drawing.
     horizontal: bool | None = None
     sort: Literal["desc", "asc", "none"] | None = None
+    # A line also draws the same window a year earlier (GET /values compare=last_year).
+    compare_last_year: bool | None = None
 
 
 class ReportBinding(BaseModel):
@@ -95,6 +97,7 @@ class QueryShape(BaseModel):
     bands: list[float] | None = None                  # bullet: up to two band boundaries
     column: str | None = None                         # heatmap: the column-axis column
     rag: str | None = None                            # table: a column holding red/amber/green
+    total_rows: list[str] | None = None               # waterfall: labels drawn as totals
 
 
 class QueryBinding(BaseModel):
@@ -222,7 +225,8 @@ class CardCreate(BaseModel):
 
 
 class CardUpdate(BaseModel):
-    type: Literal["kpi", "line", "bar", "donut", "table", "bullet", "heatmap", "stacked_bar"] | None = None
+    type: Literal["kpi", "line", "bar", "donut", "table", "bullet", "heatmap", "stacked_bar",
+                  "waterfall"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=4)   # columns of the 4-column board

@@ -65,7 +65,8 @@ column names wastes a round trip that the user waits through.
 Choosing a chart: kpi for one number; line for change over time; bullet for actual
 against a target; bar (drawn across, largest first) for comparing categories; heatmap for
 hour of day x day; stacked_bar for composition (3 to 5 parts); a table with a RAG column
-for breaches (only the red and amber rows show). Give a card a target whenever there is a
+for breaches (only the red and amber rows show); waterfall for a cycle time broken into
+steps (a query card: one row per step, the last the total). Give a card a target whenever there is a
 budget or plan for it. Use stacked_bar for composition, never donut.
 
 A board can have variables -- a Date and breakdowns such as facility, warehouse,

@@ -507,6 +507,7 @@ async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tena
 async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, tenant):
     cur, prev, ly = {}, {}, {}
     series: dict[str, list[float]] = {}
+    series_ly: dict[str, list[float]] = {}
     has_data = [False] * n
     series_rows = None
     latest = None
@@ -523,6 +524,11 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
                 ly_start, ly_end = last_year_bounds(bounds)
                 ly[aid] = first_scalar(await _run(ch, build_total_sql(
                     view, acc.type, ly_start, ly_end, is_snapshot=snap, cache=cache, filters=flt, tenant=tenant)))
+                # The whole window a year earlier, bucket by bucket, for a line's "Last year".
+                ly_rows = await _run(ch, build_series_sql(
+                    view, acc.type, bkt, ly_start, ly_start + (bounds.cur_end - bounds.cur_start),
+                    is_snapshot=snap, cache=cache, filters=flt, tenant=tenant))
+                series_ly[aid] = to_spark(ly_rows, n)
             rows = await _run(ch, build_series_sql(view, acc.type, bkt, bounds.cur_start,
                                                    bounds.cur_end, is_snapshot=snap, cache=cache,
                                                    filters=flt, tenant=tenant))
@@ -546,6 +552,8 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
         value_prev = evaluate(m.formula, prev)
         spark = [evaluate(m.formula, {aid: series[aid][i] for aid in by_id}) for i in range(n)]
         value_ly = evaluate(m.formula, ly) if with_ly else None
+        spark_ly = ([evaluate(m.formula, {aid: series_ly[aid][i] for aid in by_id}) for i in range(n)]
+                    if with_ly else None)
     except FormulaError as e:
         raise HTTPException(500, f"Invalid metric formula: {e}")
 
@@ -564,4 +572,5 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
     if with_ly:
         out["value_ly"] = value_ly
         out["delta_yoy"] = pct_change(value, value_ly)
+        out["series_ly"] = [s if s is not None else 0.0 for s in spark_ly]
     return out

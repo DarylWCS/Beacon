@@ -55,3 +55,18 @@ export function segmentColor(s: { color?: string; other?: boolean }, i: number):
   if (s.other) return 'var(--gray-300)'
   return SERIES_COLORS[i % SERIES_COLORS.length]
 }
+
+/** A waterfall's bars: a delta floats from the running total to the total plus it, a
+ *  total stands on zero and resets the running total to its own value. */
+export function waterfallBars(steps: { name: string; value: number; kind: 'delta' | 'total' }[]) {
+  let running = 0
+  return steps.map((s) => {
+    if (s.kind === 'total') {
+      running = s.value
+      return { ...s, from: 0, to: s.value }
+    }
+    const from = running
+    running += s.value
+    return { ...s, from, to: running }
+  })
+}

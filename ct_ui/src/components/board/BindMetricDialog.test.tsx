@@ -304,6 +304,18 @@ describe('BindMetricDialog targets and bars', () => {
 })
 
 
+describe('BindMetricDialog last year', () => {
+  it('a line can compare with last year; other types do not offer it', () => {
+    const { onSubmit } = setup({ card: { ...card, type: 'line' } as Card })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    fireEvent.click(screen.getByLabelText('Compare with last year'))
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding.compare_last_year).toBe(true)
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'kpi' } })
+    expect(screen.queryByLabelText('Compare with last year')).toBeNull()
+  })
+})
+
 describe('BindMetricDialog heatmap and stacked bar', () => {
   const ms: MetricSummary[] = [{ id: 'picks', display_name: 'Picks', unit: '', formula: 'a', detail_level: '1h', breakdowns: ['warehouse'] }]
 

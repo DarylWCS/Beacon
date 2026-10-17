@@ -115,6 +115,7 @@ export function BindMetricDialog({
   const [sort, setSort] = useState<'desc' | 'asc' | 'none'>(existing?.sort ?? 'desc')
   // A stacked bar's x axis is usually time, so it stands up unless asked otherwise.
   const [stackAcross, setStackAcross] = useState(card.type === 'stacked_bar' && !!existing?.horizontal)
+  const [compareLy, setCompareLy] = useState(!!existing?.compare_last_year)
 
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
@@ -200,6 +201,7 @@ export function BindMetricDialog({
     if (canTarget && targetKind === 'value') binding.target = { kind: 'value', value: Number(targetValue) }
     if (chartType === 'bar') { binding.horizontal = horizontal; binding.sort = sort }
     if (chartType === 'stacked_bar' && stackAcross) binding.horizontal = true
+    if (chartType === 'line' && compareLy) binding.compare_last_year = true
     onSubmit({ type: chartType, title, binding })
   }
 
@@ -350,6 +352,15 @@ export function BindMetricDialog({
             <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4 }}>
               The five largest groups and Other. Only for a count or sum: a rate's groups do not add up.
             </div>
+          </div>
+        )}
+
+        {chartType === 'line' && (
+          <div style={row}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" aria-label="Compare with last year" checked={compareLy} onChange={(e) => setCompareLy(e.target.checked)} />
+              Compare with last year (the same window a year earlier, in light grey)
+            </label>
           </div>
         )}
 

@@ -6,10 +6,11 @@ import { TableCard } from './TableCard'
 import { BulletCard } from './BulletCard'
 import { HeatmapCard } from './HeatmapCard'
 import { StackedBarCard } from './StackedBarCard'
+import { WaterfallCard } from './WaterfallCard'
 import { useState } from 'react'
 import { useCardQuery } from '../../hooks/useCardQuery'
 import { queryResultToTable, type QueryResult } from '../../lib/queryCard'
-import type { CardType, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, QueryBinding, StackedBarData, TableData } from '../../types/card'
+import type { CardType, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, QueryBinding, StackedBarData, TableData, WaterfallData } from '../../types/card'
 
 /**
  * A card of any type backed by a stored query.
@@ -41,6 +42,7 @@ export function QueryCardLive({ cardId, type, binding }: { cardId: string; type:
     case 'bullet': return <BulletCard data={data as BulletData} />
     case 'heatmap': return <HeatmapCard data={data as HeatmapData} />
     case 'stacked_bar': return <StackedBarCard data={data as StackedBarData} />
+    case 'waterfall': return <WaterfallCard data={data as WaterfallData} />
     case 'table': {
       const t = data as TableData
       // An exception table is already shaped by the server; others go through the converter.

@@ -11,6 +11,7 @@ export const atlasApi = {
   renameBoard: (id: string, name: string) => apiClient.patch<Board>(`/boards/${id}`, { name }),
   deleteBoard: (id: string) => apiClient.delete(`/boards/${id}`),
   moveBoard: (id: string, groupId: string | null) => apiClient.patch<Board>(`/boards/${id}/group`, { group_id: groupId }),
+  examplesBoard: () => apiClient.post<Board>('/boards/examples'),
   setBoardVariables: (id: string, variables: BoardVariable[]) =>
     apiClient.put<Board>(`/boards/${id}/variables`, { variables }),
   // board groups

@@ -10,6 +10,7 @@ export function getMetricValue(b: MetricBinding, groupSeries = false, scope: Boa
   if (b.group_by) q += `&group_by=${encodeURIComponent(b.group_by)}`
   if (b.group_by && groupSeries) q += '&group_series=true'
   if (b.group_by && stack) q += '&stack=true'
+  if (b.compare_last_year) q += '&compare=last_year'
   for (const [k, v] of Object.entries(b.filters ?? {})) q += `&filter=${encodeURIComponent(`${k}:${v}`)}`
   if (scope.asOf) q += `&as_of=${encodeURIComponent(scope.asOf)}`
   const target = targetParam(b.target)

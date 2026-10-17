@@ -16,8 +16,9 @@ import { HeatmapCard } from './HeatmapCard'
 import { HeatmapCardLive } from './HeatmapCardLive'
 import { StackedBarCard } from './StackedBarCard'
 import { StackedBarCardLive } from './StackedBarCardLive'
+import { WaterfallCard } from './WaterfallCard'
 import { CardComingSoon } from './CardComingSoon'
-import type { Card, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, StackedBarData, TableData, FormData } from '../../types/card'
+import type { Card, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, StackedBarData, TableData, FormData, WaterfallData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
   // A stored report is the most specific binding a table card can have.
@@ -48,6 +49,7 @@ export function CardBody({ card }: { card: Card }) {
     case 'bullet': return <BulletCard data={card.data as BulletData} />
     case 'heatmap': return <HeatmapCard data={card.data as HeatmapData} />
     case 'stacked_bar': return <StackedBarCard data={card.data as StackedBarData} />
+    case 'waterfall': return <WaterfallCard data={card.data as WaterfallData} />
     case 'table': {
       const data = card.data as TableData
       // A Report card whose picker was closed before a report was chosen.

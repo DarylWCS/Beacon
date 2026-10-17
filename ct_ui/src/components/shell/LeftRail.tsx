@@ -167,7 +167,7 @@ function GroupRow({ group, boards, activeId, groups, h }: {
 
 export function LeftRail({
   boards, groups = [], activeId, open, alertsUnread = 0,
-  onSelect, onNewBoard, onNewGroup, onRenameBoard, onDeleteBoard, onMoveBoard, onRenameGroup, onDeleteGroup,
+  onSelect, onNewBoard, onNewGroup, onExamplesBoard, onRenameBoard, onDeleteBoard, onMoveBoard, onRenameGroup, onDeleteGroup,
 }: {
   boards: Board[]
   groups?: BoardGroup[]
@@ -177,6 +177,8 @@ export function LeftRail({
   onSelect: (id: string) => void
   onNewBoard: () => void
   onNewGroup: () => void
+  /** Opens (making it the first time) the board with one card of each chart type. */
+  onExamplesBoard?: () => void
   onRenameBoard: (id: string, name: string) => void
   onDeleteBoard: (id: string) => void
   onMoveBoard: (id: string, groupId: string | null) => void
@@ -207,6 +209,9 @@ export function LeftRail({
         {ungrouped.map((b) => <BoardRow key={b.id} board={b} activeId={activeId} groups={groups} h={h} />)}
         <button type="button" className="rail-add" onClick={onNewBoard}><Icon name="plus" size={15} />New board</button>
         <button type="button" className="rail-add" onClick={onNewGroup}><Icon name="folder" size={15} />New group</button>
+        {onExamplesBoard && (
+          <button type="button" className="rail-add" onClick={onExamplesBoard}><Icon name="grid" size={15} />Chart examples</button>
+        )}
       </div>
 
       <div className="rail-foot">

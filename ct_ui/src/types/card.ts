@@ -78,7 +78,12 @@ export interface FormField { k: string; label: string; type: FormFieldType; plac
 export interface FormData { submitLabel: string; fields: FormField[] }
 
 export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData | BulletData
-  | HeatmapData | StackedBarData
+  | HeatmapData | StackedBarData | WaterfallData
+export interface WaterfallData {
+  /** delta: floats from the running total; total: from zero. */
+  steps: { name: string; value: number; kind: 'delta' | 'total' }[]
+  unit: string; yfmt?: string
+}
 
 export interface MetricBinding {
   metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string
@@ -91,6 +96,8 @@ export interface MetricBinding {
   /** A bar card: across and sorted. Absent on cards saved before: vertical, unsorted. */
   horizontal?: boolean
   sort?: 'desc' | 'asc' | 'none'
+  /** A line also draws the same window a year earlier. */
+  compare_last_year?: boolean
 }
 
 export type TargetSource =
@@ -144,6 +151,8 @@ export interface MetricValue {
   latest_bucket?: string | null
   value_ly?: number | null
   delta_yoy?: number | null
+  /** compare=last_year: the same window a year earlier, aligned to spark. */
+  series_ly?: number[]
   /** With a target on the binding (all absent without one). */
   target?: number | null
   target_series?: number[] | null

@@ -77,6 +77,7 @@ export function metricValueToLine(mv: MetricValue, bucket?: string): LineData {
   if (mv.target_series?.length) {
     series.push({ name: mv.target_label ?? 'Target', values: mv.target_series, role: 'target' })
   }
+  if (mv.series_ly?.length) series.push({ name: 'Last year', values: mv.series_ly, role: 'previous' })
   return { labels, tipLabels, series }
 }
 

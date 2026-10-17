@@ -9,7 +9,7 @@ export function useMetricValue(binding: MetricBinding, groupSeries = false, stac
   const scope = useBoardScope(binding.ignore_board)
   return useQuery({
     queryKey: ['metric-value', binding.metric_id, binding.window, binding.bucket, binding.group_by ?? null,
-      binding.filters ?? null, binding.target ?? null, groupSeries, stack, scope],
+      binding.filters ?? null, binding.target ?? null, binding.compare_last_year ?? false, groupSeries, stack, scope],
     queryFn: () => getMetricValue(binding, groupSeries, scope, stack),
     refetchInterval: 15000,
     staleTime: 10000,

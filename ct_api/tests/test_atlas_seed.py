@@ -85,9 +85,19 @@ async def test_blank_report_card(client):
 def test_blank_data_has_chart_types():
     # `table` joined the set when table cards became bindable to a stored query;
     # switching a card to a type with no blank shape would raise in update_card.
-    assert set(seed.BLANK_DATA) == {"kpi", "line", "bar", "donut", "table"}
+    # Every type a card can be switched to (CardUpdate.type) needs one; bullet joined with
+    # the chart types of 2026-10-16.
+    assert set(seed.BLANK_DATA) == {"kpi", "line", "bar", "donut", "table", "bullet", "heatmap", "stacked_bar",
+                                    "waterfall"}
     assert seed.BLANK_DATA["table"] == {"cols": [], "rows": []}
     assert seed.BLANK_DATA["bar"] == {"labels": [], "values": []}
     assert seed.BLANK_DATA["donut"] == {"segments": []}
     assert seed.BLANK_DATA["line"] == {"labels": [], "series": []}
     assert set(seed.BLANK_DATA["kpi"].keys()) >= {"value", "unit", "delta", "spark", "good", "foot"}
+
+
+def test_donut_is_no_longer_offered():
+    keys = [i["key"] for g in seed.LIBRARY for i in g["items"]]
+    assert "carriermix" not in keys
+    assert all(i["icon"] != "donut" for g in seed.LIBRARY for i in g["items"])
+    assert "donut" in seed.BLANK_DATA          # a stored donut card can still be edited

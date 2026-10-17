@@ -7,6 +7,9 @@ export interface RunBody {
   params: Record<string, ParamValue>; sort?: ReportSort | null; offset?: number; limit?: number
   /** The board's Date: date presets count from it. */
   as_of?: string | null
+  /** An exception table: the RAG column (red first) and breached-only. */
+  rag_column?: string | null
+  only?: 'breached' | 'all' | null
 }
 
 export function listReports(): Promise<Report[]> {

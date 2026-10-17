@@ -6,6 +6,7 @@ import { useReportRun, useReports } from '../../hooks/useReports'
 import { exportReport, reportOptions } from '../../api/reports'
 import { formatCell, initialValues, sparkTitle } from '../../lib/reportFormat'
 import { Sparkline } from '../charts/Sparkline'
+import { BreachedFooter, RagCell } from './TableCard'
 import { reportValuesWithBoard, useBoardScope, type BoardScope } from '../../lib/boardScope'
 import { useToastStore } from '../../store/toast'
 import type { ReportBinding } from '../../types/card'
@@ -36,7 +37,10 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
     [report.params, binding.params, scope])
   const [values, setValues] = useState<Record<string, ParamValue>>(start)
   const [sort, setSort] = useState<ReportSort | null>(binding.sort ?? report.default_sort)
-  const run = useReportRun(report.id, values, sort, scope.asOf)
+  // An exception table: breached-only to start, as the card says; the toggle is not saved.
+  const ragColumn = binding.rag_column ?? null
+  const [only, setOnly] = useState<'breached' | 'all'>(binding.only ?? 'all')
+  const run = useReportRun(report.id, values, sort, scope.asOf, ragColumn ? { rag_column: ragColumn, only } : null)
   const push = useToastStore((s) => s.push)
   const [exporting, setExporting] = useState(false)
 
@@ -141,7 +145,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                       fontVariantNumeric: c.align === 'right' ? 'tabular-nums' : undefined }}>
                       {c.format === 'spark'
                         ? <SparkCell values={r[ci]} starts={seriesBuckets[c.k]} />
-                        : formatCell(r[ci], c.format)}
+                        : c.k === ragColumn ? <RagCell value={r[ci]} /> : formatCell(r[ci], c.format)}
                     </td>
                   ))}
                 </tr>
@@ -150,6 +154,10 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
           </table>
         )}
       </div>
+
+      {ragColumn && run.isSuccess && (
+        <BreachedFooter shown={rows.length} hidden={pages[0]?.hidden_count} only={only} onToggle={setOnly} />
+      )}
 
       {seriesErrors.length > 0 && (
         <div data-testid="series-errors" style={{ fontSize: 11.5, color: 'var(--warn)' }}>

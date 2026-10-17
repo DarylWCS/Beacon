@@ -28,6 +28,9 @@ export function ConnectReportDialog({
   const [values, setValues] = useState<Record<string, ParamValue>>(
     () => (report ? initialValues(report.params, existing?.params) : {}))
   const [title, setTitle] = useState(existing ? card.title : '')
+  // An exception table: the column that says red / amber / green, and breached rows only.
+  const [ragColumn, setRagColumn] = useState(existing?.rag_column ?? '')
+  const [breachedOnly, setBreachedOnly] = useState(existing?.only === 'breached')
 
   const byCategory = useMemo(() => {
     const groups = new Map<string, Report[]>()
@@ -40,6 +43,8 @@ export function ConnectReportDialog({
     const r = reports.find((x) => x.id === id)
     setValues(r ? initialValues(r.params, undefined) : {})
     if (r) setTitle(r.name)
+    setRagColumn('')
+    setBreachedOnly(false)
   }
 
   const missing = report?.params.filter((p) => p.required && isEmptyValue(values[p.name])) ?? []
@@ -96,6 +101,23 @@ export function ConnectReportDialog({
           </div>
         )}
 
+        {report && report.columns.length > 0 && (
+          <div style={row}>
+            <label style={label} htmlFor="cr-rag">Red / amber / green column</label>
+            <select id="cr-rag" aria-label="RAG column" style={field} value={ragColumn}
+              onChange={(e) => { setRagColumn(e.target.value); if (!e.target.value) setBreachedOnly(false) }}>
+              <option value="">None — an ordinary table</option>
+              {report.columns.filter((c) => c.format !== 'spark').map((c) => <option key={c.k} value={c.k}>{c.label}</option>)}
+            </select>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginTop: 8,
+              cursor: ragColumn ? 'pointer' : 'default', color: ragColumn ? undefined : 'var(--text-faint)' }}>
+              <input type="checkbox" aria-label="Breached rows only" checked={breachedOnly} disabled={!ragColumn}
+                onChange={(e) => setBreachedOnly(e.target.checked)} />
+              Breached rows only (red and amber); viewers can show the rest
+            </label>
+          </div>
+        )}
+
         <div style={row}>
           <label style={label} htmlFor="cr-title">Title</label>
           <input id="cr-title" aria-label="Title" style={field} value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -111,7 +133,10 @@ export function ConnectReportDialog({
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button disabled={!canConnect}
-            onClick={() => onSubmit({ title: title.trim(), binding: { report_id: reportId, params: values, sort: existing?.report_id === reportId ? existing.sort ?? null : null } })}>
+            onClick={() => onSubmit({ title: title.trim(), binding: {
+              report_id: reportId, params: values, sort: existing?.report_id === reportId ? existing.sort ?? null : null,
+              ...(ragColumn ? { rag_column: ragColumn, only: breachedOnly ? 'breached' : 'all' } : {}),
+            } })}>
             Connect
           </Button>
         </div>

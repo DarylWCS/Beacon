@@ -23,4 +23,19 @@ describe('LineChart', () => {
     const texts = Array.from(container.querySelectorAll('text')).map((t) => t.textContent)
     expect(texts.some((t) => t?.startsWith('$'))).toBe(true)
   })
+
+  it('draws a target dashed grey and last year light grey, without area fill', () => {
+    const { container } = render(
+      <LineChart labels={['a', 'b']} series={[
+        { name: 'Picks', values: [1, 2], accent: true },
+        { name: 'Budget', values: [2, 2], role: 'target' },
+        { name: 'Last year', values: [1, 1], role: 'previous' },
+      ]} />,
+    )
+    const stroke = (role: string) => container.querySelector(`g[data-role="${role}"] path`)!
+    expect(stroke('target').getAttribute('stroke')).toBe('var(--gray-400)')
+    expect(stroke('target').getAttribute('stroke-dasharray')).toBe('4 4')
+    expect(stroke('previous').getAttribute('stroke')).toBe('var(--gray-300)')
+    expect(container.querySelectorAll('g[data-role="target"] path')).toHaveLength(1)   // no fill
+  })
 })

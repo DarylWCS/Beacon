@@ -10,6 +10,7 @@ const WIDTHS: Card['span'][] = [1, 2, 3, 4]
 
 const TYPE_ICON: Record<Card['type'], IconName> = {
   kpi: 'kpi', line: 'line', bar: 'bar', donut: 'donut', table: 'table', form: 'form',
+  bullet: 'feed', heatmap: 'grid', stacked_bar: 'layers', waterfall: 'bar',
 }
 
 export function CardShell({

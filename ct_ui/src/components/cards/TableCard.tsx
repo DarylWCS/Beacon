@@ -13,7 +13,44 @@ function StatusPill({ kind, label }: { kind: string; label: string }) {
   )
 }
 
+const RAG_DOT: Record<string, string> = { red: 'var(--neg)', amber: 'var(--warn)', green: 'var(--pos)' }
+
+/** A RAG cell: an 8px dot and the word. */
+export function RagCell({ value }: { value: unknown }) {
+  const word = String(value ?? '').trim()
+  const colour = RAG_DOT[word.toLowerCase()]
+  if (!word) return null
+  return (
+    <span data-rag={word.toLowerCase()} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ width: 8, height: 8, borderRadius: 999, background: colour ?? 'var(--gray-300)' }} />
+      {word}
+    </span>
+  )
+}
+
+/** "12 breached · 188 OK hidden", with a toggle the viewer uses without saving. */
+export function BreachedFooter({ shown, hidden, only, onToggle }: {
+  shown: number; hidden?: number | null; only: 'breached' | 'all'; onToggle?: (next: 'breached' | 'all') => void
+}) {
+  return (
+    <div data-testid="breached-footer" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5,
+      color: 'var(--text-faint)', marginTop: 8 }}>
+      <span style={{ flex: 1 }}>
+        {only === 'breached'
+          ? `${shown.toLocaleString()} breached${hidden != null ? ` · ${hidden.toLocaleString()} OK hidden` : ''}`
+          : `${shown.toLocaleString()} rows, breaches first`}
+      </span>
+      {onToggle && (
+        <button type="button" className="btn-outline sm" onClick={() => onToggle(only === 'breached' ? 'all' : 'breached')}>
+          {only === 'breached' ? 'Show all' : 'Breached only'}
+        </button>
+      )}
+    </div>
+  )
+}
+
 function cell(col: TableCol, row: Record<string, unknown>) {
+  if (col.type === 'rag') return <RagCell value={row[col.k]} />
   if (col.type === 'pill') {
     const [kind, label] = row[col.k] as [string, string]
     return <StatusPill kind={kind} label={label} />
@@ -28,9 +65,14 @@ function cell(col: TableCol, row: Record<string, unknown>) {
   return <>{row[col.k] as string}</>
 }
 
-export function TableCard({ data }: { data: TableData }) {
+export function TableCard({ data, onToggleOnly }: {
+  data: TableData
+  /** An exception table's breached / all toggle (not saved); without it, no toggle. */
+  onToggleOnly?: (next: 'breached' | 'all') => void
+}) {
   const nameKey = data.cols[1]?.k
   return (
+    <div>
     <div className="scroll" style={{ overflowX: 'auto', margin: '0 -4px' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
         <thead>
@@ -60,6 +102,10 @@ export function TableCard({ data }: { data: TableData }) {
           ))}
         </tbody>
       </table>
+    </div>
+    {data.only && (
+      <BreachedFooter shown={data.rows.length} hidden={data.hiddenCount} only={data.only} onToggle={onToggleOnly} />
+    )}
     </div>
   )
 }

@@ -18,6 +18,7 @@ instead of one total per group.
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -36,7 +37,7 @@ from app.metrics.sql import (
 from app.tenancy import Scope
 from app.metrics.window import (
     WindowError, bucket_count, check_grain, first_scalar, last_year_bounds, local_now,
-    parse_bucket, parse_span, pct_change, to_labels, to_spark, window_bounds, anchor,
+    parse_bucket, parse_span, pct_change, to_labels, to_spark, to_has_data, window_bounds, anchor,
 )
 from app.models.accumulator import Accumulator
 from app.models.metric import Metric
@@ -44,6 +45,11 @@ from app.models.metric import Metric
 TOP_N = 12
 # Lines get hard to tell apart well before bars do.
 TOP_SERIES = 8
+# A stacked bar: this many named segments, the rest folded into "Other" (plan C4, C13).
+STACK_TOP = 5
+# Measure types whose parts add up across groups, so "Other" = total - the named groups.
+ADDITIVE_TYPES = ("COUNT", "SUM")
+_SUM_OF_MEASURES = re.compile(r"^\s*[A-Za-z_]\w*(\s*\+\s*[A-Za-z_]\w*)*\s*$")
 # How far back the filter picker looks for a breakdown's values.
 DIMENSION_LOOKBACK_DAYS = 90
 
@@ -199,7 +205,8 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
                          cache: bool = True, filters: dict[str, str] | None = None,
                          group_series: bool = False, *, scope: Scope,
                          release_db: bool = False, as_of: date | None = None,
-                         board_filters: dict[str, str] | None = None) -> dict:
+                         board_filters: dict[str, str] | None = None,
+                         target: str | None = None, stack: bool = False) -> dict:
     """Every query is limited to `scope.tenant_id`, and windows are in the tenant's zone.
     `cache` adds the query-cache SETTINGS clause; pass False for a read-only ClickHouse
     user (ct_ai), which may not change settings and gets them from its profile instead.
@@ -207,7 +214,8 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     `release_db` closes `db` once the definitions are loaded (see _metric_measures).
     `as_of` (a Beacon board's Date) ends the window at that day instead of now, and
     `board_filters` (its other variables) narrow it where the metric allows; see
-    board_filters_for."""
+    board_filters_for. `target` (`metric:<id>`, `threshold` or `value:<n>`) adds the
+    card's target and its variance; see _with_target."""
     try:
         span, bkt = parse_span(window), parse_bucket(bucket)
         n = bucket_count(span, bkt)
@@ -219,8 +227,32 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
         raise HTTPException(422, "compare must be last_year or none")
     if group_series and group_by is None:
         raise HTTPException(422, "group_series needs group_by")
+    if stack and group_by is None:
+        raise HTTPException(422, "stack needs group_by: the segments are its groups")
+    want = parse_target(target)
 
+    # A target metric is loaded with the card's own, before the session is released.
+    target_defs, target_note = None, None
+    if want and want[0] == "metric":
+        try:
+            target_defs = await _load_metric_measures(db, want[1])
+        except HTTPException as e:
+            target_note = f"Target metric {want[1]!r}: {e.detail}"
     m, accs = await _metric_measures(db, metric, release_db)
+    args = dict(span=span, bkt=bkt, n=n, window=window, group_by=group_by, compare=compare,
+                cache=cache, filters=filters, group_series=group_series or stack, scope=scope,
+                as_of=as_of, board_filters=board_filters, stack=stack)
+    out = await _evaluate(m, accs, ch, **args)
+    if want:
+        out.update(await _with_target(want, m, out, target_defs, target_note, ch, args))
+    return out
+
+
+async def _evaluate(m: Metric, accs: list[Accumulator], ch, *, span, bkt, n, window,
+                    group_by, compare, cache, filters, group_series, scope: Scope,
+                    as_of, board_filters, stack: bool = False) -> dict:
+    """One metric's values over the window: the body of compute_values, shared with the
+    target metric so both are read exactly the same way."""
     by_id = {a.id: a for a in accs}
     flt = resolve_filters(filters, accs)
     for a in accs:
@@ -248,6 +280,9 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
 
     common = {"metric": m.id, "display_name": m.display_name, "unit": m.unit,
               "window": window_info, "definition_version": m.definition_version or 1}
+    edges = thresholds.band_edges(thresholds.thresholds_for(m, tenant, _company_of(flt)))
+    if edges:
+        common["bands"] = edges
     common.update(await _freshness(ch, list(accs), tz, now))
 
     if flt:
@@ -255,6 +290,9 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     if from_board:
         common["board_filters"] = from_board
     if column is not None:
+        if stack:
+            return {**common, **await _stacked(m, by_id, ch, bounds, bkt, n, column,
+                                               cache, flt, tenant)}
         if group_series:
             return {**common, **await _grouped_series(m, by_id, ch, bounds, bkt, n, column,
                                                       cache, flt, tenant)}
@@ -262,6 +300,71 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     with_ly = compare == "last_year" or (compare in (None, "") and bool(m.compare_last_year))
     return {**common, **await _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt,
                                       tenant)}
+
+
+def parse_target(raw: str | None) -> tuple | None:
+    """`metric:<id>` | `threshold` | `value:<number>` -> a tuple, None for no target."""
+    if raw is None or not raw.strip():
+        return None
+    kind, _, arg = raw.strip().partition(":")
+    if kind == "threshold" and not arg:
+        return ("threshold",)
+    if kind == "metric" and arg.strip():
+        return ("metric", arg.strip())
+    if kind == "value":
+        try:
+            return ("value", float(arg))
+        except ValueError:
+            pass
+    raise HTTPException(422, f"target must be metric:<id>, threshold or value:<number>, got {raw!r}")
+
+
+def _variance(value, target) -> dict:
+    """value - target, and that as a percentage of the target (None at 0)."""
+    if value is None or target is None:
+        return {"variance": None, "variance_pct": None}
+    pct = None if target == 0 else round((value - target) / abs(target) * 100, 1)
+    return {"variance": value - target, "variance_pct": pct}
+
+
+async def _with_target(want: tuple, m: Metric, out: dict, target_defs, target_note, ch,
+                       args: dict) -> dict:
+    """The card's target: a fixed value, the number in the metric's green rule, or another
+    metric read with the card's window, bucket, filters and board variables. A target
+    that cannot be read is null with a note; it never fails the card (spec C2, C9)."""
+    company = (out.get("filters") or {}).get("company_code")
+    res: dict = {"target": None, "target_label": None, "target_note": target_note}
+    if want[0] == "value":
+        res.update(target=want[1], target_label="Target")
+    elif want[0] == "threshold":
+        rules = thresholds.thresholds_for(m, args["scope"].tenant_id, company)
+        try:
+            green = thresholds.parse_thresholds(rules).get("green")
+        except thresholds.ThresholdError:
+            green = None
+        if green is None:
+            res["target_note"] = "The metric has no green threshold to use as the target."
+        else:
+            res.update(target=green[1], target_label="Target")
+    elif target_defs is not None:
+        tm, taccs = target_defs
+        res["target_label"] = tm.display_name
+        if args["group_series"]:
+            res["target_note"] = "A line split by group has no target."
+        else:
+            try:
+                t = await _evaluate(tm, taccs, ch, **{**args, "compare": "none"})
+            except HTTPException as e:
+                res["target_note"] = f"Target {tm.display_name}: {e.detail}"
+            else:
+                if "groups" in t and "groups" in out:
+                    by_label = dict(zip(t["groups"]["labels"], t["groups"]["values"]))
+                    out["groups"]["target"] = [by_label.get(lbl) for lbl in out["groups"]["labels"]]
+                else:
+                    res["target"] = t.get("value")
+                    res["target_series"] = t.get("spark")
+    res.update(_variance(out.get("value"), res["target"]))
+    return res
 
 
 def _company_of(flt) -> str | None:
@@ -317,10 +420,48 @@ async def _grouped(m, by_id, ch, bounds, column, cache, flt, tenant):
                        "rag": [thresholds.evaluate(v, rules(c)) for c, v in top]}}
 
 
-async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tenant):
+def is_additive(m: Metric, by_id: dict[str, Accumulator]) -> bool:
+    """A metric whose value for all groups is the sum of its value per group: a measure, or
+    a sum of measures, each a COUNT or SUM. A ratio or an average is not."""
+    return bool(_SUM_OF_MEASURES.match(m.formula or "")) and all(
+        (a.type or "").upper() in ADDITIVE_TYPES for a in by_id.values())
+
+
+async def _stacked(m, by_id, ch, bounds, bkt, n, column, cache, flt, tenant):
+    """A stacked bar: the top STACK_TOP groups per bucket plus "Other", the rest of the
+    total, so the stack always adds up to the ungrouped metric."""
+    if not is_additive(m, by_id):
+        raise HTTPException(422, f"{m.display_name} is not a sum of counts, so its groups do not add "
+                                 f"up to its total and cannot be stacked. Use a line split by "
+                                 f"{column} instead.")
+    out = await _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tenant,
+                                top_n=STACK_TOP)
+    totals: dict[str, list[float]] = {}
+    try:
+        for aid, acc in by_id.items():
+            rows = await _run(ch, build_series_sql(view_of(acc), acc.type, bkt, bounds.cur_start,
+                                                   bounds.cur_end, is_snapshot=acc.is_snapshot,
+                                                   cache=cache, filters=flt, tenant=tenant))
+            totals[aid] = to_spark(rows, n)
+        total = [evaluate(m.formula, {aid: totals[aid][i] for aid in by_id}) or 0.0 for i in range(n)]
+    except MetricSqlError as e:
+        raise HTTPException(500, f"Invalid accumulator definition: {e}")
+    except HTTPException:
+        raise
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(503, f"ClickHouse query failed: {e}")
+    named = out["series"]
+    other = [max(0.0, total[i] - sum(s["values"][i] for s in named)) for i in range(n)]
+    if any(v > 1e-9 for v in other):
+        named.append({"name": "Other", "values": other, "other": True})
+    return out
+
+
+async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tenant,
+                          top_n: int = TOP_SERIES):
     """One line per group: the top TOP_SERIES groups by their total over the window, each
     lined up on the buckets of the (filled) ungrouped series; a bucket with no rows is 0."""
-    top = [g for g, _ in (await _group_totals(m, by_id, ch, bounds, column, cache, flt, tenant))[:TOP_SERIES]]
+    top = [g for g, _ in (await _group_totals(m, by_id, ch, bounds, column, cache, flt, tenant))[:top_n]]
     keys: list = []
     labels: list[str] = []
     latest = None
@@ -366,6 +507,8 @@ async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tena
 async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, tenant):
     cur, prev, ly = {}, {}, {}
     series: dict[str, list[float]] = {}
+    series_ly: dict[str, list[float]] = {}
+    has_data = [False] * n
     series_rows = None
     latest = None
     try:
@@ -381,10 +524,16 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
                 ly_start, ly_end = last_year_bounds(bounds)
                 ly[aid] = first_scalar(await _run(ch, build_total_sql(
                     view, acc.type, ly_start, ly_end, is_snapshot=snap, cache=cache, filters=flt, tenant=tenant)))
+                # The whole window a year earlier, bucket by bucket, for a line's "Last year".
+                ly_rows = await _run(ch, build_series_sql(
+                    view, acc.type, bkt, ly_start, ly_start + (bounds.cur_end - bounds.cur_start),
+                    is_snapshot=snap, cache=cache, filters=flt, tenant=tenant))
+                series_ly[aid] = to_spark(ly_rows, n)
             rows = await _run(ch, build_series_sql(view, acc.type, bkt, bounds.cur_start,
                                                    bounds.cur_end, is_snapshot=snap, cache=cache,
                                                    filters=flt, tenant=tenant))
             series[aid] = to_spark(rows, n)
+            has_data = [a or b for a, b in zip(has_data, to_has_data(rows, n))]
             if series_rows is None:
                 series_rows = rows
             lb = await _run(ch, build_latest_bucket_sql(view, bounds.cur_end, cache=cache,
@@ -403,6 +552,8 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
         value_prev = evaluate(m.formula, prev)
         spark = [evaluate(m.formula, {aid: series[aid][i] for aid in by_id}) for i in range(n)]
         value_ly = evaluate(m.formula, ly) if with_ly else None
+        spark_ly = ([evaluate(m.formula, {aid: series_ly[aid][i] for aid in by_id}) for i in range(n)]
+                    if with_ly else None)
     except FormulaError as e:
         raise HTTPException(500, f"Invalid metric formula: {e}")
 
@@ -412,6 +563,7 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
         "delta": 0.0 if delta is None else delta,
         "delta_label": f"vs same point, prev {window}",
         "spark": [s if s is not None else 0.0 for s in spark],
+        "has_data": has_data,
         "bucket_labels": to_labels(series_rows, n) if series_rows is not None else [],
         "partial_last_bucket": bounds.partial,
         "latest_bucket": latest.isoformat() if latest else None,
@@ -420,4 +572,5 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
     if with_ly:
         out["value_ly"] = value_ly
         out["delta_yoy"] = pct_change(value, value_ly)
+        out["series_ly"] = [s if s is not None else 0.0 for s in spark_ly]
     return out

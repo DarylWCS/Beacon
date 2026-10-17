@@ -11,8 +11,17 @@ function valueSize(text: string): number {
   return 34
 }
 
+/** The badge with a target: the variance as a percentage, or in points for a value that is
+ *  itself a percentage. */
+function varianceText(data: KpiData): string {
+  const v = data.variance ?? 0
+  if (data.unit !== '%' && data.variancePct != null) return `${formatKpiValue(Math.abs(data.variancePct))}%`
+  return `${formatKpiValue(Math.abs(v))}${data.unit === '%' ? 'pp' : ''}`
+}
+
 export function KpiCard({ data }: { data: KpiData }) {
-  const up = data.delta >= 0
+  const hasTarget = data.target != null && data.variance != null
+  const up = hasTarget ? (data.variance ?? 0) >= 0 : data.delta >= 0
   const isGood = (data.good === 'up' && up) || (data.good === 'down' && !up)
   const tone = isGood ? 'pos' : 'neg'
   const color = isGood ? 'var(--pos)' : 'var(--neg)'
@@ -32,17 +41,21 @@ export function KpiCard({ data }: { data: KpiData }) {
         <span style={{ marginBottom: 3, whiteSpace: 'nowrap' }}>
           <Pill tone={tone}>
             <Icon name={up ? 'arrowUp' : 'arrowDown'} size={12} stroke={2.4} />
-            <span className="tnum">{formatKpiValue(Math.abs(data.delta))}{kpiDeltaSuffix(data.value, data.unit)}</span>
+            <span className="tnum" data-testid="kpi-badge">
+              {hasTarget ? varianceText(data) : `${formatKpiValue(Math.abs(data.delta))}${kpiDeltaSuffix(data.value, data.unit)}`}
+            </span>
           </Pill>
         </span>
       </div>
       <div style={{ marginLeft: -2, minWidth: 0 }}>
-        <Sparkline values={data.spark} w={220} h={40} color={color} fluid />
+        <Sparkline values={data.spark} w={220} h={40} color={color} fluid overlay={hasTarget ? data.targetSpark : null} />
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: 'var(--text-faint)', minWidth: 0 }}>
         <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.foot}</span>
         <span className="mono" style={{ flex: 'none', maxWidth: '55%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-          title={data.deltaLabel}>{data.deltaLabel}</span>
+          title={hasTarget ? `vs ${data.targetLabel}` : data.deltaLabel}>
+          {hasTarget ? `vs ${(data.targetLabel ?? 'target').toLowerCase()}` : data.deltaLabel}
+        </span>
       </div>
     </div>
   )

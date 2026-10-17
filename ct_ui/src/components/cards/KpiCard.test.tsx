@@ -29,6 +29,30 @@ describe('KpiCard', () => {
   })
 })
 
+describe('KpiCard with a target', () => {
+  const withTarget: KpiData = { ...OTD, value: '1,200', unit: 'shippers', delta: 5, target: 1300, variance: -100,
+    variancePct: -7.7, targetLabel: 'Budget picks', targetSpark: [1300, 1300, 1300, 1300] }
+
+  it('shows the variance to target and says what it is against', () => {
+    const { container } = render(<KpiCard data={withTarget} />)
+    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('7.7%')
+    expect(container.querySelector('.pill-neg')).toBeInTheDocument()   // under budget, good is up
+    expect(screen.getByText('vs budget picks')).toBeInTheDocument()
+    expect(container.querySelector('[data-testid="spark-target"]')).toBeInTheDocument()
+  })
+
+  it('a percentage metric shows the variance in points', () => {
+    render(<KpiCard data={{ ...OTD, target: 95, variance: -0.8, variancePct: -0.8, targetLabel: 'Target' }} />)
+    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('0.8pp')
+  })
+
+  it('without a target it is the change, as before', () => {
+    render(<KpiCard data={OTD} />)
+    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('1.8pp')
+    expect(screen.getByText('vs last wk')).toBeInTheDocument()
+  })
+})
+
 describe('KpiCard fit', () => {
   it('steps a long value down a size and lets the change wrap under it', () => {
     const long: KpiData = { ...OTD, value: '1,600.7', unit: 'units / hr', delta: 4.25 }

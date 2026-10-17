@@ -119,7 +119,8 @@ async def _describe_series(db: AsyncSession, ch, params: list[dict], values: dic
 
 
 async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict | None,
-              offset: int, limit: int | None, as_of: date | None = None) -> dict:
+              offset: int, limit: int | None, as_of: date | None = None,
+              rag_column: str | None = None, only: str | None = None) -> dict:
     """`report` is a Report or a ReportBase (an unsaved definition being tested)."""
     params, columns = _as_dicts(report.params), _as_dicts(report.columns)
     if not _learned(columns):
@@ -128,15 +129,25 @@ async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict
             report.columns = columns
             await db.commit()
     want = min(limit or report.row_limit, report.row_limit)
+    rag_first = rag_column is not None and sort is None     # the viewer has not chosen one
     sort = sort or (report.default_sort.model_dump() if hasattr(report.default_sort, "model_dump")
                     else report.default_sort)
+    hidden = None
     try:
         values = engine.resolve_values(params, supplied, await _today(db, as_of))
         built = engine.build(report.sql, params, values, columns=columns, sort=sort,
-                             limit=want, offset=offset)
+                             limit=want, offset=offset, rag_column=rag_column, only=only,
+                             rag_first=rag_first)
+        if rag_column and only == "breached":
+            hidden = engine.build(report.sql, params, values, columns=columns, sort=None, limit=0,
+                                  rag_column=rag_column, count_hidden=True)
     except ReportError as e:
         raise HTTPException(422, str(e))
     result = await _execute(db, ch, built, max_limit=want + 1)
+    hidden_count = None
+    if hidden is not None and offset == 0:
+        res = await _execute(db, ch, hidden, max_limit=1)
+        hidden_count = int(res.rows[0][0]) if res.rows else 0
     page = result.rows[:want]
     index = {name: i for i, name in enumerate(result.columns)}
     series = await _page_series(db, ch, params, values, columns, index, page, as_of)
@@ -145,7 +156,7 @@ async def run(db: AsyncSession, ch, report, supplied: dict[str, Any], sort: dict
     return {"columns": shown, "rows": rows, "offset": offset, "limit": want,
             "has_more": len(result.rows) > want, "elapsed_ms": result.elapsed_ms,
             "applied": built.applied, "series_buckets": series.buckets,
-            "series_errors": series.errors}
+            "series_errors": series.errors, "hidden_count": hidden_count}
 
 
 class _PageSeries:

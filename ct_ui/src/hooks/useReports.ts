@@ -9,11 +9,13 @@ export function useReports() {
 }
 
 /** Pages of a report for the given criteria; "load more" fetches the next page. */
+/** `exception`: the card's RAG column and breached / all, for an exception table. */
 export function useReportRun(reportId: string, params: Record<string, ParamValue>, sort: ReportSort | null,
-  asOf: string | null = null) {
+  asOf: string | null = null, exception: { rag_column: string; only: 'breached' | 'all' } | null = null) {
   return useInfiniteQuery({
-    queryKey: ['report-run', reportId, params, sort, asOf],
-    queryFn: ({ pageParam }) => runReport(reportId, { params, sort, offset: pageParam, ...(asOf ? { as_of: asOf } : {}) }),
+    queryKey: ['report-run', reportId, params, sort, asOf, exception],
+    queryFn: ({ pageParam }) => runReport(reportId, { params, sort, offset: pageParam,
+      ...(asOf ? { as_of: asOf } : {}), ...(exception ?? {}) }),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.has_more ? last.offset + last.limit : undefined),
     // Reports are not live tiles; refresh every five minutes like a query card.

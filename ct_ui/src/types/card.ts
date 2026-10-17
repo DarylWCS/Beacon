@@ -1,6 +1,7 @@
 import type { ParamValue, ReportSort } from './report'
 
 export type CardType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'form'
+  | 'bullet' | 'heatmap' | 'stacked_bar' | 'waterfall'
 
 export type Rag = 'red' | 'amber' | 'green'
 export interface KpiData {
@@ -8,23 +9,81 @@ export interface KpiData {
   spark: number[]; good: 'up' | 'down'; foot: string
   /** Threshold colour for the value, from the metric's thresholds. */
   rag?: Rag | null
+  /** With a target the badge shows the variance to it, not the change. */
+  target?: number | null
+  variance?: number | null
+  variancePct?: number | null
+  /** "Budget picks", "Target": the footer reads "vs <targetLabel>". */
+  targetLabel?: string | null
+  /** The target per bucket, drawn dashed under the sparkline. */
+  targetSpark?: number[] | null
 }
-export interface SeriesItem { name: string; values: number[]; accent?: boolean; dashed?: boolean; color?: string }
+export interface SeriesItem {
+  name: string; values: number[]; accent?: boolean; dashed?: boolean; color?: string
+  /** target: dashed grey; previous: last year, light grey. */
+  role?: 'actual' | 'target' | 'previous'
+}
 export interface LineData {
   labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean
   /** Fuller labels for the hover tooltip; the axis labels otherwise. */
   tipLabels?: string[]
 }
-export interface BarData { labels: string[]; values: number[]; yfmt?: string; accent?: number }
+export interface BarData {
+  labels: string[]; values: number[]; yfmt?: string; accent?: number
+  /** Drawn across with full labels. Absent on cards saved before it existed: vertical. */
+  horizontal?: boolean
+  sort?: 'desc' | 'asc' | 'none'
+  /** One dashed line across every bar. */
+  target?: number | null
+  rag?: (Rag | null)[]
+}
+export interface BulletRow {
+  label: string; value: number; target?: number | null
+  /** Band boundaries low to high, e.g. [80, 95] gives three bands. 0 to 2 entries. */
+  bands?: number[]
+  rag?: Rag | null
+}
+export interface BulletData {
+  rows: BulletRow[]; unit: string; yfmt?: string
+  /** Shared scale for every row. Default: 1.1 x the largest value or target. */
+  max?: number
+  lowerIsBetter?: boolean
+}
 export interface DonutSegment { name: string; value: number }
 export interface DonutData { segments: DonutSegment[] }
-export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' }
-export interface TableData { cols: TableCol[]; rows: Record<string, unknown>[] }
+export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' | 'rag' }
+export interface TableData {
+  cols: TableCol[]; rows: Record<string, unknown>[]
+  /** An exception table: 'breached' shows only red and amber rows; hiddenCount the rest. */
+  only?: 'breached' | 'all'
+  hiddenCount?: number
+}
+export interface HeatmapData {
+  rows: string[]            // y labels, e.g. "06:00" .. "22:00"
+  cols: string[]            // x labels, e.g. "Mon 12" .. "Sun 18"
+  values: (number | null)[][]  // values[rowIdx][colIdx]; null = no data, drawn hatched
+  unit: string; yfmt?: string
+  target?: number | null    // cells at or above target get a dark border
+  lowerIsBetter?: boolean
+}
+export interface StackedBarData {
+  labels: string[]
+  /** Segments bottom to top; "Other" (other: true) is drawn grey. */
+  series: { name: string; values: number[]; color?: string; other?: boolean }[]
+  unit: string; yfmt?: string
+  horizontal?: boolean
+}
 export type FormFieldType = 'text' | 'number' | 'date' | 'textarea' | 'select' | 'segment'
 export interface FormField { k: string; label: string; type: FormFieldType; placeholder?: string; req?: boolean; options?: string[] }
 export interface FormData { submitLabel: string; fields: FormField[] }
 
-export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData
+export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData | BulletData
+  | HeatmapData | StackedBarData | WaterfallData
+export interface WaterfallData {
+  /** delta: floats from the running total; total: from zero. */
+  steps: { name: string; value: number; kind: 'delta' | 'total' }[]
+  unit: string; yfmt?: string
+}
 
 export interface MetricBinding {
   metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string
@@ -32,22 +91,50 @@ export interface MetricBinding {
   filters?: Record<string, string> | null
   /** The card ignores its board's variables. */
   ignore_board?: boolean
+  /** What the card is measured against: the KPI badge, a target line, a bullet tick. */
+  target?: TargetSource | null
+  /** A bar card: across and sorted. Absent on cards saved before: vertical, unsorted. */
+  horizontal?: boolean
+  sort?: 'desc' | 'asc' | 'none'
+  /** A line also draws the same window a year earlier. */
+  compare_last_year?: boolean
+}
+
+export type TargetSource =
+  | { kind: 'metric'; metric_id: string }   // a budget or plan metric, read the same way as the card
+  | { kind: 'threshold' }                  // the number in the metric's green rule
+  | { kind: 'value'; value: number }       // a fixed number
+
+/** The binding's target as GET /values' `target` parameter (ct_api target_param). */
+export function targetParam(t: TargetSource | null | undefined): string | null {
+  if (!t) return null
+  if (t.kind === 'metric') return `metric:${t.metric_id}`
+  if (t.kind === 'value') return `value:${t.value}`
+  return 'threshold'
 }
 
 /** How a chart reads a stored-query result; every field optional (server convention otherwise). */
 export interface QueryShape {
   label?: string; values?: string[]; previous?: string
   unit?: string; good?: 'up' | 'down'; delta_label?: string; foot?: string; yfmt?: string
+  target?: string; target_value?: number; sort?: 'desc' | 'asc' | 'none'; horizontal?: boolean
+  bands?: number[]; column?: string; rag?: string
 }
 /** A stored, server-validated ClickHouse query behind a card of any type. */
-export interface QueryBinding { sql: string; columns?: TableCol[]; shape?: QueryShape; refresh_s?: number }
+export interface QueryBinding {
+  sql: string; columns?: TableCol[]; shape?: QueryShape; refresh_s?: number
+  /** A table with shape.rag: 'breached' shows only red and amber rows. */
+  only?: 'breached' | 'all' | null
+}
 export interface MetricValue {
   metric: string; display_name: string; unit: string
   value?: number | null; delta?: number; delta_label?: string; spark?: number[]
   bucket_labels?: string[]
-  groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[] }
-  /** One series per group: a line card with a group_by. */
-  series?: { name: string; values: number[] }[]
+  groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[]; target?: (number | null)[] }
+  /** One series per group: a line card with a group_by, or a stacked bar ("Other" last). */
+  series?: { name: string; values: number[]; other?: boolean }[]
+  /** Whether each bucket had any rows, beside spark (a gap is not a zero). */
+  has_data?: boolean[]
   /** The filters applied, keyed by breakdown column. */
   filters?: Record<string, string>
   /** The board variables among them (their names as the board has them). */
@@ -64,6 +151,18 @@ export interface MetricValue {
   latest_bucket?: string | null
   value_ly?: number | null
   delta_yoy?: number | null
+  /** compare=last_year: the same window a year earlier, aligned to spark. */
+  series_ly?: number[]
+  /** With a target on the binding (all absent without one). */
+  target?: number | null
+  target_series?: number[] | null
+  target_label?: string | null
+  /** Why there is no target, when one was asked for and could not be read. */
+  target_note?: string | null
+  variance?: number | null
+  variance_pct?: number | null
+  /** Bullet bands: the red and amber rule numbers, low to high. */
+  bands?: number[]
 }
 
 /** A stored report behind a table card. `params` are the card's default criteria. */
@@ -71,6 +170,9 @@ export interface ReportBinding {
   report_id: string
   params: Record<string, ParamValue>
   sort?: ReportSort | null
+  /** An exception table: the column holding red / amber / green, and breached-only. */
+  rag_column?: string | null
+  only?: 'breached' | 'all' | null
 }
 
 export interface Card {

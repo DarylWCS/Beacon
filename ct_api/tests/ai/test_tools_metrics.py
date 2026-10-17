@@ -316,8 +316,45 @@ async def test_new_card_appends_after_a_gap_in_positions(seeded):
 
 @pytest.mark.asyncio
 async def test_list_board_cards_shows_bindings(seeded):
-    await bind_card(ctx_for(seeded), board_id="b1", type="donut", title="Mix",
+    await bind_card(ctx_for(seeded), board_id="b1", type="bar", title="Mix",
                     metric_id="picks", window="24h", bucket="1h", group_by="warehouse")
     out = await list_board_cards(ctx_for(seeded), board_id="b1")
     assert out["cards"][0]["metric_binding"]["group_by"] == "warehouse"
     assert out["cards"][0]["has_query"] is False
+
+
+@pytest.mark.asyncio
+async def test_bind_card_no_longer_offers_donut(seeded):
+    out = await bind_card(ctx_for(seeded), board_id="b1", type="donut", title="Mix",
+                          metric_id="picks", window="24h", bucket="1h", group_by="warehouse")
+    assert "error" in out and "bullet" in out["error"]
+
+
+@pytest.mark.asyncio
+async def test_bind_card_bar_is_across_and_sorted_and_takes_a_target(seeded):
+    from app.models.atlas import Card
+    out = await bind_card(ctx_for(seeded), board_id="b1", type="bar", title="By wh",
+                          metric_id="picks", window="24h", bucket="1h", group_by="warehouse",
+                          target_metric_id="picks")
+    card = await seeded.get(Card, out["card_id"])
+    assert card.metric_binding["horizontal"] is True and card.metric_binding["sort"] == "desc"
+    assert card.metric_binding["target"] == {"kind": "metric", "metric_id": "picks"}
+    bad = await bind_card(ctx_for(seeded), board_id="b1", type="kpi", title="K", metric_id="picks",
+                          window="24h", bucket="1h", target_metric_id="nope")
+    assert "Unknown target metric" in bad["error"]
+
+
+@pytest.mark.asyncio
+async def test_bind_card_heatmap_and_stacked_bar_rules(seeded):
+    ok = await bind_card(ctx_for(seeded), board_id="b1", type="heatmap", title="H", metric_id="picks",
+                         window="7d", bucket="1h")
+    assert ok.get("card_id"), ok
+    grouped = await bind_card(ctx_for(seeded), board_id="b1", type="heatmap", title="H", metric_id="picks",
+                              window="7d", bucket="1h", group_by="warehouse")
+    assert "hour and day" in grouped["error"]
+    daily = await bind_card(ctx_for(seeded), board_id="b1", type="heatmap", title="H", metric_id="picks",
+                            window="7d", bucket="1d")
+    assert "bucket 1h" in daily["error"]
+    stack = await bind_card(ctx_for(seeded), board_id="b1", type="stacked_bar", title="S", metric_id="picks",
+                            window="7d", bucket="1d")
+    assert "group_by" in stack["error"]

@@ -120,3 +120,53 @@ async def test_a_card_binding_keeps_its_target(client):
     assert (await client.patch(f"/api/v1/cards/{cid}", json={"metric_binding": bad})).status_code == 422
     assert target_param(MetricBinding(**{**binding, "target": {"kind": "value", "value": 95}}).target) == "value:95"
     assert target_param(MetricBinding(**{**binding, "target": {"kind": "threshold"}}).target) == "threshold"
+    assert target_param(MetricBinding(**{**binding, "target": {"kind": "value", "value": 0}}).target) == "value:0"
+
+
+# --------------------------------------------------------------------------- 0 is a target, None is none
+
+H = [datetime(2026, 10, 3, 9), datetime(2026, 10, 3, 10)]
+
+
+@pytest.mark.asyncio
+async def test_a_target_of_zero_is_a_target(client, db_session):
+    """A budget keyed as 0 (zero shorts) has rows, so it is 0, not "no target"."""
+    await _setup(db_session)
+    rec = Recorder(totals={"kv_picks": [5, 4], "kv_budget": [0, 0]},
+                   series={"kv_picks": [(H[0], 2.0, 1), (H[1], 3.0, 1)],
+                           "kv_budget": [(H[0], 0.0, 1), (H[1], 0.0, 1)]})
+    b = (await _get(client, BASE + "&target=metric:budget_m", rec)).json()
+    assert b["target"] == 0.0 and b["target_series"] == [0.0, 0.0]
+    assert (b["variance"], b["variance_pct"]) == (5.0, None)      # no percentage of zero
+    assert b["target_note"] is None
+
+
+@pytest.mark.asyncio
+async def test_no_budget_rows_is_no_target(client, db_session):
+    """Nobody keyed a budget: the sum is 0 but there are no rows, so there is no target."""
+    await _setup(db_session)
+    rec = Recorder(totals={"kv_picks": [5, 4], "kv_budget": [0, 0]},
+                   series={"kv_picks": [(H[0], 2.0, 1), (H[1], 3.0, 1)],
+                           "kv_budget": [(H[0], 0.0, 0), (H[1], 0.0, 0)]})
+    b = (await _get(client, BASE + "&target=metric:budget_m", rec)).json()
+    assert b["target"] is None and b["target_series"] is None and b["variance"] is None
+    assert b["target_note"] == "No Budget picks for this period."
+
+
+@pytest.mark.asyncio
+async def test_a_partly_keyed_budget_has_gaps_and_says_so(client, db_session):
+    await _setup(db_session)
+    rec = Recorder(totals={"kv_picks": [5, 4], "kv_budget": [3, 3]},
+                   series={"kv_picks": [(H[0], 2.0, 1), (H[1], 3.0, 1)],
+                           "kv_budget": [(H[0], 0.0, 0), (H[1], 3.0, 1)]})
+    b = (await _get(client, BASE + "&target=metric:budget_m", rec)).json()
+    assert b["target"] == 3.0 and b["target_series"] == [None, 3.0]
+    assert b["target_note"] == "Budget picks covers 1 of 2 buckets in the window."
+
+
+@pytest.mark.asyncio
+async def test_grouped_zero_and_missing_targets_differ(client, db_session):
+    await _setup(db_session)
+    rec = Recorder(groups={"kv_picks": [("01", 5), ("02", 3)], "kv_budget": [("01", 0)]})
+    g = (await _get(client, BASE + "&group_by=warehouse&target=metric:budget_m", rec)).json()["groups"]
+    assert g["target"] == [0.0, None]                # 01 budgeted at zero, 02 not budgeted

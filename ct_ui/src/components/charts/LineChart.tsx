@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { SeriesItem } from '../../types/card'
+import { gappedPath } from '../../lib/chartMath'
 
 const ACCENT = 'var(--accent)'
 
@@ -40,7 +41,7 @@ export function LineChart({
   const fillId = 'lc' + useId().replace(/:/g, '')
   const padL = 40, padR = 12, padT = 12, padB = 24
   const h = height
-  const allVals = series.flatMap((s) => s.values)
+  const allVals = series.flatMap((s) => s.values).filter((v): v is number => v != null)
   const max = niceMax(Math.max(...allVals) * 1.08)
   const min = 0
   const n = labels.length
@@ -75,7 +76,7 @@ export function LineChart({
           <text key={i} x={x(i)} y={h - 7} textAnchor="middle" fontSize="10" fill="var(--text-faint)" fontFamily="var(--font-mono)">{l}</text>
         ))}
         {series.map((s, si) => {
-          const d = s.values.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
+          const d = gappedPath(s.values, x, y)
           const lk = look(s)
           return (
             <g key={si} data-role={s.role}>
@@ -88,7 +89,7 @@ export function LineChart({
         {hover != null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--accent)" strokeWidth="1" strokeOpacity="0.35" />
-            {series.map((s, si) => <circle key={si} cx={x(hover)} cy={y(s.values[hover])} r="3.5" fill="var(--surface)" stroke={s.role ? look(s).col : s.color ?? (s.accent ? ACCENT : 'var(--gray-400)')} strokeWidth="2" />)}
+            {series.map((s, si) => s.values[hover] == null ? null : <circle key={si} cx={x(hover)} cy={y(s.values[hover]!)} r="3.5" fill="var(--surface)" stroke={s.role ? look(s).col : s.color ?? (s.accent ? ACCENT : 'var(--gray-400)')} strokeWidth="2" />)}
           </g>
         )}
       </svg>
@@ -100,7 +101,7 @@ export function LineChart({
           {series.map((s, si) => (
             <div key={si} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
               <span style={{ opacity: 0.8 }}>{s.name}</span>
-              <span className="mono" style={{ fontWeight: 600 }}>{yfmt(s.values[hover])}</span>
+              <span className="mono" style={{ fontWeight: 600 }}>{s.values[hover] == null ? '–' : yfmt(s.values[hover]!)}</span>
             </div>
           ))}
         </div>

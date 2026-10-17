@@ -3,6 +3,19 @@ import type { BulletData, Rag } from '../types/card'
 
 /** Shared chart arithmetic (kept out of the component files for fast refresh). */
 
+/** An SVG path through the points, broken at nulls: a target with unkeyed days is drawn
+ *  as separate stretches, not dropped to zero. */
+export function gappedPath(values: (number | null)[], x: (i: number) => number, y: (v: number) => number): string {
+  let out = ''
+  let pen = false
+  values.forEach((v, i) => {
+    if (v == null) { pen = false; return }
+    out += `${pen ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)} `
+    pen = true
+  })
+  return out.trim()
+}
+
 /** Poor to good. Greys, not red-amber-green: only the value bar carries the RAG colour. */
 export const BAND_FILLS = ['var(--band-poor)', 'var(--band-mid)', 'var(--band-good)']
 

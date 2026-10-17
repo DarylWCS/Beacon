@@ -361,10 +361,27 @@ async def _with_target(want: tuple, m: Metric, out: dict, target_defs, target_no
                     by_label = dict(zip(t["groups"]["labels"], t["groups"]["values"]))
                     out["groups"]["target"] = [by_label.get(lbl) for lbl in out["groups"]["labels"]]
                 else:
-                    res["target"] = t.get("value")
-                    res["target_series"] = t.get("spark")
+                    res.update(_target_from_rows(t, tm.display_name))
     res.update(_variance(out.get("value"), res["target"]))
     return res
+
+
+def _target_from_rows(t: dict, label: str) -> dict:
+    """A target metric's value and series, where 0 is a real target and None is none. A
+    sum over no rows is 0, so the rows decide: no rows in the window is no target (nobody
+    keyed a budget), a bucket without rows is a gap in the target line, and a window only
+    partly covered is said so rather than compared as if whole."""
+    spark = t.get("spark") or []
+    has = t.get("has_data") or [True] * len(spark)
+    covered = sum(1 for h in has if h)
+    if spark and covered == 0:
+        return {"target": None, "target_series": None,
+                "target_note": f"No {label} for this period."}
+    out = {"target": t.get("value"),
+           "target_series": [v if h else None for v, h in zip(spark, has)]}
+    if covered < len(has):
+        out["target_note"] = f"{label} covers {covered} of {len(has)} buckets in the window."
+    return out
 
 
 def _company_of(flt) -> str | None:

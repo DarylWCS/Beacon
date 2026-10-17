@@ -15,11 +15,12 @@ export interface KpiData {
   variancePct?: number | null
   /** "Budget picks", "Target": the footer reads "vs <targetLabel>". */
   targetLabel?: string | null
-  /** The target per bucket, drawn dashed under the sparkline. */
-  targetSpark?: number[] | null
+  /** The target per bucket, drawn dashed under the sparkline; null where none is keyed. */
+  targetSpark?: (number | null)[] | null
 }
 export interface SeriesItem {
-  name: string; values: number[]; accent?: boolean; dashed?: boolean; color?: string
+  /** A null is a gap (e.g. a day with no budget keyed): the line breaks there. */
+  name: string; values: (number | null)[]; accent?: boolean; dashed?: boolean; color?: string
   /** target: dashed grey; previous: last year, light grey. */
   role?: 'actual' | 'target' | 'previous'
 }
@@ -155,7 +156,8 @@ export interface MetricValue {
   series_ly?: number[]
   /** With a target on the binding (all absent without one). */
   target?: number | null
-  target_series?: number[] | null
+  /** null where the target has no rows (a gap), 0 where it is a real zero. */
+  target_series?: (number | null)[] | null
   target_label?: string | null
   /** Why there is no target, when one was asked for and could not be read. */
   target_note?: string | null

@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { gappedPath } from '../../lib/chartMath'
 
 const ACCENT = 'var(--accent)'
 
@@ -13,14 +14,15 @@ export function Sparkline({
   strokeW?: number
   /** Stretch to the container's width instead of drawing `w` pixels wide. */
   fluid?: boolean
-  /** A second series (a target) drawn dashed in grey on the same scale. */
-  overlay?: number[] | null
+  /** A second series (a target) drawn dashed in grey on the same scale; nulls are gaps. */
+  overlay?: (number | null)[] | null
 }) {
   const gid = 'sg' + useId().replace(/:/g, '')
   const width = fluid ? '100%' : w
   // A single point has no line to draw, and an empty series would index pts[-1] below.
   if (values.length < 2) return <svg width={width} height={h} aria-hidden="true" />
-  const both = overlay && overlay.length === values.length ? [...values, ...overlay] : values
+  const withOverlay = !!overlay && overlay.length === values.length && overlay.some((v) => v != null)
+  const both = withOverlay ? [...values, ...overlay!.filter((v): v is number => v != null)] : values
   const max = Math.max(...both)
   const min = Math.min(...both)
   const rng = max - min || 1
@@ -32,7 +34,9 @@ export function Sparkline({
   const path = (ps: (readonly [number, number])[]) => ps.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ')
   const pts = toPts(values)
   const d = path(pts)
-  const od = both !== values ? path(toPts(overlay!)) : null
+  const od = withOverlay
+    ? gappedPath(overlay!, (i) => (i / (values.length - 1)) * w, (v) => h - 3 - ((v - min) / rng) * (h - 6))
+    : null
   const area = d + ` L ${w} ${h} L 0 ${h} Z`
   return (
     <svg width={width} height={h} viewBox={`0 0 ${w} ${h}`} preserveAspectRatio={fluid ? 'none' : undefined}

@@ -105,7 +105,7 @@ def _labels_for(columns_meta: list[dict] | None) -> dict[str, str]:
 def _fmt_value(x: float) -> str:
     if float(x).is_integer():
         return f"{int(x):,}"
-    return f"{x:,.2f}"
+    return f"{x:,.1f}"     # a KPI shows one decimal place, like a metric KPI
 
 
 def _pct_change(cur: float, prev: float | None) -> float:

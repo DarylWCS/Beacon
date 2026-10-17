@@ -12,7 +12,8 @@ export function BarCard({ data }: { data: BarData }) {
   }
   if (data.sort && data.sort !== 'none') {
     const rows = sortBars(data.labels, data.values, data.rag, data.sort)
-    return <BarChart labels={rows.map((r) => r.label)} values={rows.map((r) => r.value)} yfmt={yfmt} />
+    return <BarChart labels={rows.map((r) => r.label)} values={rows.map((r) => r.value)} yfmt={yfmt}
+      target={data.target} rag={data.rag ? rows.map((r) => r.rag) : undefined} />
   }
-  return <BarChart labels={data.labels} values={data.values} yfmt={yfmt} />
+  return <BarChart labels={data.labels} values={data.values} yfmt={yfmt} target={data.target} rag={data.rag} />
 }

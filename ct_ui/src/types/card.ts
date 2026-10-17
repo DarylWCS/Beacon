@@ -15,6 +15,8 @@ export interface KpiData {
   variancePct?: number | null
   /** "Budget picks", "Target": the footer reads "vs <targetLabel>". */
   targetLabel?: string | null
+  /** A target was asked for but could not be read (e.g. no budget keyed): why. */
+  targetNote?: string | null
   /** The target per bucket, drawn dashed under the sparkline; null where none is keyed. */
   targetSpark?: (number | null)[] | null
 }

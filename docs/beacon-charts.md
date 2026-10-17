@@ -22,11 +22,11 @@ Every chart is hand-drawn SVG in `ct_ui/src/components/charts/` (no chart librar
 
 A target belongs to the card's binding, not to the chart: `MetricBinding.target` is `{kind: 'metric', metric_id}` (a budget or plan metric), `{kind: 'threshold'}` (the number in the metric's green rule) or `{kind: 'value', value}`. `GET /values?target=...` reads a target metric exactly as the card -- window, bucket, filters, board variables, tenant -- and returns `target`, `target_series` (or `groups.target`, matched by label), `variance` and `variance_pct`. A target that cannot be read (missing, coarser than the bucket, failing) is `null` with a `target_note`; it never fails the card.
 
-**0 is a target; `null` is no target.** A metric may rightly aim for zero (no shorts, no damages). A target metric with no rows in the window -- nobody keyed a budget -- is `null` ("No Budget picks for this period."), even though its sum is 0; a bucket without rows is a gap (`null`) in `target_series`, and the line breaks there; a window only partly keyed says so in `target_note`. A grouped target is 0 for a group budgeted at zero and `null` for a group not budgeted. Against a 0 target the KPI badge shows the plain difference (there is no percentage of zero).
+**0 is a target; `null` is no target.** A metric may rightly aim for zero (no shorts, no damages). A target metric with no rows in the window -- nobody keyed a budget -- is `null` ("No Budget picks for this period."), even though its sum is 0; a bucket without rows is a gap (`null`) in `target_series`, and the line breaks there; a window only partly keyed says so in `target_note`. A grouped target is 0 for a group budgeted at zero and `null` for a group not budgeted. Against a 0 target the KPI badge shows the plain difference (there is no percentage of zero). The KPI card shows the `target_note` under its footer, so "no budget keyed" is visible rather than silently falling back to the change badge.
 
 - **KPI**: with a target the badge is the variance (`−7.7%`, or `−0.8pp` for a `%` metric) and the footer reads "vs budget picks"; the target is a dashed grey line under the sparkline.
 - **Line**: the target is a dashed `--gray-400` series; last year (`compare_last_year`, `series_ly`) a light `--gray-300` series.
-- **Bar**: one dashed line across every bar.
+- **Bar**: one dashed line across every bar, drawn across or upright.
 - **Bullet**: a dark tick per row, drawn on top.
 - **Heatmap**: cells at or past the target get a dark border.
 

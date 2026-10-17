@@ -4,9 +4,12 @@ import { BarCard } from './BarCard'
 import { DonutCard } from './DonutCard'
 import { TableCard } from './TableCard'
 import { BulletCard } from './BulletCard'
+import { HeatmapCard } from './HeatmapCard'
+import { StackedBarCard } from './StackedBarCard'
+import { useState } from 'react'
 import { useCardQuery } from '../../hooks/useCardQuery'
 import { queryResultToTable, type QueryResult } from '../../lib/queryCard'
-import type { CardType, KpiData, LineData, BarData, BulletData, DonutData, QueryBinding } from '../../types/card'
+import type { CardType, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, QueryBinding, StackedBarData, TableData } from '../../types/card'
 
 /**
  * A card of any type backed by a stored query.
@@ -15,7 +18,9 @@ import type { CardType, KpiData, LineData, BarData, BulletData, DonutData, Query
  * only fetch + route: the same static components draw a query card and a metric card.
  */
 export function QueryCardLive({ cardId, type, binding }: { cardId: string; type: CardType; binding: QueryBinding }) {
-  const { data, isLoading, isError, error } = useCardQuery(cardId, binding)
+  // The viewer's breached / all toggle on an exception table; the binding's own is the default.
+  const [only, setOnly] = useState<'breached' | 'all' | undefined>(undefined)
+  const { data, isLoading, isError, error } = useCardQuery(cardId, binding, only)
 
   if (isLoading) {
     return <div data-testid="query-loading" style={{ height: '100%', display: 'flex',
@@ -34,7 +39,14 @@ export function QueryCardLive({ cardId, type, binding }: { cardId: string; type:
     case 'bar': return <BarCard data={data as BarData} />
     case 'donut': return <DonutCard data={data as DonutData} />
     case 'bullet': return <BulletCard data={data as BulletData} />
-    case 'table': return <TableCard data={queryResultToTable(data as QueryResult)} />
+    case 'heatmap': return <HeatmapCard data={data as HeatmapData} />
+    case 'stacked_bar': return <StackedBarCard data={data as StackedBarData} />
+    case 'table': {
+      const t = data as TableData
+      // An exception table is already shaped by the server; others go through the converter.
+      if (t.only) return <TableCard data={t} onToggleOnly={setOnly} />
+      return <TableCard data={queryResultToTable(data as QueryResult)} />
+    }
     default: return null
   }
 }

@@ -1,3 +1,4 @@
+import { SERIES_COLORS } from '../components/charts/palette'
 import type { BulletData, Rag } from '../types/card'
 
 /** Shared chart arithmetic (kept out of the component files for fast refresh). */
@@ -39,4 +40,18 @@ export function bandSegments(bands: number[] | undefined, max: number, lowerIsBe
   const fills = lowerIsBetter ? [...BAND_FILLS].reverse() : BAND_FILLS
   const offset = BAND_FILLS.length - segs.length
   return segs.map((s, i) => ({ ...s, fill: lowerIsBetter ? fills[i] : fills[i + offset] }))
+}
+
+/** A heatmap cell's opacity: 8% at the low end of the range to 100% at the high end, the
+ *  other way round when lower is better. */
+export function heatLevel(v: number, lo: number, hi: number, lowerIsBetter = false): number {
+  const t = hi > lo ? (v - lo) / (hi - lo) : 1
+  return 0.08 + 0.92 * (lowerIsBetter ? 1 - t : t)
+}
+
+/** A stacked segment's colour: its own, grey for "Other", else the series palette. */
+export function segmentColor(s: { color?: string; other?: boolean }, i: number): string {
+  if (s.color) return s.color
+  if (s.other) return 'var(--gray-300)'
+  return SERIES_COLORS[i % SERIES_COLORS.length]
 }

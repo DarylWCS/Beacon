@@ -51,13 +51,34 @@ export interface BulletData {
 }
 export interface DonutSegment { name: string; value: number }
 export interface DonutData { segments: DonutSegment[] }
-export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' }
-export interface TableData { cols: TableCol[]; rows: Record<string, unknown>[] }
+export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' | 'rag' }
+export interface TableData {
+  cols: TableCol[]; rows: Record<string, unknown>[]
+  /** An exception table: 'breached' shows only red and amber rows; hiddenCount the rest. */
+  only?: 'breached' | 'all'
+  hiddenCount?: number
+}
+export interface HeatmapData {
+  rows: string[]            // y labels, e.g. "06:00" .. "22:00"
+  cols: string[]            // x labels, e.g. "Mon 12" .. "Sun 18"
+  values: (number | null)[][]  // values[rowIdx][colIdx]; null = no data, drawn hatched
+  unit: string; yfmt?: string
+  target?: number | null    // cells at or above target get a dark border
+  lowerIsBetter?: boolean
+}
+export interface StackedBarData {
+  labels: string[]
+  /** Segments bottom to top; "Other" (other: true) is drawn grey. */
+  series: { name: string; values: number[]; color?: string; other?: boolean }[]
+  unit: string; yfmt?: string
+  horizontal?: boolean
+}
 export type FormFieldType = 'text' | 'number' | 'date' | 'textarea' | 'select' | 'segment'
 export interface FormField { k: string; label: string; type: FormFieldType; placeholder?: string; req?: boolean; options?: string[] }
 export interface FormData { submitLabel: string; fields: FormField[] }
 
 export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData | BulletData
+  | HeatmapData | StackedBarData
 
 export interface MetricBinding {
   metric_id: string; window: string; bucket: string; good?: 'up' | 'down'; group_by?: string
@@ -89,16 +110,24 @@ export function targetParam(t: TargetSource | null | undefined): string | null {
 export interface QueryShape {
   label?: string; values?: string[]; previous?: string
   unit?: string; good?: 'up' | 'down'; delta_label?: string; foot?: string; yfmt?: string
+  target?: string; target_value?: number; sort?: 'desc' | 'asc' | 'none'; horizontal?: boolean
+  bands?: number[]; column?: string; rag?: string
 }
 /** A stored, server-validated ClickHouse query behind a card of any type. */
-export interface QueryBinding { sql: string; columns?: TableCol[]; shape?: QueryShape; refresh_s?: number }
+export interface QueryBinding {
+  sql: string; columns?: TableCol[]; shape?: QueryShape; refresh_s?: number
+  /** A table with shape.rag: 'breached' shows only red and amber rows. */
+  only?: 'breached' | 'all' | null
+}
 export interface MetricValue {
   metric: string; display_name: string; unit: string
   value?: number | null; delta?: number; delta_label?: string; spark?: number[]
   bucket_labels?: string[]
   groups?: { labels: string[]; values: number[]; rag?: (Rag | null)[]; target?: (number | null)[] }
-  /** One series per group: a line card with a group_by. */
-  series?: { name: string; values: number[] }[]
+  /** One series per group: a line card with a group_by, or a stacked bar ("Other" last). */
+  series?: { name: string; values: number[]; other?: boolean }[]
+  /** Whether each bucket had any rows, beside spark (a gap is not a zero). */
+  has_data?: boolean[]
   /** The filters applied, keyed by breakdown column. */
   filters?: Record<string, string>
   /** The board variables among them (their names as the board has them). */
@@ -132,6 +161,9 @@ export interface ReportBinding {
   report_id: string
   params: Record<string, ParamValue>
   sort?: ReportSort | null
+  /** An exception table: the column holding red / amber / green, and breached-only. */
+  rag_column?: string | null
+  only?: 'breached' | 'all' | null
 }
 
 export interface Card {

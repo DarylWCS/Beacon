@@ -1,4 +1,4 @@
-import type { KpiData, LineData, BarData, BulletData, DonutData, MetricBinding, MetricValue } from '../types/card'
+import type { KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, MetricBinding, MetricValue, StackedBarData } from '../types/card'
 import { SERIES_COLORS } from '../components/charts/palette'
 import { formatKpiValue } from './format'
 
@@ -107,4 +107,45 @@ export function metricValueToDonut(mv: MetricValue): DonutData {
   const labels = mv.groups?.labels ?? []
   const values = mv.groups?.values ?? []
   return { segments: labels.map((name, i) => ({ name, value: values[i] ?? 0 })) }
+}
+
+/** An hourly series pivoted into hour-of-day rows x day columns. Hours with no data on
+ *  any day are dropped, so the rows are the working hours; a bucket without rows (has_data
+ *  false) is null, drawn hatched. Labels are read as written: warehouse-local. */
+export function metricValueToHeatmap(mv: MetricValue, good: 'up' | 'down' = 'up'): HeatmapData {
+  const isos = mv.bucket_labels ?? []
+  const spark = mv.spark ?? []
+  const has = mv.has_data ?? spark.map((v) => v !== 0)
+  const dayKeys: string[] = []
+  const dayLabel: Record<string, string> = {}
+  const cell: Record<string, number | null> = {}
+  const hoursWithData = new Set<string>()
+  isos.forEach((iso, i) => {
+    const p = parts(iso)
+    if (!p) return
+    const day = `${p.y}-${p.mo}-${p.d}`
+    if (!(day in dayLabel)) { dayKeys.push(day); dayLabel[day] = `${p.dow} ${p.d}` }
+    cell[`${p.hm}|${day}`] = has[i] ? spark[i] ?? 0 : null
+    if (has[i]) hoursWithData.add(p.hm)
+  })
+  const rows = [...hoursWithData].sort()
+  return {
+    rows,
+    cols: dayKeys.map((d) => dayLabel[d]),
+    values: rows.map((hm) => dayKeys.map((d) => cell[`${hm}|${d}`] ?? null)),
+    unit: mv.unit,
+    lowerIsBetter: good === 'down',
+    ...(mv.target != null ? { target: mv.target } : {}),
+  }
+}
+
+/** The top groups plus "Other" per bucket (GET /values stack=true), one segment each. */
+export function metricValueToStackedBar(mv: MetricValue, horizontal = false, bucket?: string): StackedBarData {
+  const { axis } = bucketLabels(mv.bucket_labels ?? [], bucket)
+  return {
+    labels: axis,
+    series: (mv.series ?? []).map((s) => ({ name: s.name, values: s.values, ...(s.other ? { other: true } : {}) })),
+    unit: mv.unit,
+    ...(horizontal ? { horizontal: true } : {}),
+  }
 }

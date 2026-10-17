@@ -12,8 +12,12 @@ import { ReportCardLive } from './ReportCardLive'
 import { FormCard } from './FormCard'
 import { BulletCard } from './BulletCard'
 import { BulletCardLive } from './BulletCardLive'
+import { HeatmapCard } from './HeatmapCard'
+import { HeatmapCardLive } from './HeatmapCardLive'
+import { StackedBarCard } from './StackedBarCard'
+import { StackedBarCardLive } from './StackedBarCardLive'
 import { CardComingSoon } from './CardComingSoon'
-import type { Card, KpiData, LineData, BarData, BulletData, DonutData, TableData, FormData } from '../../types/card'
+import type { Card, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, StackedBarData, TableData, FormData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
   // A stored report is the most specific binding a table card can have.
@@ -31,6 +35,8 @@ export function CardBody({ card }: { card: Card }) {
       case 'bar': return <BarCardLive binding={b} />
       case 'donut': return <DonutCardLive binding={b} />
       case 'bullet': return <BulletCardLive binding={b} />
+      case 'heatmap': return <HeatmapCardLive binding={b} />
+      case 'stacked_bar': return <StackedBarCardLive binding={b} />
       default: return <CardComingSoon type={card.type} metricId={b.metric_id} />
     }
   }
@@ -40,6 +46,8 @@ export function CardBody({ card }: { card: Card }) {
     case 'bar': return <BarCard data={card.data as BarData} />
     case 'donut': return <DonutCard data={card.data as DonutData} />
     case 'bullet': return <BulletCard data={card.data as BulletData} />
+    case 'heatmap': return <HeatmapCard data={card.data as HeatmapData} />
+    case 'stacked_bar': return <StackedBarCard data={card.data as StackedBarData} />
     case 'table': {
       const data = card.data as TableData
       // A Report card whose picker was closed before a report was chosen.

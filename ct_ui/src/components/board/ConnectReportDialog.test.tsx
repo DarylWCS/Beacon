@@ -61,3 +61,28 @@ describe('ConnectReportDialog', () => {
     })
   })
 })
+
+
+describe('ConnectReportDialog exception tables', () => {
+  const withCols: Report[] = [{ ...REPORTS[1], columns: [
+    { k: 'id', label: 'Id', format: 'integer', align: 'right' },
+    { k: 'status', label: 'Status', format: 'text', align: 'left' },
+  ] }]
+
+  it('saves the RAG column and breached-only; breached-only needs a column', () => {
+    const { onSubmit } = setup({ reports: withCols })
+    fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'mine' } })
+    expect(screen.getByLabelText('Breached rows only')).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('RAG column'), { target: { value: 'status' } })
+    fireEvent.click(screen.getByLabelText('Breached rows only'))
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding).toMatchObject({ rag_column: 'status', only: 'breached' })
+  })
+
+  it('an ordinary table carries neither', () => {
+    const { onSubmit } = setup({ reports: withCols })
+    fireEvent.change(screen.getByLabelText('Report'), { target: { value: 'mine' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding.rag_column).toBeUndefined()
+  })
+})

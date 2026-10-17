@@ -4,10 +4,12 @@ import { NO_SCOPE, type BoardScope } from '../lib/boardScope'
 
 /** `groupSeries`: with a group_by, one series per group (a line card) instead of totals.
  *  `scope`: the board's variables; the server applies each only where it fits the card. */
-export function getMetricValue(b: MetricBinding, groupSeries = false, scope: BoardScope = NO_SCOPE): Promise<MetricValue> {
+export function getMetricValue(b: MetricBinding, groupSeries = false, scope: BoardScope = NO_SCOPE,
+  stack = false): Promise<MetricValue> {
   let q = `metric=${encodeURIComponent(b.metric_id)}&window=${encodeURIComponent(b.window)}&bucket=${encodeURIComponent(b.bucket)}`
   if (b.group_by) q += `&group_by=${encodeURIComponent(b.group_by)}`
   if (b.group_by && groupSeries) q += '&group_series=true'
+  if (b.group_by && stack) q += '&stack=true'
   for (const [k, v] of Object.entries(b.filters ?? {})) q += `&filter=${encodeURIComponent(`${k}:${v}`)}`
   if (scope.asOf) q += `&as_of=${encodeURIComponent(scope.asOf)}`
   const target = targetParam(b.target)

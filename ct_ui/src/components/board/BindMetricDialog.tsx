@@ -10,11 +10,17 @@ import type { AccumulatorSummary } from '../../api/accumulators'
 
 const NEW = '__new__'
 
-const CHART_TYPES = ['kpi', 'line', 'bar', 'bullet', 'donut'] as const
+const CHART_TYPES = ['kpi', 'line', 'bar', 'bullet', 'heatmap', 'stacked_bar', 'donut'] as const
 type ChartType = (typeof CHART_TYPES)[number]
 const CHART_TYPE_LABELS: Record<ChartType, string> = {
-  kpi: 'KPI', line: 'Line', bar: 'Bar', bullet: 'Bullet (actual vs target)', donut: 'Donut',
+  kpi: 'KPI', line: 'Line', bar: 'Bar', bullet: 'Bullet (actual vs target)', heatmap: 'Heatmap (hour × day)',
+  stacked_bar: 'Stacked bar (composition)', donut: 'Donut',
 }
+/** A heatmap is hour of day x day: hourly buckets over whole days. */
+const HEATMAP_PRESETS = [
+  { label: 'Last 7d · hourly', window: '7d', bucket: '1h' },
+  { label: 'Last 14d · hourly', window: '14d', bucket: '1h' },
+]
 /** Donut is no longer offered; a card that already is one can still be re-bound. */
 const offeredTypes = (current: string) => CHART_TYPES.filter((t) => t !== 'donut' || current === 'donut')
 
@@ -107,6 +113,8 @@ export function BindMetricDialog({
   // A bar saved from here is drawn across and sorted unless the card says otherwise.
   const [horizontal, setHorizontal] = useState(existing?.horizontal ?? true)
   const [sort, setSort] = useState<'desc' | 'asc' | 'none'>(existing?.sort ?? 'desc')
+  // A stacked bar's x axis is usually time, so it stands up unless asked otherwise.
+  const [stackAcross, setStackAcross] = useState(card.type === 'stacked_bar' && !!existing?.horizontal)
 
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
@@ -120,12 +128,13 @@ export function BindMetricDialog({
   const [creating, setCreating] = useState(false)
 
   const isNew = metricId === NEW
-  const isCustom = preset === 'custom'
+  const isHeatmap = chartType === 'heatmap'
+  const isCustom = preset === 'custom' && !isHeatmap
   const detailLevel = allMetrics.find((mm) => mm.id === metricId)?.detail_level ?? null
-  const presets = WINDOW_PRESETS.filter((p) => bucketFitsDetail(p.bucket, detailLevel))
+  const presets = (isHeatmap ? HEATMAP_PRESETS : WINDOW_PRESETS).filter((p) => bucketFitsDetail(p.bucket, detailLevel))
   const hiddenPresets = WINDOW_PRESETS.length - presets.length
   const customOk = !isCustom || (isValidCustomWindow(cw, cb) && bucketFitsDetail(cb, detailLevel))
-  const needsGroup = chartType === 'bar' || chartType === 'donut'
+  const needsGroup = chartType === 'bar' || chartType === 'donut' || chartType === 'stacked_bar'
   // A line may split into one line per group, and a bullet into one row per group.
   const canGroup = needsGroup || chartType === 'line' || chartType === 'bullet'
   const selectedMetric = allMetrics.find((mm) => mm.id === metricId)
@@ -140,8 +149,8 @@ export function BindMetricDialog({
   const filtersOk = filters.every((f) => f.breakdown !== '' && f.value.trim() !== '' && breakdowns.includes(f.breakdown))
     && filtered.size === filters.length
   const groupOk = groupBy === '' ? !needsGroup : groupOptions.includes(groupBy)
-  const resolvedBucket = isCustom ? cb : (presets.find((p) => p.window === preset)?.bucket ?? '1h')
-  const canTarget = chartType !== 'donut'
+  const resolvedBucket = isCustom ? cb : (presets.find((p) => p.window === preset)?.bucket ?? presets[0]?.bucket ?? '1h')
+  const canTarget = chartType !== 'donut' && chartType !== 'stacked_bar'
   const hasGreen = !!selectedMetric?.thresholds?.green?.trim()
   const targetChoice = allMetrics.find((mm) => mm.id === targetMetric)
   const targetTooCoarse = targetKind === 'metric' && !!targetChoice && !fitsBucket(targetChoice.detail_level, resolvedBucket)
@@ -181,7 +190,7 @@ export function BindMetricDialog({
   }
 
   function connect() {
-    const resolvedWindow = isCustom ? cw : preset
+    const resolvedWindow = isCustom ? cw : (presets.some((p) => p.window === preset) ? preset : presets[0]?.window ?? preset)
     const binding: MetricBinding = { metric_id: metricId, window: resolvedWindow, bucket: resolvedBucket, good }
     if (canGroup && groupBy) binding.group_by = groupBy
     if (filters.length) binding.filters = Object.fromEntries(filters.map((f) => [f.breakdown, f.value.trim()]))
@@ -190,6 +199,7 @@ export function BindMetricDialog({
     if (canTarget && targetKind === 'threshold') binding.target = { kind: 'threshold' }
     if (canTarget && targetKind === 'value') binding.target = { kind: 'value', value: Number(targetValue) }
     if (chartType === 'bar') { binding.horizontal = horizontal; binding.sort = sort }
+    if (chartType === 'stacked_bar' && stackAcross) binding.horizontal = true
     onSubmit({ type: chartType, title, binding })
   }
 
@@ -203,7 +213,12 @@ export function BindMetricDialog({
         <div style={row}>
           <label style={label} htmlFor="bm-charttype">Chart type</label>
           <select id="bm-charttype" aria-label="Chart type" style={field} value={chartType}
-            onChange={(e) => { setChartType(e.target.value as ChartType); setGroupBy('') }}>
+            onChange={(e) => {
+              const t = e.target.value as ChartType
+              setChartType(t)
+              setGroupBy('')
+              if (t === 'heatmap') setPreset(HEATMAP_PRESETS[0].window)
+            }}>
             {offeredTypes(card.type).map((t) => <option key={t} value={t}>{CHART_TYPE_LABELS[t]}</option>)}
           </select>
         </div>
@@ -247,7 +262,7 @@ export function BindMetricDialog({
           <select id="bm-window" aria-label="Window" style={field} value={preset}
             onChange={(e) => setPreset(e.target.value)}>
             {presets.map((p) => <option key={p.window} value={p.window}>{p.label}</option>)}
-            <option value="custom">Custom…</option>
+            {!isHeatmap && <option value="custom">Custom…</option>}
           </select>
           {hiddenPresets > 0 && (
             <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
@@ -311,6 +326,30 @@ export function BindMetricDialog({
                 Optional: show the metric for one warehouse, section or other dimension only.
               </div>
             )}
+          </div>
+        )}
+
+        {isHeatmap && (
+          <div style={row}>
+            <label style={label} htmlFor="bm-group">Group by</label>
+            <select id="bm-group" aria-label="Group by" style={field} value="" disabled>
+              <option value="">— (hour × day)</option>
+            </select>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 4 }}>
+              A heatmap's two axes are time, so it cannot be grouped. Use a filter for one warehouse or section.
+            </div>
+          </div>
+        )}
+
+        {chartType === 'stacked_bar' && (
+          <div style={row}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
+              <input type="checkbox" aria-label="Draw across" checked={stackAcross} onChange={(e) => setStackAcross(e.target.checked)} />
+              Draw across
+            </label>
+            <div style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: 4 }}>
+              The five largest groups and Other. Only for a count or sum: a rate's groups do not add up.
+            </div>
           </div>
         )}
 

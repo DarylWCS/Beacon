@@ -302,3 +302,33 @@ describe('BindMetricDialog targets and bars', () => {
     expect(screen.getByRole('option', { name: /bullet/i })).toBeInTheDocument()
   })
 })
+
+
+describe('BindMetricDialog heatmap and stacked bar', () => {
+  const ms: MetricSummary[] = [{ id: 'picks', display_name: 'Picks', unit: '', formula: 'a', detail_level: '1h', breakdowns: ['warehouse'] }]
+
+  it('a heatmap is hourly over whole days and cannot be grouped', () => {
+    const { onSubmit } = setup({ metrics: ms })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks' } })
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'heatmap' } })
+    expect(screen.getByLabelText('Group by')).toBeDisabled()
+    const windows = [...(screen.getByLabelText('Window') as HTMLSelectElement).options].map((o) => o.value)
+    expect(windows).toEqual(['7d', '14d'])
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ type: 'heatmap', binding: { window: '7d', bucket: '1h' } })
+    expect(onSubmit.mock.calls[0][0].binding.group_by).toBeUndefined()
+  })
+
+  it('a stacked bar needs a grouping and stands up by default', () => {
+    const { onSubmit } = setup({ metrics: ms })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks' } })
+    fireEvent.change(screen.getByLabelText('Chart type'), { target: { value: 'stacked_bar' } })
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'warehouse' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    const b = onSubmit.mock.calls[0][0].binding
+    expect(b.group_by).toBe('warehouse')
+    expect(b.horizontal).toBeUndefined()
+    expect(screen.queryByLabelText('Target')).toBeNull()
+  })
+})

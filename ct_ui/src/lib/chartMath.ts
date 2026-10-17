@@ -83,3 +83,23 @@ export function waterfallBars(steps: { name: string; value: number; kind: 'delta
     return { ...s, from, to: running }
   })
 }
+
+/** Bar sparkline geometry: one bar per point with a 1px gap, on a scale that always
+ *  includes zero, bars standing on (or hanging from) the zero line. */
+export function sparkBarRects(values: number[], w: number, h: number) {
+  const lo = Math.min(0, ...values)
+  const hi = Math.max(0, ...values)
+  const rng = hi - lo || 1
+  const y = (v: number) => 1 + (1 - (v - lo) / rng) * (h - 2)
+  const zero = y(0)
+  const slot = w / values.length
+  const bw = Math.max(1, slot - 1)
+  return {
+    zero,
+    bars: values.map((v, i) => {
+      const top = Math.min(y(v), zero)
+      // a zero point still shows a hairline, so a gap reads as a gap and a zero as a zero
+      return { x: i * slot, y: top, w: bw, h: Math.max(v === 0 ? 0.75 : 1, Math.abs(y(v) - zero)) }
+    }),
+  }
+}

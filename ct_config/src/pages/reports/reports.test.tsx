@@ -233,7 +233,7 @@ describe('ReportForm sparkline columns', () => {
   const SQL = 'SELECT item_code AS key, toStartOfWeek(d, 1) AS bucket, sum(q) AS value '
     + 'FROM ct_reporting.dv_ship WHERE item_code IN {{keys:Array(String)} GROUP BY key, bucket';
   const trend = {
-    k: 'trend', label: 'Trend', format: 'spark' as const, align: 'left' as const,
+    k: 'trend', label: 'Trend', format: 'spark' as const, align: 'left' as const, spark_style: 'line' as const,
     series: { key: 'warehouse', bucket: 'week' as const, points: 12, sql: SQL.replace('{{', '{') },
   };
 
@@ -296,5 +296,31 @@ describe('ReportForm sparkline columns', () => {
     await user.click(screen.getByRole('button', { name: /create report/i }));
     expect(await screen.findByText(/filter on \{keys:Array\(String\)\}/i)).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/reports' && c.method === 'POST')).toBe(false);
+  });
+});
+
+
+describe('ReportForm sparkline style', () => {
+  it('a sparkline column can be drawn as bars, and the preview draws bars', async () => {
+    const calls = stubApi({
+      'POST /reports/preview': () => ({ status: 200, json: { ...previewResult,
+        columns: [...previewResult.columns, { k: 'trend', label: 'Trend', format: 'spark', align: 'left' }],
+        rows: [['01', 120, [1, 3, 2]], ['02', 75, [0, 4, 1]]] } }),
+      'POST /reports': (body) => ({ status: 201, json: { ...(body as object), owner: null, created_at: null, updated_at: null } }),
+      'GET /reports': () => ({ status: 200, json: [] }),
+    });
+    const user = userEvent.setup();
+    renderAt('/reports/new');
+    await user.type(screen.getByLabelText('Name'), 'Bars');
+    await user.type(screen.getByLabelText('SQL'), 'SELECT warehouse, cases, [[1.0] AS trend FROM ct_reporting.dv_assignment');
+    await user.click(screen.getByRole('button', { name: /test run/i }));
+    await screen.findByTestId('report-results');
+    await user.selectOptions(screen.getByLabelText('trend spark style'), 'bar');
+    await waitFor(() => expect(screen.getAllByTestId('spark-bars')).toHaveLength(2));
+    await user.click(screen.getByRole('button', { name: /create report/i }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/reports')).toBe(true));
+    const cols = (calls.find((c) => c.method === 'POST' && c.path === '/reports')!.body as { columns: { k: string; spark_style: unknown }[] }).columns;
+    expect(cols.find((c) => c.k === 'trend')!.spark_style).toBe('bar');
+    expect(cols.find((c) => c.k === 'cases')!.spark_style).toBeNull();
   });
 });

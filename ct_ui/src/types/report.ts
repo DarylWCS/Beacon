@@ -25,6 +25,8 @@ export interface SeriesSpec { key: string; bucket: 'day' | 'week' | 'month'; poi
 export interface ReportColumn {
   k: string; label: string; format: ColumnFormat; align: 'left' | 'right'
   series?: SeriesSpec | null
+  /** A sparkline drawn as a line (default) or one bar per point. */
+  spark_style?: 'line' | 'bar' | null
 }
 export interface ReportSort { column: string; dir: 'asc' | 'desc' }
 

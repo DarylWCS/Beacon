@@ -146,6 +146,13 @@ def _variance(value: float, target: float | None) -> dict:
     return {"target": target, "variance": value - target, "variancePct": pct}
 
 
+def _spark(v) -> list[float]:
+    """A spark column's cell: the array the query returned, as numbers (oldest first)."""
+    if isinstance(v, (list, tuple)):
+        return [_num(x) for x in v]
+    return []
+
+
 def _rag_of(v) -> str | None:
     t = _text(v).strip().lower()
     return t if t in RAG_ORDER else None
@@ -170,7 +177,8 @@ def _table(columns: list[str], rows: list[dict], shape: dict, columns_meta: list
             shown = [r for r in rows if _rag_of(r.get(rag)) in BREACHED]
             out["hiddenCount"] = len(rows) - len(shown)
             rows = shown
-    out.update(cols=cols, rows=[{c["k"]: _text(r.get(c["k"])) for c in cols} for r in rows])
+    out.update(cols=cols, rows=[{c["k"]: _spark(r.get(c["k"])) if c.get("type") == "spark" else _text(r.get(c["k"]))
+                                 for c in cols} for r in rows])
     return out
 
 

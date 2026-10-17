@@ -35,6 +35,8 @@ export interface ReportColumn {
   align: 'left' | 'right';
   /** Set on a sparkline column with its own query; it is not in the report's SQL. */
   series?: SeriesSpec | null;
+  /** A sparkline drawn as a line (default) or one bar per point. */
+  spark_style?: 'line' | 'bar' | null;
 }
 
 export interface ReportSort {

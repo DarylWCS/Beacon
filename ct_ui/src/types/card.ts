@@ -54,7 +54,11 @@ export interface BulletData {
 }
 export interface DonutSegment { name: string; value: number }
 export interface DonutData { segments: DonutSegment[] }
-export interface TableCol { k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' | 'rag' }
+export interface TableCol {
+  k: string; label: string; align?: 'left' | 'right'; mono?: boolean; type?: 'pill' | 'spark' | 'rag'
+  /** A spark column drawn as a line (default) or one bar per point. */
+  spark_style?: 'line' | 'bar' | null
+}
 export interface TableData {
   cols: TableCol[]; rows: Record<string, unknown>[]
   /** An exception table: 'breached' shows only red and amber rows; hiddenCount the rest. */

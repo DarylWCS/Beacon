@@ -1,10 +1,25 @@
 import type { ReportColumn, ReportRunResponse } from '../../types/report';
 
 /** A sparkline cell, drawn small. (ct-config has no chart library; Beacon draws the same.) */
-function Spark({ values }: { values: unknown }) {
+function Spark({ values, style = 'line' }: { values: unknown; style?: 'line' | 'bar' }) {
   if (!Array.isArray(values) || values.length < 2) return null;
   const nums = values.map((v) => (typeof v === 'number' ? v : 0));
   const w = 72, h = 20, max = Math.max(...nums), min = Math.min(...nums), rng = max - min || 1;
+  if (style === 'bar') {
+    // From a zero line, as Beacon draws them (ct_ui SparkBars).
+    const lo = Math.min(0, min), hi = Math.max(0, max), r = hi - lo || 1;
+    const y = (v: number) => 1 + (1 - (v - lo) / r) * (h - 2);
+    const slot = w / nums.length;
+    return (
+      <svg data-testid="spark-bars" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
+        <title>{nums.join(' ')}</title>
+        {nums.map((v, i) => (
+          <rect key={i} x={i * slot} y={Math.min(y(v), y(0))} width={Math.max(1, slot - 1)}
+            height={Math.max(1, Math.abs(y(v) - y(0)))} fill="var(--c-primary, #2563eb)" />
+        ))}
+      </svg>
+    );
+  }
   const pts = nums.map((v, i) => `${((i / (nums.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / rng) * (h - 4)).toFixed(1)}`);
   return (
     <svg data-testid="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
@@ -76,7 +91,7 @@ export function ReportResultsTable({ result, columns }: { result: ReportRunRespo
                 <tr key={i}>
                   {shown.map((c, j) => (
                     <td key={c.k} style={{ ...td, textAlign: c.align }}>
-                      {c.format === 'spark' ? <Spark values={row[j]} /> : formatCell(row[j], c)}
+                      {c.format === 'spark' ? <Spark values={row[j]} style={c.spark_style ?? 'line'} /> : formatCell(row[j], c)}
                     </td>
                   ))}
                 </tr>

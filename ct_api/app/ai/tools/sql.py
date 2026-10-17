@@ -131,6 +131,13 @@ _COLUMNS_SCHEMA = {
             "align": {"type": "string", "enum": ["left", "right"]},
             "mono": {"type": "boolean",
                      "description": "Monospace: use for ids and numbers."},
+            "type": {"type": "string", "enum": ["spark"],
+                     "description": "spark: the column is an Array of numbers, oldest first "
+                                    "(e.g. arrayMap(x -> x.2, arraySort(groupArray((day, value))))), "
+                                    "drawn as a small chart. Never build a chart out of text "
+                                    "characters."},
+            "spark_style": {"type": "string", "enum": ["line", "bar"],
+                            "description": "With type spark: line (default) or one bar per point."},
         },
         "required": ["k", "label"],
         "additionalProperties": False,

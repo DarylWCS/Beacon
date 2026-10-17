@@ -6,6 +6,7 @@ import { useReportRun, useReports } from '../../hooks/useReports'
 import { exportReport, reportOptions } from '../../api/reports'
 import { formatCell, initialValues, sparkTitle } from '../../lib/reportFormat'
 import { Sparkline } from '../charts/Sparkline'
+import { SparkBars } from '../charts/SparkBars'
 import { BreachedFooter, RagCell } from './TableCard'
 import { reportValuesWithBoard, useBoardScope, type BoardScope } from '../../lib/boardScope'
 import { useToastStore } from '../../store/toast'
@@ -144,7 +145,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                     <td key={c.k} style={{ textAlign: c.align, padding: '7px 10px', whiteSpace: 'nowrap',
                       fontVariantNumeric: c.align === 'right' ? 'tabular-nums' : undefined }}>
                       {c.format === 'spark'
-                        ? <SparkCell values={r[ci]} starts={seriesBuckets[c.k]} />
+                        ? <SparkCell values={r[ci]} starts={seriesBuckets[c.k]} style={c.spark_style ?? 'line'} />
                         : c.k === ragColumn ? <RagCell value={r[ci]} /> : formatCell(r[ci], c.format)}
                     </td>
                   ))}
@@ -185,12 +186,15 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
 }
 
 /** A row's series as a small sparkline; nothing for a row with no key or a failed query. */
-function SparkCell({ values, starts }: { values: unknown; starts?: string[] }) {
+function SparkCell({ values, starts, style }: { values: unknown; starts?: string[]; style: 'line' | 'bar' }) {
   if (!Array.isArray(values) || values.length < 2) return null
   const points = values.map((v) => (typeof v === 'number' ? v : 0))
   return (
     <span data-testid="spark-cell" title={sparkTitle(points, starts)} style={{ display: 'inline-block', verticalAlign: 'middle' }}>
-      <Sparkline values={points} w={72} h={20} fill={false} strokeW={1.5} />
+      {style === 'bar'
+        // A series column's last point is the period in progress (dated buckets); lighter.
+        ? <SparkBars values={points} w={72} h={20} lastPartial={!!starts} />
+        : <Sparkline values={points} w={72} h={20} fill={false} strokeW={1.5} />}
     </span>
   )
 }

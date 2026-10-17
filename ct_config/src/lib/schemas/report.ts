@@ -105,6 +105,7 @@ export const reportColumnSchema = z.object({
   format: z.enum(COLUMN_FORMATS),
   align: z.enum(['left', 'right']),
   series: seriesSchema.nullable().optional(),
+  spark_style: z.enum(['line', 'bar']).nullable().optional(),
 });
 
 export const reportSchema = z.object({
@@ -232,7 +233,10 @@ export function reportFromForm(v: ReportFormValues): ReportBase {
     category: v.category.trim() || 'General',
     sql: v.sql,
     params: v.params.map(paramFromForm),
-    columns: v.columns.map((c) => (c.series ? { ...c, format: 'spark' as const, series: { ...c.series, points: Number(c.series.points) } } : { ...c, series: null })),
+    // spark_style only means something on a sparkline; elsewhere it is dropped.
+    columns: v.columns.map((c) => (c.series
+      ? { ...c, format: 'spark' as const, spark_style: c.spark_style || 'line', series: { ...c.series, points: Number(c.series.points) } }
+      : { ...c, series: null, spark_style: c.format === 'spark' ? c.spark_style || 'line' : null })),
     default_sort: v.sort_column ? { column: v.sort_column, dir: v.sort_dir } : null,
     row_limit: Number(v.row_limit),
     visibility: v.visibility,
@@ -262,6 +266,6 @@ export function mergeColumns(current: ReportColumn[], learned: ReportColumn[]): 
 export function newSeriesColumn(existing: string[], key: string): ReportColumn {
   let k = 'trend';
   for (let i = 2; existing.includes(k); i++) k = `trend_${i}`;
-  return { k, label: 'Trend', format: 'spark', align: 'left',
+  return { k, label: 'Trend', format: 'spark', align: 'left', spark_style: 'line',
     series: { key, bucket: 'week', points: 12, sql: SERIES_SQL_TEMPLATE } };
 }

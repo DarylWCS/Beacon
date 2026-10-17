@@ -54,6 +54,8 @@ class ReportColumn(BaseModel):
     align: Literal["left", "right"] = "left"
     # Set on a sparkline column that comes from its own query, not from the report's SQL.
     series: SeriesSpec | None = None
+    # A sparkline drawn as a line (the default) or as one bar per point.
+    spark_style: Literal["line", "bar"] | None = None
 
     @model_validator(mode="after")
     def _series_is_a_sparkline(self):

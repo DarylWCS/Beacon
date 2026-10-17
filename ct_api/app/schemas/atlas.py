@@ -76,6 +76,10 @@ class TableCol(BaseModel):
     label: str
     align: Literal["left", "right"] | None = None
     mono: bool | None = None
+    # spark: the query returns an array of numbers (oldest first), drawn as a small chart;
+    # rag: red / amber / green drawn as a dot. Absent: the value as text.
+    type: Literal["spark", "rag", "pill"] | None = None
+    spark_style: Literal["line", "bar"] | None = None
 
 
 class QueryShape(BaseModel):

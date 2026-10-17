@@ -242,7 +242,9 @@ export function ReportForm({ defaultValues, isEditing, onSubmit, loading }: Repo
                 <span style={{ fontFamily: 'monospace', fontSize: 12, color: 'var(--c-text)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{field.k}</span>
                 <Input aria-label={`${field.k} label`} error={errors.columns?.[index]?.label?.message} {...register(`columns.${index}.label`)} />
                 <Select aria-label={`${field.k} format`} options={COLUMN_FORMATS.map((f) => ({ value: f, label: f === 'spark' ? 'spark (an array)' : f }))} {...register(`columns.${index}.format`)} />
-                <Select aria-label={`${field.k} align`} options={[{ value: 'left', label: 'left' }, { value: 'right', label: 'right' }]} {...register(`columns.${index}.align`)} />
+                {columns[index]?.format === 'spark'
+                  ? <Select aria-label={`${field.k} spark style`} options={[{ value: 'line', label: 'line' }, { value: 'bar', label: 'bars' }]} {...register(`columns.${index}.spark_style`)} />
+                  : <Select aria-label={`${field.k} align`} options={[{ value: 'left', label: 'left' }, { value: 'right', label: 'right' }]} {...register(`columns.${index}.align`)} />}
               </div>
             ))}
           </div>
@@ -315,7 +317,7 @@ function SeriesColumnEditor({ index, register, errors, keys, onRemove }: {
         <strong style={{ fontSize: 13 }}>Sparkline column</strong>
         <Button type="button" variant="secondary" onClick={onRemove}>Remove</Button>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr 1fr 110px 90px', gap: 8, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr 1fr 110px 90px 100px', gap: 8, alignItems: 'start' }}>
         <Input label="Column key" error={e?.k?.message} style={{ fontFamily: 'monospace', fontSize: 12 }} {...register(`columns.${index}.k`)} />
         <Input label="Heading" error={e?.label?.message} {...register(`columns.${index}.label`)} />
         <Select label="Key (from the report)" aria-label="Sparkline key" error={e?.series?.key?.message}
@@ -324,6 +326,8 @@ function SeriesColumnEditor({ index, register, errors, keys, onRemove }: {
           {...register(`columns.${index}.series.bucket`)} />
         <Input label="Points" aria-label="Sparkline points" type="number" min={2} max={60} error={e?.series?.points?.message}
           {...register(`columns.${index}.series.points`)} />
+        <Select label="Drawn as" aria-label="Sparkline style" options={[{ value: 'line', label: 'Line' }, { value: 'bar', label: 'Bars' }]}
+          {...register(`columns.${index}.spark_style`)} />
       </div>
       <p style={{ ...hint, margin: '10px 0 6px' }}>
         Its own SELECT, run once for the rows on screen. Return three columns: <code>key</code> (matches the key column),{' '}

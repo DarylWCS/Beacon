@@ -1,4 +1,5 @@
 import { Sparkline } from '../charts/Sparkline'
+import { SparkBars } from '../charts/SparkBars'
 import { Pill, type PillTone } from '../ui/Pill'
 import type { TableData, TableCol } from '../../types/card'
 
@@ -56,9 +57,12 @@ function cell(col: TableCol, row: Record<string, unknown>) {
     return <StatusPill kind={kind} label={label} />
   }
   if (col.type === 'spark') {
+    const values = Array.isArray(row[col.k]) ? (row[col.k] as unknown[]).map((v) => (typeof v === 'number' ? v : 0)) : []
     return (
-      <span style={{ display: 'inline-block', verticalAlign: 'middle' }}>
-        <Sparkline values={row[col.k] as number[]} w={56} h={20} fill={false} strokeW={1.5} color="var(--gray-400)" />
+      <span data-testid="table-spark" title={values.join(' · ')} style={{ display: 'inline-block', verticalAlign: 'middle' }}>
+        {col.spark_style === 'bar'
+          ? <SparkBars values={values} w={72} h={20} />
+          : <Sparkline values={values} w={72} h={20} fill={false} strokeW={1.5} />}
       </span>
     )
   }

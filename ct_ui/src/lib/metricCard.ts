@@ -16,6 +16,7 @@ export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up'): K
       target: mv.target, variance: mv.variance ?? null, variancePct: mv.variance_pct ?? null,
       targetLabel: mv.target_label ?? 'Target', targetSpark: mv.target_series ?? null,
     } : {}),
+    ...(mv.target_note ? { targetNote: mv.target_note } : {}),
   }
 }
 

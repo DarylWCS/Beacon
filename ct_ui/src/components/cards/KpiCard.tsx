@@ -57,6 +57,13 @@ export function KpiCard({ data }: { data: KpiData }) {
           {hasTarget ? `vs ${(data.targetLabel ?? 'target').toLowerCase()}` : data.deltaLabel}
         </span>
       </div>
+      {data.targetNote && (
+        <div data-testid="kpi-target-note" title={data.targetNote}
+          style={{ fontSize: 11, color: 'var(--text-faint)', marginTop: -6, minWidth: 0,
+            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {data.targetNote}
+        </div>
+      )}
     </div>
   )
 }

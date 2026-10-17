@@ -108,7 +108,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │     field_mappings       Column -> field mappings per CDC mapping (FK) │
 │     batch_feeds          Batch / cdc replica feed definitions          │
 │                                                                         │
-│   Host access: localhost:5432 (psql, GUIs, Alembic)                    │
+│   Host access: localhost:5441 (psql, GUIs, Alembic)                    │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
 
@@ -134,7 +134,7 @@ The Control Tower is an event-driven system that ingests data changes from the C
 │     Pipeline            Visual DAG of the computation pipeline         │
 │                                                                         │
 │   Stack: React 19, TypeScript, Vite, Tailwind, TanStack Query         │
-│   Runtime: Vite dev server on port 5173 (proxies /api to :8001)       │
+│   Runtime: Vite dev server on port 5178 (proxies /api to :8001)       │
 │   Source: ct_config/                                                    │
 │                                                                         │
 └─────────────────────────────────────────────────────────────────────────┘
@@ -151,9 +151,9 @@ The Control Tower is an event-driven system that ingests data changes from the C
 
 | Service | Port | How to Start |
 |---|---|---|
-| **Postgres** | 5432 | `docker compose up -d postgres` (compose service; host tools connect to `localhost:5432`) |
+| **Postgres** | 5441 | `docker compose up -d postgres` (compose service; host tools connect to `localhost:5441`) |
 | **Config API** | 8001 | `cd ct_api && .venv/bin/uvicorn app.main:app --port 8001` |
-| **Config UI** | 5173 | `cd ct_config && npm run dev` |
+| **Config UI** | 5178 | `cd ct_config && npm run dev` |
 
 ## Data Flow
 

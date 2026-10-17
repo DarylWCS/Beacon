@@ -27,7 +27,7 @@ Full container map: docs/architecture-containers.html
 | Service | Directory | Port | Description |
 |---------|-----------|------|-------------|
 | **Config API** | `ct_api/` | 8001 | FastAPI CRUD for event types, CDC mappings, measures, metrics, batch feeds, Beacon boards (code: `atlas_*`); `GET /values` evaluates measures at query time from ClickHouse |
-| **Config UI** | `ct_config/` | 5173 | React SPA for managing all configuration |
+| **Config UI** | `ct_config/` | 5178 | React SPA for managing all configuration |
 | **CDC Service** | `ct_csnx/` | -- | Polls DB2 CD tables, applies mappings and trigger conditions, publishes business events to Redis |
 | **Event Store** | `ct_event_store/` | -- | Consumes all events from Redis and stores them in PostgreSQL (`ct_events`) |
 | **Redis** | -- | 6379 | Message broker using Redis Streams |
@@ -69,7 +69,7 @@ python -c "import secrets; print('CT_INTERNAL_TOKEN=' + secrets.token_urlsafe(32
 
 ### 1a. Connections
 
-Database connections are configured in the admin UI at **http://localhost:5173/connections**, not in `docker-compose.yml`. Adding a connection and choosing what uses it are two steps:
+Database connections are configured in the admin UI at **http://localhost:5178/connections**, not in `docker-compose.yml`. Adding a connection and choosing what uses it are two steps:
 
 | Panel on that page | What it controls |
 |---|---|
@@ -89,7 +89,7 @@ On a fresh database you will need to create the connections and pick them in tho
 docker compose up -d --build
 ```
 
-This starts all 6 services. The CDC service will begin polling DB2 immediately. The Config UI is available at http://localhost:5173.
+This starts all 6 services. The CDC service will begin polling DB2 immediately. The Config UI is available at http://localhost:5178.
 
 ### 3. Verify
 
@@ -167,8 +167,8 @@ ct/
 
 | Database | Instance | Purpose |
 |----------|----------|---------|
-| `ct_config` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Configuration store (event types, CDC mappings, batch feeds, measures, metrics, Beacon boards) |
-| `ct_data` | PostgreSQL 18, compose service `postgres` (`localhost:5432`) | Postgres-targeted batch feed tables (empty until such a feed runs) |
+| `ct_config` | PostgreSQL 18, compose service `postgres` (`localhost:5441`) | Configuration store (event types, CDC mappings, batch feeds, measures, metrics, Beacon boards) |
+| `ct_data` | PostgreSQL 18, compose service `postgres` (`localhost:5441`) | Postgres-targeted batch feed tables (empty until such a feed runs) |
 | `ct_events` | ClickHouse, compose service `clickhouse` (`localhost:8123`) | Event audit log and per-type raw/current tables |
 | `ct_master` | ClickHouse, compose service `clickhouse` | CDC replica tables (`<t>_raw`, `<t>_current`) |
 | `CLICKS` | DB2 (`34.60.17.146:50000`) | Source warehouse data (read-only via CDC) |

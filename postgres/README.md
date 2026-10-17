@@ -9,7 +9,7 @@ runbook: `docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`.
 | Databases | `ct_config` (all configuration), `ct_data` (accumulator values, entity state, Postgres-targeted feed tables) |
 | Role | `csnx`, password = `DB_PASSWORD` from `.env` (same value the services use) |
 | Superuser | `postgres`, password = `PG_SUPERUSER_PASSWORD` from `.env` (entrypoint only) |
-| Host access | `localhost:5432` (bound to 127.0.0.1) for psql, GUIs, Alembic |
+| Host access | `localhost:5441` (bound to 127.0.0.1) for psql, GUIs, Alembic |
 
 ## Layout
 

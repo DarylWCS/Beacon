@@ -105,6 +105,67 @@ async def set_board_variables(board_id: str, data: BoardVariables,
     return board
 
 
+EXAMPLES_BOARD = "Chart examples"
+
+# The chart types bound to live metrics (chart-types plan 3.3, with the C1 names). A card
+# whose metric does not exist is left out; a target metric that does not exist is dropped.
+EXAMPLE_CARDS = [
+    ("kpi", "Picks vs budget", 1, {"metric_id": "pick_shippers", "window": "7d", "bucket": "1d",
+                                   "target": {"kind": "metric", "metric_id": "budget_picks_m"}}),
+    ("line", "Picks, budget and last year", 2, {"metric_id": "pick_shippers", "window": "30d", "bucket": "1d",
+                                                "target": {"kind": "metric", "metric_id": "budget_picks_m"},
+                                                "compare_last_year": True}),
+    ("bullet", "Picks by section vs budget", 2, {"metric_id": "pick_shippers", "window": "7d", "bucket": "1d",
+                                                  "group_by": "section",
+                                                  "target": {"kind": "metric", "metric_id": "budget_picks_m"}}),
+    ("bar", "Receipts by supplier", 2, {"metric_id": "received_shippers_m", "window": "30d", "bucket": "1d",
+                                        "group_by": "header_from_trader", "horizontal": True, "sort": "desc"}),
+    ("heatmap", "Pick rate by hour", 2, {"metric_id": "pick_rate", "window": "7d", "bucket": "1h"}),
+    ("stacked_bar", "Picks by section", 2, {"metric_id": "pick_shippers", "window": "14d", "bucket": "1d",
+                                            "group_by": "section"}),
+    ("kpi", "Fill rate vs target", 1, {"metric_id": "fill_rate_qty", "window": "7d", "bucket": "1d",
+                                       "target": {"kind": "threshold"}}),
+]
+# Types with no live source yet: their sample cards.
+EXAMPLE_SAMPLES = ["ex_waterfall", "ex_exceptions"]
+
+
+@router.post("/boards/examples", response_model=BoardResponse)
+async def create_examples_board(db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    """The "Chart examples" board: one card of each chart type, bound to live metrics where
+    they exist. Made once; asking again returns the board that is there."""
+    from app.models.metric import Metric
+
+    existing = (await db.execute(select(Board).options(selectinload(Board.cards))
+                                 .where(Board.owner == owner, Board.name == EXAMPLES_BOARD))).scalar_one_or_none()
+    if existing:
+        return existing
+    metrics = set((await db.execute(select(Metric.id))).scalars().all())
+    max_pos = await db.scalar(select(func.max(Board.position)).where(Board.owner == owner))
+    board = Board(name=EXAMPLES_BOARD, icon="grid", owner=owner,
+                  position=(max_pos + 1) if max_pos is not None else 0)
+    db.add(board)
+    await db.flush()
+    pos = 0
+    for card_type, title, span, binding in EXAMPLE_CARDS:
+        if binding["metric_id"] not in metrics:
+            continue
+        b = copy.deepcopy(binding)
+        if b.get("target", {}).get("kind") == "metric" and b["target"]["metric_id"] not in metrics:
+            b.pop("target")
+        db.add(Card(board_id=board.id, key="example", type=card_type, title=title, span=span, position=pos,
+                    icon={"kpi": "kpi", "line": "line", "bar": "bar", "bullet": "feed", "heatmap": "grid",
+                          "stacked_bar": "layers"}[card_type],
+                    data=copy.deepcopy(seed.BLANK_DATA[card_type]), metric_binding=b))
+        pos += 1
+    for key in EXAMPLE_SAMPLES:
+        db.add(_card_from_spec(board.id, seed.instantiate(key), pos))
+        pos += 1
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
 @router.delete("/boards/{board_id}", status_code=204)
 async def delete_board(board_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     board = await _load_board(db, board_id, owner)
@@ -194,14 +255,32 @@ async def update_card(card_id: str, data: CardUpdate,
         card.query_binding = data.query_binding.model_dump() if data.query_binding else None
     if "report_binding" in data.model_fields_set:
         card.report_binding = data.report_binding.model_dump() if data.report_binding else None
+    _check_binding_fits_type(card.type, card.metric_binding)
     await db.commit()
     await db.refresh(card)
     return card
 
 
+def _check_binding_fits_type(card_type: str, binding: dict | None) -> None:
+    """A metric binding the card type cannot draw is refused rather than saved: a heatmap's
+    two axes are time, so it takes no group_by; a stacked bar's segments are its groups."""
+    if not binding:
+        return
+    if card_type == "heatmap" and binding.get("group_by"):
+        raise HTTPException(422, "A heatmap's axes are hour of day and day, so it cannot be grouped; "
+                                 "filter it instead.")
+    if card_type == "heatmap" and binding.get("bucket") != "1h":
+        raise HTTPException(422, "A heatmap needs hourly buckets (bucket 1h).")
+    if card_type == "stacked_bar" and not binding.get("group_by"):
+        raise HTTPException(422, "A stacked bar needs group_by: its segments are the groups.")
+    if card_type == "waterfall":
+        raise HTTPException(422, "A waterfall is drawn from a stored query (its steps), not a metric.")
+
+
 @router.get("/cards/{card_id}/query")
 async def run_card_query(card_id: str, as_of: date | None = None,
                          var: list[str] = Query(default=[]),
+                         only: str | None = Query(default=None, pattern="^(breached|all)$"),
                          db: AsyncSession = Depends(get_db),
                          owner: str = Depends(current_user)):
     """Execute a card's stored query and return it shaped for the card's type.
@@ -259,7 +338,8 @@ async def run_card_query(card_id: str, as_of: date | None = None,
     rows = [dict(zip(result.columns, row)) for row in result.rows]
     try:
         return shape_result(card_type, list(result.columns), rows,
-                            binding.get("shape"), binding.get("columns"))
+                            binding.get("shape"), binding.get("columns"),
+                            only=only or binding.get("only"))
     except ShapeError as e:
         raise HTTPException(422, f"The stored query no longer fits a {card_type} card: {e}")
 

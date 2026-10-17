@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { metricValueToKpi, metricValueToLine, metricValueToBar, metricValueToDonut, bucketLabels } from './metricCard'
+import { metricValueToKpi, metricValueToLine, metricValueToBar, metricValueToBullet, metricValueToDonut, bucketLabels } from './metricCard'
 import type { MetricValue } from '../types/card'
 
 const mv: MetricValue = {
@@ -111,5 +111,32 @@ describe('metricValueToKpi value', () => {
     const kpi = metricValueToKpi({ metric: 'm', display_name: 'M', unit: '', value: 1600.7376207447592 })
     expect(kpi.value).toBe((1600.7).toLocaleString(undefined, { maximumFractionDigits: 1 }))
     expect(metricValueToKpi({ metric: 'm', display_name: 'M', unit: '', value: 42 }).value).toBe('42')
+  })
+})
+
+describe('targets in the card mappings', () => {
+  const base = { metric: 'p', display_name: 'Picks', unit: 'shippers' }
+  it('kpi takes the target and variance', () => {
+    const k = metricValueToKpi({ ...base, value: 1200, target: 1300, variance: -100, variance_pct: -7.7,
+      target_label: 'Budget picks', target_series: [1, 2] })
+    expect(k).toMatchObject({ target: 1300, variance: -100, variancePct: -7.7, targetLabel: 'Budget picks', targetSpark: [1, 2] })
+    expect(metricValueToKpi({ ...base, value: 1 }).target).toBeUndefined()
+  })
+  it('line adds the target as a target series', () => {
+    const l = metricValueToLine({ ...base, spark: [1, 2], bucket_labels: ['2026-10-01', '2026-10-02'],
+      target_series: [2, 2], target_label: 'Budget picks' }, '1d')
+    expect(l.series.map((s) => s.role)).toEqual([undefined, 'target'])
+  })
+  it('bar follows the binding and carries RAG and the target', () => {
+    const mv2: MetricValue = { ...base, groups: { labels: ['a'], values: [1], rag: ['red'] }, target: 5 }
+    expect(metricValueToBar(mv2, { horizontal: true, sort: 'desc' })).toMatchObject({ horizontal: true, sort: 'desc', rag: ['red'], target: 5 })
+    expect(metricValueToBar(mv2).horizontal).toBeUndefined()
+  })
+  it('bullet: one row, or one per group with targets matched by the API', () => {
+    expect(metricValueToBullet({ ...base, value: 8, target: 10, bands: [5, 9] }).rows)
+      .toEqual([{ label: 'Picks', value: 8, target: 10, rag: null, bands: [5, 9] }])
+    const g = metricValueToBullet({ ...base, groups: { labels: ['01', '02'], values: [3, 4], target: [5, null] } }, 'down')
+    expect(g.rows.map((r) => r.target)).toEqual([5, null])
+    expect(g.lowerIsBetter).toBe(true)
   })
 })

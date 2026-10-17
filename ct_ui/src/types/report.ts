@@ -53,6 +53,8 @@ export interface ReportRun {
   /** Sparkline columns: each point's start date, and columns whose query failed. */
   series_buckets?: Record<string, string[]>
   series_errors?: Record<string, string>
+  /** With only=breached: the rows left out (green or no RAG). */
+  hidden_count?: number | null
 }
 
 export const DATE_PRESETS: { value: string; label: string }[] = [

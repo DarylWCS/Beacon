@@ -109,6 +109,10 @@ class RunRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=1000)
     # A Beacon board's Date: date presets ("today", "last_7_days", ...) count from it.
     as_of: date | None = None
+    # An exception table (the card's report_binding): the RAG column, red first, and
+    # with only='breached' just the red and amber rows; hidden_count says how many not.
+    rag_column: str | None = None
+    only: Literal["breached", "all"] | None = None
 
 
 class PreviewRequest(RunRequest):
@@ -129,6 +133,8 @@ class RunResponse(BaseModel):
     # (its cells are then null; the rest of the report is unaffected).
     series_buckets: dict[str, list[str]] = Field(default_factory=dict)
     series_errors: dict[str, str] = Field(default_factory=dict)
+    # With only='breached': the rows left out (green or no RAG), for "188 OK hidden".
+    hidden_count: int | None = None
 
 
 class OptionsRequest(BaseModel):

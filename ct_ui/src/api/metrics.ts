@@ -1,15 +1,20 @@
 import { apiClient } from '../lib/api'
-import type { MetricBinding, MetricValue } from '../types/card'
+import { targetParam, type MetricBinding, type MetricValue } from '../types/card'
 import { NO_SCOPE, type BoardScope } from '../lib/boardScope'
 
 /** `groupSeries`: with a group_by, one series per group (a line card) instead of totals.
  *  `scope`: the board's variables; the server applies each only where it fits the card. */
-export function getMetricValue(b: MetricBinding, groupSeries = false, scope: BoardScope = NO_SCOPE): Promise<MetricValue> {
+export function getMetricValue(b: MetricBinding, groupSeries = false, scope: BoardScope = NO_SCOPE,
+  stack = false): Promise<MetricValue> {
   let q = `metric=${encodeURIComponent(b.metric_id)}&window=${encodeURIComponent(b.window)}&bucket=${encodeURIComponent(b.bucket)}`
   if (b.group_by) q += `&group_by=${encodeURIComponent(b.group_by)}`
   if (b.group_by && groupSeries) q += '&group_series=true'
+  if (b.group_by && stack) q += '&stack=true'
+  if (b.compare_last_year) q += '&compare=last_year'
   for (const [k, v] of Object.entries(b.filters ?? {})) q += `&filter=${encodeURIComponent(`${k}:${v}`)}`
   if (scope.asOf) q += `&as_of=${encodeURIComponent(scope.asOf)}`
+  const target = targetParam(b.target)
+  if (target) q += `&target=${encodeURIComponent(target)}`
   for (const [k, v] of Object.entries(scope.values)) q += `&board_filter=${encodeURIComponent(`${k}:${v}`)}`
   return apiClient.get<MetricValue>(`/values?${q}`)
 }

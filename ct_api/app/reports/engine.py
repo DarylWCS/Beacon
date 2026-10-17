@@ -274,11 +274,23 @@ def _placeholder_binds(p: dict, v: Any) -> dict[str, Any]:
     return {p["name"]: v}
 
 
+_BREACHED = "('red', 'amber')"
+
+
+def rag_expr(column: str) -> str:
+    return f"lower(trimBoth(toString({_q(column)})))"
+
+
 def build(sql: str, params: list[dict], values: dict[str, Any], *, columns: list[dict] | None,
           sort: dict | None, limit: int, offset: int = 0,
-          skip_filters: bool = False) -> Built:
+          skip_filters: bool = False, rag_column: str | None = None, only: str | None = None,
+          rag_first: bool = False, count_hidden: bool = False) -> Built:
     """The statement to run and its bind parameters. `limit` is what the caller wants
-    back; one more row is fetched so it can tell whether there are more."""
+    back; one more row is fetched so it can tell whether there are more.
+
+    An exception table: `rag_column` holds red / amber / green. `only='breached'` keeps
+    the red and amber rows, `rag_first` orders red, amber, green before the sort, and
+    `count_hidden` instead counts the rows that only='breached' leaves out."""
     known_cols = ({c["k"] for c in columns if not c.get("series")}
                   if columns is not None else None)
     binds: dict[str, Any] = {}
@@ -318,6 +330,19 @@ def build(sql: str, params: list[dict], values: dict[str, Any], *, columns: list
             where.append(f"positionCaseInsensitiveUTF8(toString({_q(col)}), {{{b}:String}}) > 0")
             binds[b] = v
 
+    if rag_column is not None:
+        if known_cols is not None and rag_column not in known_cols:
+            raise ReportError(f"the RAG column {rag_column!r} is not a column of the report")
+        rag = rag_expr(rag_column)
+        if count_hidden:
+            where.append(f"{rag} NOT IN {_BREACHED}")
+        elif only == "breached":
+            where.append(f"{rag} IN {_BREACHED}")
+    if count_hidden:
+        text = f"SELECT count() FROM (\n{_inner(sql)}\n) AS report"
+        if where:
+            text += "\nWHERE " + "\n  AND ".join(where)
+        return Built(sql=text, params=binds, applied=applied)
     text = f"SELECT * FROM (\n{_inner(sql)}\n) AS report"
     if where:
         text += "\nWHERE " + "\n  AND ".join(where)
@@ -327,7 +352,12 @@ def build(sql: str, params: list[dict], values: dict[str, Any], *, columns: list
             raise ReportError("cannot sort by a sparkline column")
         if known_cols is not None and column not in known_cols:
             raise ReportError(f"cannot sort by {column!r}; the report has no such column")
-        text += f"\nORDER BY {_q(column)} {'DESC' if sort.get('dir') == 'desc' else 'ASC'}"
+        first = (f"multiIf({rag_expr(rag_column)} = 'red', 0, {rag_expr(rag_column)} = 'amber', 1, "
+                 f"{rag_expr(rag_column)} = 'green', 2, 3), ") if rag_column and rag_first else ""
+        text += f"\nORDER BY {first}{_q(column)} {'DESC' if sort.get('dir') == 'desc' else 'ASC'}"
+    elif rag_column and rag_first:
+        r = rag_expr(rag_column)
+        text += f"\nORDER BY multiIf({r} = 'red', 0, {r} = 'amber', 1, {r} = 'green', 2, 3)"
     text += f"\nLIMIT {int(limit) + 1} OFFSET {int(offset)}"
     return Built(sql=text, params=binds, applied=applied)
 

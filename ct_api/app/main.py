@@ -64,6 +64,11 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS report_binding JSON",
             "ALTER TABLE atlas_boards ADD COLUMN IF NOT EXISTS variables JSON",
+            # The chart types of 2026-10-16 (alembic 017); create_all does not change the
+            # check on an existing table.
+            "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_type_check",
+            "ALTER TABLE atlas_cards ADD CONSTRAINT atlas_cards_type_check "
+            "CHECK (type in ('kpi','line','bar','donut','table','form','bullet','heatmap','stacked_bar','waterfall'))",
             # Cards may span 1-4 columns of the board (was 1-2); create_all does not
             # change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_span_check",

@@ -99,7 +99,7 @@ async def run_report(report_id: str, req: RunRequest, db: AsyncSession = Depends
                      owner: str = Depends(current_user), ch=Depends(get_ch_ai_query)):
     report = await service.get_visible(db, report_id, owner)
     return await service.run(db, ch, report, req.params, _sort(req), req.offset, req.limit,
-                             req.as_of)
+                             req.as_of, rag_column=req.rag_column, only=req.only)
 
 
 @router.post("/{report_id}/export")

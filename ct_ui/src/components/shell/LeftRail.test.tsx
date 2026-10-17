@@ -99,3 +99,16 @@ describe('LeftRail', () => {
     expect(p.onSelect).toHaveBeenCalledWith('b1')
   })
 })
+
+describe('LeftRail chart examples', () => {
+  it('offers the examples board when the app can make one', async () => {
+    const onExamplesBoard = vi.fn()
+    render(<LeftRail {...props({ onExamplesBoard })} />)
+    await userEvent.click(screen.getByRole('button', { name: /Chart examples/ }))
+    expect(onExamplesBoard).toHaveBeenCalled()
+  })
+  it('without it there is no button', () => {
+    render(<LeftRail {...props()} />)
+    expect(screen.queryByRole('button', { name: /Chart examples/ })).toBeNull()
+  })
+})

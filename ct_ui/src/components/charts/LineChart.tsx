@@ -3,6 +3,14 @@ import type { SeriesItem } from '../../types/card'
 
 const ACCENT = 'var(--accent)'
 
+/** A series' stroke: a target dashed mid-grey, last year light grey, otherwise as set. */
+function look(s: SeriesItem) {
+  if (s.role === 'target') return { col: 'var(--gray-400)', width: 1.6, dashed: true, fill: false }
+  if (s.role === 'previous') return { col: 'var(--gray-300)', width: 1.6, dashed: false, fill: false }
+  return { col: s.color ?? (s.accent ? ACCENT : 'var(--gray-300)'), width: s.accent ? 2.4 : s.color ? 2 : 1.6,
+    dashed: !!s.dashed, fill: !!s.accent }
+}
+
 function niceMax(v: number): number {
   const pow = Math.pow(10, Math.floor(Math.log10(v)))
   const n = v / pow
@@ -68,19 +76,19 @@ export function LineChart({
         ))}
         {series.map((s, si) => {
           const d = s.values.map((v, i) => (i ? 'L' : 'M') + x(i).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ')
-          const col = s.color ?? (s.accent ? ACCENT : 'var(--gray-300)')
+          const lk = look(s)
           return (
-            <g key={si}>
-              {s.accent && <path d={d + ` L ${x(n - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill={`url(#${fillId})`} />}
-              <path d={d} fill="none" stroke={col} strokeWidth={s.accent ? 2.4 : s.color ? 2 : 1.6}
-                strokeDasharray={s.dashed ? '4 4' : 'none'} strokeLinecap="round" strokeLinejoin="round" />
+            <g key={si} data-role={s.role}>
+              {lk.fill && <path d={d + ` L ${x(n - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill={`url(#${fillId})`} />}
+              <path d={d} fill="none" stroke={lk.col} strokeWidth={lk.width}
+                strokeDasharray={lk.dashed ? '4 4' : 'none'} strokeLinecap="round" strokeLinejoin="round" />
             </g>
           )
         })}
         {hover != null && (
           <g>
             <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--accent)" strokeWidth="1" strokeOpacity="0.35" />
-            {series.map((s, si) => <circle key={si} cx={x(hover)} cy={y(s.values[hover])} r="3.5" fill="var(--surface)" stroke={s.color ?? (s.accent ? ACCENT : 'var(--gray-400)')} strokeWidth="2" />)}
+            {series.map((s, si) => <circle key={si} cx={x(hover)} cy={y(s.values[hover])} r="3.5" fill="var(--surface)" stroke={s.role ? look(s).col : s.color ?? (s.accent ? ACCENT : 'var(--gray-400)')} strokeWidth="2" />)}
           </g>
         )}
       </svg>
@@ -100,7 +108,7 @@ export function LineChart({
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', marginTop: 6, paddingLeft: 40 }}>
         {series.map((s, si) => (
           <div key={si} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: 'var(--text-soft)' }}>
-            <span style={{ width: 14, height: 0, borderTop: `2px ${s.dashed ? 'dashed' : 'solid'} ${s.color ?? (s.accent ? 'var(--accent)' : 'var(--gray-300)')}` }} />
+            <span style={{ width: 14, height: 0, borderTop: `2px ${look(s).dashed ? 'dashed' : 'solid'} ${look(s).col}` }} />
             {s.name}
           </div>
         ))}

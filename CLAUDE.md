@@ -16,9 +16,9 @@ DB2 (34.60.17.146:50000)  →  CDC Service (Python)  →  Redis Streams  →  ct
 
 **All services run in Docker** via `docker compose up -d --build`:
 - `redis` (port 6379) -- message broker
-- `postgres` (127.0.0.1:5432) -- PostgreSQL 18: `ct_config` (all configuration) and `ct_data` (Postgres-targeted batch feed tables). Seeded on first boot from `postgres/seed/`; see `postgres/README.md`
+- `postgres` (127.0.0.1:5441) -- PostgreSQL 18: `ct_config` (all configuration) and `ct_data` (Postgres-targeted batch feed tables). Seeded on first boot from `postgres/seed/`; see `postgres/README.md`
 - `ct-api` (port 8001) -- FastAPI config API
-- `ct-config` (port 5173) -- React UI (nginx-served production build)
+- `ct-config` (port 5178) -- React UI (nginx-served production build)
 - `cdc-service` -- polls DB2, publishes business events to Redis
 - `ct-event-store-clickhouse` -- persists events to ClickHouse `ct_events` (the Postgres/Snowflake sinks exist but are not deployed)
 - `ct-replica-raw` / `ct-replica-current` -- consume `ct.replica` (rows from `load_mode=cdc` batch feeds) and write per-table ClickHouse replicas (`<t>_raw` history, `<t>_current` latest state)
@@ -59,14 +59,14 @@ See `docs/architecture.md`, `docs/docker-services.md`, and `docs/ct-query-api.md
 docker compose up -d --build
 ```
 
-This brings up all six services. The UI is then available at http://localhost:5173 and the API at http://localhost:8001.
+This brings up all six services. The UI is then available at http://localhost:5178 and the API at http://localhost:8001.
 
 ### Optional: host-mode dev for the UI or API
 
 If you want hot-reload while iterating:
 
 ```bash
-# UI hot-reload (will conflict with the ct-config container on :5173 -- stop that container first)
+# UI hot-reload (will conflict with the ct-config container on :5178 -- stop that container first)
 cd ct_config && npm install && npm run dev
 
 # API hot-reload (will conflict with the ct-api container on :8001 -- stop that container first)
@@ -89,11 +89,11 @@ When running `ct_api` (or any Postgres client) on the host, point it at the cont
 
 ### PostgreSQL (Config + data -- compose service `postgres`)
 
-- **Where:** the `postgres` compose service (`postgres:18-alpine`, named volume `pgdata`), published on `127.0.0.1:5432`
+- **Where:** the `postgres` compose service (`postgres:18-alpine`, named volume `pgdata`), published on `127.0.0.1:5441`
 - **Databases:** `ct_config` (all configuration), `ct_data` (Postgres-targeted batch feed tables only)
 - **User:** csnx / **Password:** `DB_PASSWORD` in the repo-root `.env`
 - **Access from app code:** plain connection selected by `PG_HOST` (asyncpg in `ct_api/app/db.py`, pg8000 in `ct_batch/db.py`). With `PG_HOST` unset the services fall back to the Cloud SQL Python Connector -- kept only for rollback until the Azure move.
-- **Access for ad-hoc tools (psql, Alembic, GUI clients):** `localhost:5432`
+- **Access for ad-hoc tools (psql, Alembic, GUI clients):** `localhost:5441`
 - **Seeds / reset / backups:** `postgres/README.md`. First boot on an empty volume restores `postgres/seed/*.sql`; `scripts/pg_verify.py` checks a restore; `scripts/pg_backup.sh` dumps both databases.
 - **History:** moved off Cloud SQL `csnx-test:us-central1:prodbox` on 2026-09-13 (`docs/superpowers/specs/2026-09-13-postgres-to-docker-design.md`). Cloud SQL is left untouched, read-only by convention, until the Azure cutover; it still holds the stale Postgres copies of batch tables and a `dashboards` schema that were deliberately not migrated.
 
@@ -174,7 +174,7 @@ cd ct_api && .venv/bin/alembic upgrade head
 - **Report cards** (built 2026-10-10; design `docs/superpowers/specs/2026-10-10-report-cards-design.md`). A Beacon `table` card can show a stored report: `reports` table in `ct_config` (SQL + typed criteria + learned columns; `system` / `shared` / `private`), card holds `report_binding = {report_id, params, sort}`. Criteria with a `column` filter the output; without one the SQL uses `{name:Type}` placeholders. Runs are wrapped, guard-validated and executed as `ct_ai` with bound values (`ct_api/app/reports/`). Reports are maintained in ct-config; system reports are seeded insert-only from `ct_api/app/reports/seed.py`, so a changed seed must be applied to an existing row through the API. Reports over `ct_reporting` need it in the assistant catalogue (`scripts/ai_catalog_bootstrap.py --only ct_reporting`). **Sparkline columns** (built 2026-10-16; plan `docs/superpowers/plans/2026-10-16-report-sparkline-columns.md`): a column with `format: spark` draws an array as a small chart -- either an `Array(number)` the SQL returns, or a column with `series` = its own query (`key`, `bucket` day/week/month, `points` 2-60, `sql`) returning `key, bucket, value` for `{keys:Array(String)}` (the page's values of the `key` column) between `{from:Date}` and `{to:Date}`; it runs **once per page**, the window ends with the bucket in progress (or the board's Date), empty buckets are 0, and a failing one blanks only that column (`series_errors`). Series columns are never in the SQL's result, so `infer_columns` keeps them and a seed may ship them (`item_sales_trend`). A key of several columns is one `concat(...)` built the same way in both queries. CSV writes the points space-separated with the dates in the heading. Sparkline columns cannot be sorted or filtered on.
 - **Board variables** (built 2026-10-16). A Beacon board can carry variables -- a Date and breakdowns (`facility`, `warehouse`, `section`, `company_code`, or any other breakdown name) -- set once in a bar under the toolbar, stored in `atlas_boards.variables` (`PUT /api/v1/boards/{id}/variables`) and mirrored in the link (`?board=<id>&bv.facility=1`; link values show until the viewer changes one, which saves them). Metric cards send them to `GET /values` as `as_of` (ends the window at that day; a week/month bucket is cut there and compared to the same point) and `board_filter=k:v`, which the server applies only where the metric offers the breakdown and the card neither filters nor groups by it -- a card's own filter always wins, and `metric_binding.ignore_board` opts a card out. Report cards start criteria named after a variable (by name or filtered column, `_code` stripped) from the board value, date criteria from the Date, and date presets count from it (`as_of` on run/export/options). Query cards read them as `{name:Type}` placeholders bound by `app/atlas/board_vars.py` (`''` when unset, so write `({facility:String} = '' OR facility = {facility:String})`; `{date:Date}` / `{as_of:Date}` default to today); the assistant's `run_sql` / `create_query_card` bind the board's saved values and its board context lists them.
 - **Chart types** (built 2026-10-17; reference `docs/beacon-charts.md`, plan `docs/superpowers/plans/2026-10-16-beacon-chart-types.md`). Beacon cards: `kpi`, `line`, `bar` (drawn across and sorted when saved from the dialog; older cards stay vertical), `bullet`, `heatmap`, `stacked_bar`, `waterfall` (query only), and `table` as an exception table (`shape.rag` / `rag_column`, breached-only with a hidden count). `donut` is no longer offered but still renders. A card's target is on its binding (`target`: metric / threshold / value); `GET /values` reads a target metric exactly as the card and never fails on it (`target: null` + `target_note`). `/values` also returns `has_data` (a gap is not a zero), `stack=true` (top 5 + Other, additive metrics only), `series_ly` with `compare=last_year`, and `bands` from the red/amber rules. `atlas_cards.type` gained the four types (alembic `017`, startup ALTER). `POST /api/v1/boards/examples` makes the "Chart examples" board once.
-- **Naming for people vs code.** The manager-facing dashboard (`ct-ui`, :5174 -- boards, cards, alerts and its built-in AI assistant) is **Beacon** in everything a user reads. "Atlas" is its old working name and survives only in code identifiers (`atlas_*` routers, models, tables, `seed_atlas`) -- leave those as they are, but write "Beacon" in docs, UI copy and replies. `ct-config` (:5173) is the separate admin UI, not Beacon.
+- **Naming for people vs code.** The manager-facing dashboard (`ct-ui`, :5174 -- boards, cards, alerts and its built-in AI assistant) is **Beacon** in everything a user reads. "Atlas" is its old working name and survives only in code identifiers (`atlas_*` routers, models, tables, `seed_atlas`) -- leave those as they are, but write "Beacon" in docs, UI copy and replies. `ct-config` (:5178) is the separate admin UI, not Beacon.
 - **CSV snapshot feeds** (added 2026-09-29). A `cdc` feed's source can be `csv` instead of
   `db2`: daily complete-snapshot files in `data/csv/`, landing in the *same* `ct_master`
   replica tables through the same column mapping and the same replica writers. Two halves:

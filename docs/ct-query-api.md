@@ -60,7 +60,7 @@ the plaintext key after issuance — it hashes the header value with SHA-256 and
 looks up the client by that hash.
 
 Keys are created and revoked from the Config UI's **API Clients** page
-(`http://localhost:5173/api-clients`, sidebar item "API Clients"), which is
+(`http://localhost:5178/api-clients`, sidebar item "API Clients"), which is
 backed by `ct-api`'s `/api/v1/api-clients` CRUD routes:
 
 - **Create** a client: pick a name, description, scopes, rate limit, and max

@@ -412,7 +412,7 @@ def main() -> int:
     if not password:
         print("\n!! DB_PASSWORD is not set and no .env was found at the repo root.")
         return 1
-    dsn = (f"host={os.getenv('PG_HOST_LOCAL', 'localhost')} port={os.getenv('PG_PORT', '5432')} "
+    dsn = (f"host={os.getenv('PG_HOST_LOCAL', 'localhost')} port={os.getenv('PG_PORT', '5441')} "
            f"dbname=ct_config user={os.getenv('PG_USER', 'csnx')} password={password}")
     with psycopg.connect(dsn) as conn:
         stats = upsert(conn, tables, glossary, args.dry_run)

@@ -162,7 +162,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
         <text x="825" y="133" text-anchor="middle" font-size="10" fill="var(--faint)">events, &lt;type&gt;_raw/_current</text>
         <text x="825" y="216" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_master</text>
         <text x="825" y="229" text-anchor="middle" font-size="10" fill="var(--faint)">&lt;table&gt;_raw / _current</text>
-        <text x="825" y="274" text-anchor="middle" font-size="10" fill="var(--faint)">:8123 &middot; :9000</text>
+        <text x="825" y="274" text-anchor="middle" font-size="10" fill="var(--faint)">:8123 &middot; :9001</text>
         <rect x="770" y="300" width="110" height="110" rx="3" fill="var(--card)" stroke="var(--navy)"/>
         <text x="825" y="320" text-anchor="middle" font-weight="700">postgres</text>
         <text x="825" y="345" text-anchor="middle" font-size="10.5" fill="var(--muted)">ct_data</text>
@@ -172,7 +172,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
         <!-- control plane -->
         <rect x="200" y="450" width="160" height="44" rx="3" fill="var(--card)" stroke="var(--blue)"/>
         <text x="280" y="468" text-anchor="middle" font-weight="700">ct-config</text>
-        <text x="280" y="483" text-anchor="middle" fill="var(--muted)" font-size="10.5">Config UI :5173</text>
+        <text x="280" y="483" text-anchor="middle" fill="var(--muted)" font-size="10.5">Config UI :5178</text>
         <rect x="200" y="500" width="160" height="40" rx="3" fill="var(--card)" stroke="var(--blue)"/>
         <text x="280" y="517" text-anchor="middle" font-weight="700">ct-ui</text>
         <text x="280" y="531" text-anchor="middle" fill="var(--muted)" font-size="10.5">Atlas dashboards :5174</text>
@@ -191,10 +191,10 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
     <div class="c"><div class="head"><h3>redis</h3><span class="port">:6379</span></div>
       <p>Message broker. Redis Streams carry every business event and every replicated row; consumer groups give each downstream service its own cursor. Hashes hold the CDC poller's offsets and status.</p>
       <dl><dt>image</dt><dd><span class="mono">redis:7-alpine</span>, AOF on, volume <span class="mono">redis-data</span></dd><dt>streams</dt><dd><span class="mono">ct.events</span>, <span class="mono">ct.events.&lt;type&gt;</span>, <span class="mono">ct.replica</span>, two DLQs</dd></dl></div>
-    <div class="c"><div class="head"><h3>postgres</h3><span class="port">127.0.0.1:5432</span></div>
+    <div class="c"><div class="head"><h3>postgres</h3><span class="port">127.0.0.1:5441</span></div>
       <p>PostgreSQL 18 holding <span class="mono">ct_config</span> (all configuration) and <span class="mono">ct_data</span> (Postgres-targeted batch feed tables). Seeded on first boot from <span class="mono">postgres/seed/</span>; replaced Cloud SQL on 13 Sep 2026.</p>
       <dl><dt>image</dt><dd><span class="mono">postgres:18-alpine</span>, volume <span class="mono">pgdata</span></dd><dt>role</dt><dd><span class="mono">csnx</span> / <span class="mono">DB_PASSWORD</span></dd></dl></div>
-    <div class="c"><div class="head"><h3>clickhouse</h3><span class="port">:8123 :9000</span></div>
+    <div class="c"><div class="head"><h3>clickhouse</h3><span class="port">:8123 :9001</span></div>
       <p>Analytical store. <span class="mono">ct_events</span> holds the event audit log and per-type raw/current tables; <span class="mono">ct_master</span> (and other feed-chosen databases) hold the CDC replica tables and batch-loaded copies of DB2 tables.</p>
       <dl><dt>image</dt><dd><span class="mono">clickhouse-server:head-distroless</span>, volume <span class="mono">clickhouse-data</span></dd><dt>user</dt><dd><span class="mono">ct</span>, full DDL rights</dd></dl></div>
   </div></div>
@@ -204,7 +204,7 @@ table.t{width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13.5px
     <div class="c"><div class="head"><h3>ct-api</h3><span class="port">:8001</span></div>
       <p>FastAPI configuration API. Owns every table in <span class="mono">ct_config</span> and is the only writer to it; every other service loads its configuration from here over HTTP and refreshes on an interval. Also serves metric values: <span class="mono">GET /values</span> compiles a measure (aggregate + event sources + validated row filter) into ClickHouse SQL over the <span class="mono">&lt;type&gt;_raw</span> tables and evaluates the metric formula at query time. Applies schema changes at startup; Alembic stamped at <span class="mono">002</span>.</p>
       <dl><dt>stack</dt><dd>Python 3.12, SQLAlchemy async + asyncpg, Pydantic v2</dd><dt>needs</dt><dd>postgres (healthy)</dd></dl></div>
-    <div class="c"><div class="head"><h3>ct-config</h3><span class="port">:5173</span></div>
+    <div class="c"><div class="head"><h3>ct-config</h3><span class="port">:5178</span></div>
       <p>Configuration UI: event types, CDC mappings, batch feeds (including the <span class="mono">cdc</span> replica mode and Seed Now), measures, metrics, tags. Production build served by nginx, proxying <span class="mono">/api</span> to ct-api and <span class="mono">/batch</span> to ct-batch.</p>
       <dl><dt>stack</dt><dd>React 19, TypeScript, Vite, Tailwind, TanStack Query, zod</dd><dt>needs</dt><dd>ct-api (healthy)</dd></dl></div>
     <div class="c"><div class="head"><h3>ct-ui</h3><span class="port">:5174</span></div>

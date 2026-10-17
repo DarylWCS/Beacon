@@ -239,7 +239,7 @@ and, for the worker pool, `2026-10-06-csv-feed-parallel-design.md`.
 |---------|-------|
 | Image | `postgres:18-alpine` |
 | Volume | `pgdata` mounted at `/var/lib/postgresql` (18+ image layout) |
-| Port | `127.0.0.1:5432` (host tools only; services use the compose network) |
+| Port | `127.0.0.1:5441` (host tools only; services use the compose network) |
 | Role | `csnx` / `DB_PASSWORD`; superuser `postgres` / `PG_SUPERUSER_PASSWORD` |
 | First boot | `postgres/init/*.sh`: create role + databases, restore `postgres/seed/*.sql` (`ON_ERROR_STOP`) |
 | Health | `pg_isready -d ct_config` -- unhealthy until the restore has finished, so dependants wait |
@@ -257,13 +257,13 @@ Measures are ClickHouse views (`ct_reporting.kv_<id>`) that `ct-api` builds when
 ### Config API (ct_api)
 
 ```bash
-PG_HOST=localhost DB_PASSWORD=... cd ct_api && .venv/bin/uvicorn app.main:app --port 8001   # Postgres via localhost:5432
+PG_HOST=localhost PG_PORT=5441 DB_PASSWORD=... cd ct_api && .venv/bin/uvicorn app.main:app --port 8001   # Postgres via localhost:5441
 ```
 
 ### Config UI (ct_config)
 
 ```bash
-cd ct_config && npm run dev    # port 5173
+cd ct_config && npm run dev    # port 5178
 ```
 
 ### Pipeline Worker (ct_consume)

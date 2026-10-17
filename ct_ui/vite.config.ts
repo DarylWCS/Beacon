@@ -10,6 +10,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5174,
+    strictPort: true,
     proxy: { '/api': 'http://localhost:8001' },
   },
   // @ts-expect-error Vitest augments Vite's UserConfig with `test` at runtime.

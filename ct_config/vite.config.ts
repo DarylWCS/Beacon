@@ -13,6 +13,8 @@ export default defineConfig({
     setupFiles: './src/test/setup.ts',
   },
   server: {
+    port: 5178,
+    strictPort: true,
     proxy: {
       '/api': 'http://localhost:8001',
       '/batch': {

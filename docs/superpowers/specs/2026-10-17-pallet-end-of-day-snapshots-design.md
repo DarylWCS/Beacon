@@ -1,6 +1,6 @@
 # Pallet tables: a change stream from the audit tables, and end-of-day positions from history
 
-Date: 2026-10-17 (revised the same day). Status: proposed. Owner: Daryl. DDL: `clickhouse/snapshots/pallet_eod.sql`.
+Date: 2026-10-17 (revised the same day). Status: built 17 Oct (see "Built" at the end). Owner: Daryl. DDL: `clickhouse/snapshots/pallet_eod.sql`.
 
 ## Problem
 
@@ -121,16 +121,21 @@ The as-of view, for pallet lines (headers the same on their key):
 
 ```sql
 CREATE OR REPLACE VIEW ct_master.pallet_detail_asof AS
-SELECT * EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
-FROM (
-    SELECT *
+SELECT h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet_detail AS h
+INNER JOIN (
+    SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
     FROM ct_master.vh_scwt_pallet_detail
     WHERE _commit_ts < {cutoff:DateTime64(3)}
-    ORDER BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, _commitseq DESC
-    LIMIT 1 BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
-)
-WHERE _op != 'D';
+    GROUP BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id AND h.cpy_cd = l.cpy_cd AND h.facl = l.facl AND h.whse = l.whse
+AND h.pld_seq = l.pld_seq AND h.pallet_seq = l.pallet_seq AND h._commitseq = l.cs
+WHERE h._commit_ts < {cutoff:DateTime64(3)} AND h._op != 'D'
+LIMIT 1 BY h.tenant_id, h.cpy_cd, h.facl, h.whse, h.pld_seq, h.pallet_seq;
 ```
+
+The latest version per key comes from the narrow key and `_commitseq` columns, and a join fetches the row. The first form (`ORDER BY … LIMIT 1 BY` over whole rows) ran Cloud out of memory (7 GiB) on the fill: twelve days of 2.7M versions sorted with every column. The nightly refreshes write the same query out rather than calling the view, because a refresh runs on the old interpreter, which does not resolve parameterised views.
 
 Filling or redoing one day:
 
@@ -198,7 +203,17 @@ The location joins need no `trimRight` here because these two feeds trim on the 
 
 ## Open
 
-1. The extract time of the 15 Oct `SCWT_PALLET*` snapshot (the file says 13:34).
+1. The extract time of the 15 Oct `SCWT_PALLET*` snapshot (the file says 13:34; the best match with the audit is about 18:35 UTC). About 5.4k rows per table that the audit keeps are absent from the snapshot: their last change before it is always 6–11 Oct, and 1,852 of the lines have later UB/UA/D rows but never an I, so they existed. They look like rows the extract missed; examples to look up in CSnx: lines ('CLICK','1','02','1','1732212'), ('CLICK','1','01','1','2645933'); pallet ('CLICK','1','01','3657605').
 2. A pallet snapshot covering facilities 2 and 3 (D3).
 
 Settled 17 Oct: volume (about 550k audit rows per table per weekday, "The first pull"); warehouse 02 locations (padded codes, D15); audit-only columns not replicated (D10); `ct-csv-feed` picks up audit files itself (D5, D7); facilities 2 and 3 are kept (they join the other tables too).
+
+## Built (17 Oct)
+
+* **Code:** `ct_csv_feed/audit.py` and the audit path in `service.py` (D3–D7), `trim_char` (D11), 14 tests in `ct_csv_feed/tests/test_audit.py`; `scripts/convert_pallet_feeds_to_audit.py` (D1); step 20 `location_dict` on trimmed codes and step 40 `dv_location`, `dv_inventory_position`, the new `dv_pallet_position` (D8, D15).
+* **Load:** both feeds converted and enabled 22:55 UTC; ct-csv-feed seeded the state at 6 Oct 00:00 Johannesburg (56,280 pallets, 118,159 lines) and replayed 2,662,035 and 2,613,066 changes in about 28 minutes, paced by the stream's high water. Watermarks: `AUDIT_ID` 372890225 (pallets), 354160295 (lines). `<t>_raw` holds exactly seed + changes (2,718,315 and 2,731,225 versions).
+* **Check:** the live tables equal the state derived offline from the audit files, per facility: 52,109 pallets (1: 38,715, 2: 12,746, 3: 648) and 113,993 lines (1: 100,572, 2: 12,773, 3: 648). Against the 15 Oct snapshot (facility 1 only) the derivation has 0 missing and 0 different rows, and about 5.4k rows per table the snapshot lacks (see "Open").
+* **End of day:** `pallet_eod.sql` applied; the fill wrote 6–17 Oct (17 Oct = the live table); both refreshes ran once by hand and are scheduled for 22:30 UTC.
+* **Steps:** 70 (280 of 280 tables with a policy), 20, 40, 10 (the `rv_`/`rh_` pallet views), 90 (every ASSERT empty). `dv_location.has_pallet` in warehouse 02 went from about 1,400 matching pallet lines to 12,068 occupied locations. Every pallet line finds its location; the blank sections are locations without one (types 36, DL, 10 …). Facilities 2 and 3 have no location rows yet, so no section.
+* **Column names:** the pallet header carries both `pallet_id` (the pallet's own number) and `pallet_seq` (the key the lines join on); the dv_ views expose both under those names.
+

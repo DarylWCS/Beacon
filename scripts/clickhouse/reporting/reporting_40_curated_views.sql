@@ -616,7 +616,7 @@ SELECT
                   t.current_location)) AS section_code,
     t.pr                         AS receipt_no,
     t.pr_line                    AS receipt_line,
-    t.pallet_seq                 AS pallet_id,
+    t.pallet_seq                 AS pallet_seq,
     t.pld_seq                    AS pallet_line,
     t.create_date                AS pallet_created_date
 FROM ct_master.pallet_detail_eod AS t FINAL;
@@ -632,7 +632,8 @@ SELECT
     t.cpy_cd                     AS company_code,
     t.facl                       AS facility_code,
     t.whse                       AS warehouse_code,
-    t.pallet_seq                 AS pallet_id,
+    t.pallet_seq                 AS pallet_seq,
+    t.pallet_id                  AS pallet_id,
     t.item_owner                 AS item_owner,
     t.curr_location              AS location_code,
     t.whse_sect                  AS section_code,

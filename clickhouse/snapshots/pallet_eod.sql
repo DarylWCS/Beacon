@@ -5,6 +5,9 @@
 -- _commit_ts before Johannesburg midnight of D + 1, unless it is a delete. The
 -- as-of views hold that query; a refreshable view appends the day just ended at
 -- 00:30 Johannesburg; section 4 fills every past day the history covers.
+-- Each finds the latest version per key from the narrow key/_commitseq columns
+-- and joins back for the row: sorting whole rows (LIMIT 1 BY over every column)
+-- ran Cloud out of memory on the 2.7M-version history, 17 Oct.
 -- Design: docs/superpowers/specs/2026-10-17-pallet-end-of-day-snapshots-design.md
 --
 -- RUN AS: default (or any user with CREATE on ct_master), on ClickHouse Cloud.
@@ -27,26 +30,43 @@
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE VIEW ct_master.pallet_detail_asof AS
-SELECT * EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
-FROM (
-    SELECT *
+SELECT h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet_detail AS h
+INNER JOIN (
+    -- each key's latest version before the cutoff, from the narrow columns only
+    SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
     FROM ct_master.vh_scwt_pallet_detail
     WHERE _commit_ts < {cutoff:DateTime64(3)}
-    ORDER BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, _commitseq DESC
-    LIMIT 1 BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
-)
-WHERE _op != 'D';
+    GROUP BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id
+AND h.cpy_cd = l.cpy_cd
+AND h.facl = l.facl
+AND h.whse = l.whse
+AND h.pld_seq = l.pld_seq
+AND h.pallet_seq = l.pallet_seq
+AND h._commitseq = l.cs
+WHERE h._commit_ts < {cutoff:DateTime64(3)} AND h._op != 'D'
+LIMIT 1 BY h.tenant_id, h.cpy_cd, h.facl, h.whse, h.pld_seq, h.pallet_seq;
 
 CREATE OR REPLACE VIEW ct_master.pallet_asof AS
-SELECT * EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
-FROM (
-    SELECT *
+SELECT h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet AS h
+INNER JOIN (
+    -- each key's latest version before the cutoff, from the narrow columns only
+    SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
     FROM ct_master.vh_scwt_pallet
     WHERE _commit_ts < {cutoff:DateTime64(3)}
-    ORDER BY tenant_id, cpy_cd, facl, whse, pallet_seq, _commitseq DESC
-    LIMIT 1 BY tenant_id, cpy_cd, facl, whse, pallet_seq
-)
-WHERE _op != 'D';
+    GROUP BY tenant_id, cpy_cd, facl, whse, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id
+AND h.cpy_cd = l.cpy_cd
+AND h.facl = l.facl
+AND h.whse = l.whse
+AND h.pallet_seq = l.pallet_seq
+AND h._commitseq = l.cs
+WHERE h._commit_ts < {cutoff:DateTime64(3)} AND h._op != 'D'
+LIMIT 1 BY h.tenant_id, h.cpy_cd, h.facl, h.whse, h.pallet_seq;
 
 -- ---------------------------------------------------------------------------
 -- 2. End-of-day tables: snapshot_date + every column of v_ (WHERE 0: empty)
@@ -78,21 +98,52 @@ WHERE 0;
 -- 3. Every night: the day that has just ended
 -- ---------------------------------------------------------------------------
 
+-- The as-of query written out, not called: a refresh runs on the old interpreter,
+-- which does not resolve parameterised views ("Unknown table function ... or
+-- incorrect parameterized view", 17 Oct). The cutoff is today's Johannesburg midnight.
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_detail_eod_mv
 REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
 APPEND TO ct_master.pallet_detail_eod
 AS
-SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date, *
-FROM ct_master.pallet_detail_asof(
-    cutoff = toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg'));
+SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+       h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet_detail AS h
+INNER JOIN (
+    SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
+    FROM ct_master.vh_scwt_pallet_detail
+    WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
+    GROUP BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id
+AND h.cpy_cd = l.cpy_cd
+AND h.facl = l.facl
+AND h.whse = l.whse
+AND h.pld_seq = l.pld_seq
+AND h.pallet_seq = l.pallet_seq
+AND h._commitseq = l.cs
+WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
 REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
 APPEND TO ct_master.pallet_eod
 AS
-SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date, *
-FROM ct_master.pallet_asof(
-    cutoff = toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg'));
+SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+       h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet AS h
+INNER JOIN (
+    SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+    FROM ct_master.vh_scwt_pallet
+    WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
+    GROUP BY tenant_id, cpy_cd, facl, whse, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id
+AND h.cpy_cd = l.cpy_cd
+AND h.facl = l.facl
+AND h.whse = l.whse
+AND h.pallet_seq = l.pallet_seq
+AND h._commitseq = l.cs
+WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';
 
 -- ---------------------------------------------------------------------------
 -- 4. Fill every past day the history covers: from the day of the earliest
@@ -105,32 +156,47 @@ WITH
     (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet_detail) AS first_day,
     toDate(now('Africa/Johannesburg')) - 1 AS last_day,
     arrayMap(i -> first_day + i, range(toUInt32(dateDiff('day', first_day, last_day) + 1))) AS days
-SELECT * EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
-FROM (
-    SELECT d AS snapshot_date, *
-    FROM ct_master.vh_scwt_pallet_detail
+SELECT l.snapshot_date AS snapshot_date, h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet_detail AS h
+INNER JOIN (
+    -- per day, each key's latest version before the next midnight (narrow columns)
+    SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
+    FROM (SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet_detail)
     ARRAY JOIN days AS d
     WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
-    ORDER BY snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, _commitseq DESC
-    LIMIT 1 BY snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
-)
-WHERE _op != 'D';
+    GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id
+AND h.cpy_cd = l.cpy_cd
+AND h.facl = l.facl
+AND h.whse = l.whse
+AND h.pld_seq = l.pld_seq
+AND h.pallet_seq = l.pallet_seq
+AND h._commitseq = l.cs
+WHERE h._op != 'D';
 
 INSERT INTO ct_master.pallet_eod
 WITH
     (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet) AS first_day,
     toDate(now('Africa/Johannesburg')) - 1 AS last_day,
     arrayMap(i -> first_day + i, range(toUInt32(dateDiff('day', first_day, last_day) + 1))) AS days
-SELECT * EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
-FROM (
-    SELECT d AS snapshot_date, *
-    FROM ct_master.vh_scwt_pallet
+SELECT l.snapshot_date AS snapshot_date, h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+FROM ct_master.vh_scwt_pallet AS h
+INNER JOIN (
+    -- per day, each key's latest version before the next midnight (narrow columns)
+    SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+    FROM (SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet)
     ARRAY JOIN days AS d
     WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
-    ORDER BY snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq, _commitseq DESC
-    LIMIT 1 BY snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq
-)
-WHERE _op != 'D';
+    GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq
+) AS l
+ON  h.tenant_id = l.tenant_id
+AND h.cpy_cd = l.cpy_cd
+AND h.facl = l.facl
+AND h.whse = l.whse
+AND h.pallet_seq = l.pallet_seq
+AND h._commitseq = l.cs
+WHERE h._op != 'D';
 
 -- ---------------------------------------------------------------------------
 -- 5. Grants: consumers read the _eod tables through ct_reporting dv_ views, as

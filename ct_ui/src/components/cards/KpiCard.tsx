@@ -1,8 +1,15 @@
 import { Sparkline } from '../charts/Sparkline'
 import { Pill } from '../ui/Pill'
 import { Icon } from '../ui/Icon'
-import { kpiDeltaSuffix } from '../../lib/format'
+import { formatKpiValue, kpiDeltaSuffix } from '../../lib/format'
 import type { KpiData } from '../../types/card'
+
+/** Headline size: a long number steps down rather than running out of the card. */
+function valueSize(text: string): number {
+  if (text.length > 14) return 24
+  if (text.length > 10) return 28
+  return 34
+}
 
 export function KpiCard({ data }: { data: KpiData }) {
   const up = data.delta >= 0
@@ -11,27 +18,31 @@ export function KpiCard({ data }: { data: KpiData }) {
   const color = isGood ? 'var(--pos)' : 'var(--neg)'
   const valueColor = data.rag === 'red' ? 'var(--neg)' : data.rag === 'amber' ? 'var(--warn)'
     : data.rag === 'green' ? 'var(--pos)' : undefined
+  const size = valueSize(`${data.value}${data.unit ?? ''}`)
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
+      {/* Wraps: in a narrow card the change drops under the number instead of spilling out. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 10, rowGap: 6, minWidth: 0 }}>
         <div className="tnum" data-rag={data.rag ?? undefined}
-          style={{ fontSize: 34, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1, color: valueColor }}>
+          style={{ fontSize: size, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1, color: valueColor,
+            minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
           {data.value}
-          <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-soft)', marginLeft: 2 }}>{data.unit}</span>
+          <span style={{ fontSize: Math.round(size * 0.53), fontWeight: 600, color: 'var(--text-soft)', marginLeft: 2 }}>{data.unit}</span>
         </div>
-        <span style={{ marginBottom: 3 }}>
+        <span style={{ marginBottom: 3, whiteSpace: 'nowrap' }}>
           <Pill tone={tone}>
             <Icon name={up ? 'arrowUp' : 'arrowDown'} size={12} stroke={2.4} />
-            <span className="tnum">{Math.abs(data.delta)}{kpiDeltaSuffix(data.value, data.unit)}</span>
+            <span className="tnum">{formatKpiValue(Math.abs(data.delta))}{kpiDeltaSuffix(data.value, data.unit)}</span>
           </Pill>
         </span>
       </div>
-      <div style={{ marginLeft: -2 }}>
-        <Sparkline values={data.spark} w={220} h={40} color={color} />
+      <div style={{ marginLeft: -2, minWidth: 0 }}>
+        <Sparkline values={data.spark} w={220} h={40} color={color} fluid />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-faint)' }}>
-        <span>{data.foot}</span>
-        <span className="mono">{data.deltaLabel}</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: 'var(--text-faint)', minWidth: 0 }}>
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{data.foot}</span>
+        <span className="mono" style={{ flex: 'none', maxWidth: '55%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+          title={data.deltaLabel}>{data.deltaLabel}</span>
       </div>
     </div>
   )

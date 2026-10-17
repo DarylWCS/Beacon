@@ -12,6 +12,37 @@ _SECTION = {"name": "section", "label": "Section", "type": "select", "column": "
 
 SYSTEM_REPORTS = [
     {
+        # The sparkline pilot (docs/superpowers/plans/2026-10-16-report-sparkline-columns.md).
+        # dv_item is per warehouse, so the key is warehouse + owner + item, built the same
+        # way in both queries. Shipped, not ordered, quantity; the window ends this week.
+        "id": "item_sales_trend",
+        "name": "Item sales trend",
+        "category": "Inventory",
+        "description": "Items with their shipped units for each of the last 12 weeks, this week so far.",
+        "sql": """SELECT concat(warehouse_code, '|', item_owner, '|', item_code) AS item_key,
+       warehouse_code AS warehouse, item_owner AS owner, item_code AS item,
+       item_description AS description, item_status_code AS status
+FROM ct_reporting.dv_item""",
+        "params": [_WAREHOUSE,
+                   {"name": "item", "label": "Item", "type": "text", "column": "item"},
+                   {"name": "description", "label": "Description", "type": "text",
+                    "column": "description"}],
+        "columns": [{
+            "k": "shipped_12w", "label": "Shipped, last 12 weeks", "format": "spark", "align": "left",
+            "series": {
+                "key": "item_key", "bucket": "week", "points": 12,
+                "sql": """SELECT concat(warehouse_code, '|', item_owner, '|', item_code) AS key,
+       toStartOfWeek(header_ship_date, 1) AS bucket, sum(shipped_qty) AS value
+FROM ct_reporting.dv_shipment_line
+WHERE concat(warehouse_code, '|', item_owner, '|', item_code) IN {keys:Array(String)}
+  AND header_ship_date >= {from:Date} AND header_ship_date < {to:Date}
+GROUP BY key, bucket""",
+            },
+        }],
+        "default_sort": {"column": "item", "dir": "asc"},
+        "row_limit": 100,
+    },
+    {
         # Not "open assignments": dv_assignment.is_complete is set for every row that has
         # an end time (all of them), and what status A / C / U mean is not confirmed yet,
         # so status is a criterion the viewer picks rather than a filter baked in here.
@@ -112,7 +143,8 @@ async def seed_reports(db: AsyncSession) -> int:
     for spec in SYSTEM_REPORTS:
         if await db.get(Report, spec["id"]):
             continue
-        db.add(Report(**spec, visibility="system", owner=None, columns=[], row_limit=500))
+        # columns and row_limit are defaults: a report may seed its sparkline columns
+        db.add(Report(**{"columns": [], "row_limit": 500, **spec}, visibility="system", owner=None))
         added += 1
     if added:
         await db.commit()

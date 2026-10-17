@@ -1,10 +1,15 @@
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 ParamType = Literal["text", "number", "date", "date_range", "select"]
-ColumnFormat = Literal["text", "integer", "decimal", "percent", "date", "datetime"]
+ColumnFormat = Literal["text", "integer", "decimal", "percent", "date", "datetime", "spark"]
+SeriesBucket = Literal["day", "week", "month"]
+
+# A report may have this many sparkline columns, each this many points (plan D4).
+MAX_SERIES_COLUMNS = 3
+MAX_SERIES_POINTS = 60
 Visibility = Literal["system", "shared", "private"]
 
 
@@ -30,11 +35,31 @@ class ReportParam(BaseModel):
     help: str | None = None
 
 
+class SeriesSpec(BaseModel):
+    """A sparkline column's own query (app/reports/engine.py, "Sparkline columns").
+
+    `sql` returns key, bucket and value for the keys bound as {keys:Array(String)}, and
+    may use {from:Date} / {to:Date} (the window, `to` exclusive) and the report's
+    placeholder criteria. `key` is the main query's column whose values are the keys."""
+    key: str = Field(pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    bucket: SeriesBucket = "week"
+    points: int = Field(default=12, ge=2, le=MAX_SERIES_POINTS)
+    sql: str = Field(min_length=1)
+
+
 class ReportColumn(BaseModel):
     k: str
     label: str
     format: ColumnFormat = "text"
     align: Literal["left", "right"] = "left"
+    # Set on a sparkline column that comes from its own query, not from the report's SQL.
+    series: SeriesSpec | None = None
+
+    @model_validator(mode="after")
+    def _series_is_a_sparkline(self):
+        if self.series is not None and self.format != "spark":
+            raise ValueError(f"column {self.k!r} has a series, so its format must be spark")
+        return self
 
 
 class ReportSort(BaseModel):
@@ -52,6 +77,13 @@ class ReportBase(BaseModel):
     default_sort: ReportSort | None = None
     row_limit: int = Field(default=500, ge=1, le=1000)
     visibility: Visibility = "shared"
+
+    @field_validator("columns")
+    @classmethod
+    def _series_limit(cls, v):
+        if sum(1 for c in v if c.series) > MAX_SERIES_COLUMNS:
+            raise ValueError(f"a report can have at most {MAX_SERIES_COLUMNS} sparkline columns")
+        return v
 
 
 class ReportCreate(ReportBase):
@@ -93,6 +125,10 @@ class RunResponse(BaseModel):
     elapsed_ms: int
     # The criteria as applied, for the card's "showing ..." line
     applied: dict[str, Any] = Field(default_factory=dict)
+    # Sparkline columns: the start date of each point, and any column whose query failed
+    # (its cells are then null; the rest of the report is unaffected).
+    series_buckets: dict[str, list[str]] = Field(default_factory=dict)
+    series_errors: dict[str, str] = Field(default_factory=dict)
 
 
 class OptionsRequest(BaseModel):

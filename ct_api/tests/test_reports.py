@@ -55,7 +55,8 @@ async def test_create_learns_columns_and_run_pages(client, fake):
     assert r.status_code == 201, r.text
     body = r.json()
     assert [c["k"] for c in body["columns"]] == ["warehouse", "ship_date", "cases"]
-    assert body["columns"][2] == {"k": "cases", "label": "Cases", "format": "integer", "align": "right"}
+    assert body["columns"][2] == {"k": "cases", "label": "Cases", "format": "integer", "align": "right",
+                                  "series": None}
     assert body["owner"] == "maya" and body["visibility"] == "shared"
     assert "LIMIT 0" in fake.calls[0][0]
 

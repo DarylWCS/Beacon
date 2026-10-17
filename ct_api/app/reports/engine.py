@@ -23,6 +23,17 @@ Two kinds of criterion (ReportParam):
     and {name_to:...}). Needed when the filter must apply before a GROUP BY.
 
 Dates are tenant-local wall-clock, which is what the ct_reporting views hold.
+
+Sparkline columns (format "spark"). An Array of numbers the SQL returns is drawn as a
+sparkline as it is. A column with a `series` instead has its own query, run once per
+page for the keys on that page rather than once per row, or for every key before the
+LIMIT:
+
+    SELECT toString(key) AS key, toDate(bucket) AS bucket, toFloat64(value) AS value
+    FROM (<series SQL, {keys:Array(String)}, {from:Date}, {to:Date} bound>) AS series
+
+The window is `points` buckets (day / week from Monday / month) ending with the one in
+progress -- today's, or a board Date's -- and a bucket with no row is 0 (assemble_series).
 """
 from __future__ import annotations
 
@@ -36,6 +47,8 @@ _PLACEHOLDER_RE = re.compile(r"\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*[^{}]+\}")
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Bind names the engine makes for column filters; a report's own placeholders may not use it.
 _FILTER_PREFIX = "fc_"
+# Placeholders the engine binds in a series query.
+SERIES_PLACEHOLDERS = frozenset({"keys", "from", "to"})
 
 DATE_PRESETS = ("today", "yesterday", "last_7_days", "last_30_days", "this_week",
                 "last_week", "this_month", "last_month")
@@ -157,6 +170,44 @@ def check_definition(sql: str, params: list[dict], columns: list[dict] | None = 
     if stray:
         raise ReportError("the SQL uses " + ", ".join(f"{{{s}:...}}" for s in sorted(stray))
                           + " but no criterion provides it")
+    _check_series(params, expected, columns)
+
+
+def _check_series(params: list[dict], criteria_placeholders: set[str],
+                  columns: list[dict] | None) -> None:
+    """Sparkline columns: a known key, a series query that binds only what the engine
+    supplies, and no criterion that filters on one."""
+    if columns is None:
+        return
+    sparks = {c["k"] for c in columns if c.get("format") == "spark"}
+    for p in params:
+        if p.get("column") in sparks:
+            raise ReportError(f"criterion {p['name']!r} cannot filter on a sparkline column")
+    series = [c for c in columns if c.get("series")]
+    if not series:
+        return
+    clash = SERIES_PLACEHOLDERS & {p["name"] for p in params}
+    if clash:
+        raise ReportError(f"a report with a sparkline column cannot have a criterion named "
+                          f"{', '.join(sorted(clash))}: the sparkline query uses that name")
+    returned = {c["k"] for c in columns if not c.get("series")}
+    for c in series:
+        spec = c["series"]
+        if c["k"] in returned:
+            raise ReportError(f"sparkline column {c['k']!r} has the name of a column the query "
+                              f"returns; give it another")
+        if spec["key"] not in returned:
+            raise ReportError(f"sparkline column {c['label']!r} is keyed on {spec['key']!r}, which "
+                              f"the query does not return")
+        used = placeholders(spec["sql"])
+        if "keys" not in used:
+            raise ReportError(f"sparkline column {c['label']!r}: its query must filter on "
+                              f"{{keys:Array(String)}}, or it reads every key")
+        stray = used - SERIES_PLACEHOLDERS - criteria_placeholders
+        if stray:
+            raise ReportError(f"sparkline column {c['label']!r}: its query uses "
+                              + ", ".join(f"{{{x}:...}}" for x in sorted(stray))
+                              + "; it may use {keys}, {from}, {to} and the report's own placeholders")
 
 
 # --------------------------------------------------------------------------- values
@@ -215,12 +266,21 @@ def _inner(sql: str) -> str:
     return text
 
 
+def _placeholder_binds(p: dict, v: Any) -> dict[str, Any]:
+    """The binds for a criterion the SQL uses itself, as {name:Type}."""
+    if p["type"] == "date_range":
+        return {f"{p['name']}_from": datetime.combine(v[0], datetime.min.time()),
+                f"{p['name']}_to": datetime.combine(v[1], datetime.min.time())}
+    return {p["name"]: v}
+
+
 def build(sql: str, params: list[dict], values: dict[str, Any], *, columns: list[dict] | None,
           sort: dict | None, limit: int, offset: int = 0,
           skip_filters: bool = False) -> Built:
     """The statement to run and its bind parameters. `limit` is what the caller wants
     back; one more row is fetched so it can tell whether there are more."""
-    known_cols = {c["k"] for c in columns} if columns is not None else None
+    known_cols = ({c["k"] for c in columns if not c.get("series")}
+                  if columns is not None else None)
     binds: dict[str, Any] = {}
     where: list[str] = []
     applied: dict[str, Any] = {}
@@ -234,11 +294,7 @@ def build(sql: str, params: list[dict], values: dict[str, Any], *, columns: list
             v.isoformat() if isinstance(v, date) else v)
         applied[name] = shown
         if not col:
-            if p["type"] == "date_range":
-                binds[f"{name}_from"] = datetime.combine(v[0], datetime.min.time())
-                binds[f"{name}_to"] = datetime.combine(v[1], datetime.min.time())
-            else:
-                binds[name] = v
+            binds.update(_placeholder_binds(p, v))
             continue
         if skip_filters:
             continue
@@ -267,6 +323,8 @@ def build(sql: str, params: list[dict], values: dict[str, Any], *, columns: list
         text += "\nWHERE " + "\n  AND ".join(where)
     if sort:
         column = sort.get("column")
+        if any(c["k"] == column and c.get("format") == "spark" for c in columns or []):
+            raise ReportError("cannot sort by a sparkline column")
         if known_cols is not None and column not in known_cols:
             raise ReportError(f"cannot sort by {column!r}; the report has no such column")
         text += f"\nORDER BY {_q(column)} {'DESC' if sort.get('dir') == 'desc' else 'ASC'}"
@@ -289,14 +347,16 @@ def infer_columns(names: tuple[str, ...], types: tuple[str, ...],
                   existing: list[dict] | None = None) -> list[dict]:
     """Columns from a result's names and ClickHouse types, keeping any label, format and
     alignment someone already chose for a column that is still there."""
-    kept = {c["k"]: c for c in (existing or [])}
+    kept = {c["k"]: c for c in (existing or []) if not c.get("series")}
     out = []
     for name, ch_type in zip(names, types):
         if name in kept:
             out.append(kept[name])
             continue
         t = ch_type.replace("Nullable(", "").replace("LowCardinality(", "")
-        if t.startswith("Date32") or (t.startswith("Date") and not t.startswith("DateTime")):
+        if t.startswith("Array(") and t[6:].startswith(("Int", "UInt", "Float", "Decimal")):
+            fmt = "spark"
+        elif t.startswith("Date32") or (t.startswith("Date") and not t.startswith("DateTime")):
             fmt = "date"
         elif t.startswith("DateTime"):
             fmt = "datetime"
@@ -309,6 +369,8 @@ def infer_columns(names: tuple[str, ...], types: tuple[str, ...],
         label = name.replace("_", " ").strip().capitalize()
         out.append({"k": name, "label": label, "format": fmt,
                     "align": "right" if fmt in ("integer", "decimal", "percent") else "left"})
+    # A sparkline column with its own query is never in the result: keep it as it was.
+    out += [c for c in (existing or []) if c.get("series")]
     return out
 
 
@@ -322,4 +384,71 @@ def cell(value: Any) -> Any:
         return float(value)
     if isinstance(value, (int, float, str, bool)) or value is None:
         return value
+    if isinstance(value, (list, tuple)):          # an Array column: a sparkline's points
+        return [0.0 if v is None else float(v) for v in value]
     return str(value)
+
+
+# --------------------------------------------------------------------------- sparklines
+
+def _bucket_start(d: date, bucket: str) -> date:
+    if bucket == "week":
+        return d - timedelta(days=d.weekday())
+    if bucket == "month":
+        return d.replace(day=1)
+    return d
+
+
+def _bucket_next(d: date, bucket: str) -> date:
+    if bucket == "week":
+        return d + timedelta(days=7)
+    if bucket == "month":
+        return date(d.year + d.month // 12, d.month % 12 + 1, 1)
+    return d + timedelta(days=1)
+
+
+def series_window(bucket: str, points: int, today: date) -> tuple[date, date, list[date]]:
+    """(from, to exclusive, each point's start) for `points` buckets ending with the one
+    that holds `today` -- the bucket in progress is the last point."""
+    last = _bucket_start(today, bucket)
+    starts = [last]
+    for _ in range(points - 1):
+        starts.append(_bucket_start(starts[-1] - timedelta(days=1), bucket))
+    starts.reverse()
+    return starts[0], _bucket_next(last, bucket), starts
+
+
+def build_series(spec: dict, keys: list[str], window: tuple[date, date, list[date]],
+                 params: list[dict], values: dict[str, Any], *, limit: int | None = None) -> Built:
+    """The statement for one sparkline column over a page's keys. Its own placeholder
+    criteria come from the report's values, as in the main query."""
+    binds: dict[str, Any] = {"keys": list(keys), "from": window[0], "to": window[1]}
+    for p in params:
+        if not p.get("column") and p["name"] in values:
+            binds.update(_placeholder_binds(p, values[p["name"]]))
+    used = placeholders(spec["sql"])
+    text = ("SELECT toString(key) AS key, toDate(bucket) AS bucket, toFloat64(value) AS value"
+            f"\nFROM (\n{_inner(spec['sql'])}\n) AS series")
+    if limit is not None:
+        text += f"\nLIMIT {int(limit)}"
+    return Built(sql=text, params={k: v for k, v in binds.items() if k in used})
+
+
+def assemble_series(rows: list[tuple], starts: list[date]) -> dict[str, list[float]]:
+    """{key: one value per point, oldest first}; a point with no row is 0. Rows are
+    (key, bucket, value); a bucket outside the window is ignored."""
+    index = {d: i for i, d in enumerate(starts)}
+    out: dict[str, list[float]] = {}
+    for key, bucket, value in rows:
+        b = bucket.date() if isinstance(bucket, datetime) else bucket
+        i = index.get(b)
+        if i is None or key is None:
+            continue
+        points = out.setdefault(str(key), [0.0] * len(starts))
+        points[i] += 0.0 if value is None else float(value)
+    return out
+
+
+def series_heading(label: str, starts: list[date]) -> str:
+    """A CSV heading that says which dates the space-separated points are."""
+    return f"{label} ({starts[0].isoformat()} … {starts[-1].isoformat()})"

@@ -71,9 +71,9 @@ def test_kpi_single_row_with_a_previous_column():
     assert out["foot"] == "Open tasks"
 
 
-def test_kpi_formats_decimals_to_two_places_and_handles_an_empty_result():
+def test_kpi_formats_decimals_to_one_place_and_handles_an_empty_result():
     out = shape_result("kpi", ["avg_secs"], [{"avg_secs": Decimal("184.256")}])
-    assert out["value"] == "184.26" and out["delta"] == 0.0
+    assert out["value"] == "184.3" and out["delta"] == 0.0
     empty = shape_result("kpi", ["avg_secs"], [])
     assert empty["value"] == "–" and empty["spark"] == []
 
@@ -93,3 +93,9 @@ def test_table_is_unchanged_strings_with_empty_for_null():
 def test_unknown_card_type_is_refused():
     with pytest.raises(ShapeError):
         shape_result("form", ["a"], [])
+
+
+def test_kpi_value_has_one_decimal_place():
+    from app.atlas.query_shapes import shape_result
+    out = shape_result("kpi", ["n"], [{"n": 1600.7376}], None, None)
+    assert out["value"] == "1,600.7"

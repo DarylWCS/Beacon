@@ -27,7 +27,18 @@ export const PARAM_TYPES: { value: ReportParamType; label: string }[] = [
   { value: 'select', label: 'Select' },
 ];
 
-export const COLUMN_FORMATS = ['text', 'integer', 'decimal', 'percent', 'date', 'datetime'] as const;
+export const COLUMN_FORMATS = ['text', 'integer', 'decimal', 'percent', 'date', 'datetime', 'spark'] as const;
+export const SERIES_BUCKETS = ['day', 'week', 'month'] as const;
+export const MAX_SERIES_COLUMNS = 3;
+
+/** The starting query for a new sparkline column; the author replaces the source. */
+export const SERIES_SQL_TEMPLATE = `SELECT <key column> AS key,
+       toStartOfWeek(<date column>, 1) AS bucket,
+       sum(<number column>) AS value
+FROM ct_reporting.<view>
+WHERE <key column> IN {keys:Array(String)}
+  AND <date column> >= {from:Date} AND <date column> < {to:Date}
+GROUP BY key, bucket`;
 
 /** A report id suggested from its name, within the API's ^[a-z][a-z0-9_]{0,99}$. */
 export function reportSlug(name: string): string {
@@ -80,11 +91,20 @@ export const reportParamFormSchema = z.object({
   }
 });
 
+export const seriesSchema = z.object({
+  key: z.string().min(1, 'Choose the column whose value is the key'),
+  bucket: z.enum(SERIES_BUCKETS),
+  points: z.coerce.number().int('Whole number').min(2, 'At least 2').max(60, 'At most 60'),
+  sql: z.string().min(1, 'The sparkline query is required')
+    .refine((s) => s.includes('{keys:'), 'Filter on {keys:Array(String)} so it reads only the rows shown'),
+});
+
 export const reportColumnSchema = z.object({
-  k: z.string(),
+  k: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'Letters, digits and underscores'),
   label: z.string().min(1, 'Label is required'),
   format: z.enum(COLUMN_FORMATS),
   align: z.enum(['left', 'right']),
+  series: seriesSchema.nullable().optional(),
 });
 
 export const reportSchema = z.object({
@@ -102,7 +122,16 @@ export const reportSchema = z.object({
       seen.add(p.name);
     });
   }),
-  columns: z.array(reportColumnSchema),
+  columns: z.array(reportColumnSchema).superRefine((cols, ctx) => {
+    const seen = new Set<string>();
+    cols.forEach((c, i) => {
+      if (seen.has(c.k)) ctx.addIssue({ code: 'custom', path: [i, 'k'], message: 'Duplicate column key' });
+      seen.add(c.k);
+    });
+    if (cols.filter((c) => c.series).length > MAX_SERIES_COLUMNS) {
+      ctx.addIssue({ code: 'custom', message: `At most ${MAX_SERIES_COLUMNS} sparkline columns` });
+    }
+  }),
   sort_column: z.string(),
   sort_dir: z.enum(['asc', 'desc']),
 });
@@ -203,7 +232,7 @@ export function reportFromForm(v: ReportFormValues): ReportBase {
     category: v.category.trim() || 'General',
     sql: v.sql,
     params: v.params.map(paramFromForm),
-    columns: v.columns,
+    columns: v.columns.map((c) => (c.series ? { ...c, format: 'spark' as const, series: { ...c.series, points: Number(c.series.points) } } : { ...c, series: null })),
     default_sort: v.sort_column ? { column: v.sort_column, dir: v.sort_dir } : null,
     row_limit: Number(v.row_limit),
     visibility: v.visibility,
@@ -223,5 +252,16 @@ export function defaultParams(params: ReportParamFormValues[]): Record<string, u
 /** Columns the server returned, keeping the label/format/align already set for a key. */
 export function mergeColumns(current: ReportColumn[], learned: ReportColumn[]): ReportColumn[] {
   const byKey = new Map(current.map((c) => [c.k, c]));
-  return learned.map((c) => byKey.get(c.k) ?? c);
+  const merged = learned.map((c) => byKey.get(c.k) ?? c);
+  // A sparkline column is never learned from the SQL: keep the ones being edited.
+  const have = new Set(merged.map((c) => c.k));
+  return [...merged, ...current.filter((c) => c.series && !have.has(c.k))];
+}
+
+/** A new sparkline column keyed on `key`, with a starting query to edit. */
+export function newSeriesColumn(existing: string[], key: string): ReportColumn {
+  let k = 'trend';
+  for (let i = 2; existing.includes(k); i++) k = `trend_${i}`;
+  return { k, label: 'Trend', format: 'spark', align: 'left',
+    series: { key, bucket: 'week', points: 12, sql: SERIES_SQL_TEMPLATE } };
 }

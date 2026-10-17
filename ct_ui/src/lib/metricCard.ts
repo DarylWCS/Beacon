@@ -1,9 +1,10 @@
 import type { KpiData, LineData, BarData, DonutData, MetricValue } from '../types/card'
 import { SERIES_COLORS } from '../components/charts/palette'
+import { formatKpiValue } from './format'
 
 export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up'): KpiData {
   return {
-    value: mv.value === null || mv.value === undefined ? '–' : String(mv.value),
+    value: mv.value === null || mv.value === undefined ? '–' : formatKpiValue(mv.value),
     unit: mv.unit,
     delta: mv.delta ?? 0,
     deltaLabel: mv.delta_label ?? '',

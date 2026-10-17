@@ -4,7 +4,8 @@ import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
 import { useReportRun, useReports } from '../../hooks/useReports'
 import { exportReport, reportOptions } from '../../api/reports'
-import { formatCell, initialValues } from '../../lib/reportFormat'
+import { formatCell, initialValues, sparkTitle } from '../../lib/reportFormat'
+import { Sparkline } from '../charts/Sparkline'
 import { reportValuesWithBoard, useBoardScope, type BoardScope } from '../../lib/boardScope'
 import { useToastStore } from '../../store/toast'
 import type { ReportBinding } from '../../types/card'
@@ -52,6 +53,8 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
   const pages = run.data?.pages ?? []
   const columns = pages[0]?.columns ?? report.columns
   const rows = pages.flatMap((p) => p.rows)
+  const seriesBuckets = pages[0]?.series_buckets ?? {}
+  const seriesErrors = Object.entries(pages[0]?.series_errors ?? {})
   const changed = JSON.stringify(values) !== JSON.stringify(start)
 
   const setValue = (name: string, v: ParamValue) => setValues((prev) => {
@@ -106,6 +109,16 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
               <tr>
                 {columns.map((c) => {
                   const on = sort?.column === c.k
+                  if (c.format === 'spark') {
+                    return (
+                      <th key={c.k} aria-sort="none" className="eyebrow"
+                        style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: 'left',
+                          padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap',
+                          fontSize: 10.5, color: 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
+                        {c.label}
+                      </th>
+                    )
+                  }
                   return (
                     <th key={c.k} aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                       style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: c.align,
@@ -126,7 +139,9 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                   {columns.map((c, ci) => (
                     <td key={c.k} style={{ textAlign: c.align, padding: '7px 10px', whiteSpace: 'nowrap',
                       fontVariantNumeric: c.align === 'right' ? 'tabular-nums' : undefined }}>
-                      {formatCell(r[ci], c.format)}
+                      {c.format === 'spark'
+                        ? <SparkCell values={r[ci]} starts={seriesBuckets[c.k]} />
+                        : formatCell(r[ci], c.format)}
                     </td>
                   ))}
                 </tr>
@@ -135,6 +150,14 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
           </table>
         )}
       </div>
+
+      {seriesErrors.length > 0 && (
+        <div data-testid="series-errors" style={{ fontSize: 11.5, color: 'var(--warn)' }}>
+          {seriesErrors.map(([k, msg]) => (
+            <div key={k}>{columns.find((c) => c.k === k)?.label ?? k}: unavailable — {msg}</div>
+          ))}
+        </div>
+      )}
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-faint)' }}>
         <span data-testid="report-count" style={{ flex: 1 }}>
@@ -150,5 +173,16 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
         </Button>
       </div>
     </div>
+  )
+}
+
+/** A row's series as a small sparkline; nothing for a row with no key or a failed query. */
+function SparkCell({ values, starts }: { values: unknown; starts?: string[] }) {
+  if (!Array.isArray(values) || values.length < 2) return null
+  const points = values.map((v) => (typeof v === 'number' ? v : 0))
+  return (
+    <span data-testid="spark-cell" title={sparkTitle(points, starts)} style={{ display: 'inline-block', verticalAlign: 'middle' }}>
+      <Sparkline values={points} w={72} h={20} fill={false} strokeW={1.5} />
+    </span>
   )
 }

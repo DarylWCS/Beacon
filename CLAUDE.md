@@ -74,7 +74,7 @@ cd ct_api && python -m venv .venv && .venv/Scripts/activate && pip install -r re
 uvicorn app.main:app --port 8001 --reload
 ```
 
-When running `ct_api` (or any Postgres client) on the host, point it at the container: `PG_HOST=localhost` plus `DB_PASSWORD` from `.env`. The same variables work for psql, GUI clients and Alembic (`cd ct_api && PG_HOST=localhost alembic current`). There is no proxy any more.
+When running `ct_api` (or any Postgres client) on the host, point it at the container: `PG_HOST=localhost`, `PG_PORT=5441` (the host port; `ct_api` and `ct_batch` default to 5432, the port inside compose) plus `DB_PASSWORD` from `.env`. The same variables work for psql, GUI clients and Alembic (`cd ct_api && PG_HOST=localhost PG_PORT=5441 alembic current`). There is no proxy any more.
 
 ## Database Connections
 

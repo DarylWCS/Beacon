@@ -255,10 +255,27 @@ async def update_card(card_id: str, data: CardUpdate,
         card.query_binding = data.query_binding.model_dump() if data.query_binding else None
     if "report_binding" in data.model_fields_set:
         card.report_binding = data.report_binding.model_dump() if data.report_binding else None
+    if "insight_binding" in data.model_fields_set:
+        card.insight_binding = _merge_insight(card.insight_binding, data.insight_binding)
     _check_binding_fits_type(card.type, card.metric_binding)
+    if card.insight_binding and card.type != "insight":
+        raise HTTPException(422, "An AI question binding needs an insight card.")
     await db.commit()
     await db.refresh(card)
     return card
+
+
+def _merge_insight(current: dict | None, update) -> dict | None:
+    """A client sets the question and the refresh; the plan stays the server's. A
+    changed question drops the plan: it answered a different question."""
+    if update is None:
+        return None
+    out = dict(current or {})
+    if out.get("question") != update.question:
+        out.update(plan=None, plan_status="none", plan_error=None)
+    out.update(question=update.question, max_age_s=update.max_age_s)
+    out.setdefault("plan_status", "none")
+    return out
 
 
 def _check_binding_fits_type(card_type: str, binding: dict | None) -> None:
@@ -325,7 +342,12 @@ async def run_card_query(card_id: str, as_of: date | None = None,
         today = local_now(await tenant_tz(db)).date()
     except ZoneError as e:
         raise HTTPException(500, f"Tenant time zone: {e}")
-    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today)
+    from app.tenancy import scope_for
+    try:
+        tenant = (await scope_for(db, owner)).tenant_id
+    except HTTPException:
+        tenant = None
+    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today, tenant=tenant)
 
     card_type = card.type
     await db.close()

@@ -48,10 +48,12 @@ class FakeProvider:
         self.thinking_text = thinking_text
         self.requests = []          # every (system, messages, tools, effort) seen
 
-    async def stream_turn(self, *, system, messages, tools, effort):
+    async def stream_turn(self, *, system, messages, tools, effort, tool_choice=None,
+                          thinking=None):
         self.requests.append({"system": system,
                               "messages": [dict(m) for m in messages],
-                              "tools": tools, "effort": effort})
+                              "tools": tools, "effort": effort,
+                              "tool_choice": tool_choice, "thinking": thinking})
         if not self.script:
             turn = text_turn("No more scripted turns.")
         else:

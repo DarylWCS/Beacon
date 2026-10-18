@@ -43,7 +43,17 @@ async def _board_params(ctx: ToolContext, sql: str, board: Board | None) -> dict
 
     as_of, values = saved_values(board.variables if board else None)
     today = local_now(await tenant_tz(ctx.db)).date()
-    return board_query_params(sql, as_of, values, today)
+    return board_query_params(sql, as_of, values, today, tenant=await _tenant_of(ctx))
+
+
+async def _tenant_of(ctx: ToolContext) -> int | None:
+    """The asking user's tenant, for {tenant:UInt16}; None (reads nothing) without one."""
+    from fastapi import HTTPException
+    from app.tenancy import scope_for
+    try:
+        return (await scope_for(ctx.db, ctx.owner)).tenant_id
+    except HTTPException:
+        return None
 
 
 async def _execute(ctx: ToolContext, sql: str, params: dict | None = None):
@@ -97,6 +107,7 @@ async def run_sql(ctx: ToolContext, sql: str, purpose: str = "") -> dict:
         return {"error": str(e)}
 
     board = await ctx.db.get(Board, ctx.board_id) if ctx.board_id and "{" in safe.sql else None
+    # (_board_params binds {tenant} and the date placeholders even with no board.)
     try:
         result = await _execute(ctx, safe.sql, await _board_params(ctx, safe.sql, board))
     except Exception as e:
@@ -107,6 +118,7 @@ async def run_sql(ctx: ToolContext, sql: str, purpose: str = "") -> dict:
                 "sql": safe.sql,
                 "hint": "Call describe_table for the exact column names and casts."}
 
+    ctx.sql_ok[safe.sql] = result.row_count
     return {
         "sql": safe.sql,
         "purpose": purpose,

@@ -18,6 +18,7 @@ from app.models.ai_catalog import (
 )
 from app.models.ai_chat import ChatSession, ChatMessage
 from app.models.ai_provider import AiProvider
+from app.models.insight import InsightRun
 
 __all__ = [
     "Base",
@@ -34,4 +35,5 @@ __all__ = [
     "AiCatalogTable", "AiCatalogColumn", "AiGlossaryTerm", "AiQueryExample",
     "ChatSession", "ChatMessage",
     "AiProvider",
+    "InsightRun",
 ]

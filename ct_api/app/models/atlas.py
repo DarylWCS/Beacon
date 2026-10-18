@@ -38,7 +38,7 @@ class BoardGroup(Base, TimestampMixin):
 class Card(Base, TimestampMixin):
     __tablename__ = "atlas_cards"
     __table_args__ = (
-        CheckConstraint("type in ('kpi','line','bar','donut','table','form','bullet','heatmap','stacked_bar','waterfall')", name="atlas_cards_type_check"),
+        CheckConstraint("type in ('kpi','line','bar','donut','table','form','bullet','heatmap','stacked_bar','waterfall','insight')", name="atlas_cards_type_check"),
         # Columns of the 4-column board grid a card spans.
         CheckConstraint("span between 1 and 4", name="atlas_cards_span_check"),
     )
@@ -61,6 +61,9 @@ class Card(Base, TimestampMixin):
     # A stored report behind a `table` card: {report_id, params:{name: value}, sort?}.
     # The params are the card's defaults; a viewer may change them on the card.
     report_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # An AI question behind an `insight` card: {question, max_age_s, plan, plan_status,
+    # plan_error}. Its latest answer is `data`; its runs are insight_runs.
+    insight_binding: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
     board: Mapped["Board"] = relationship(back_populates="cards")
 

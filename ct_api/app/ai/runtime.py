@@ -27,8 +27,9 @@ class ResolvedProvider:
     max_tool_rounds: int
 
 
-async def resolve_provider(db: AsyncSession) -> ResolvedProvider:
-    """The default provider row, or the built-in defaults when none exists."""
+async def resolve_provider(db: AsyncSession, model: str | None = None) -> ResolvedProvider:
+    """The default provider row, or the built-in defaults when none exists. `model`
+    runs the same provider (key, capabilities) on another model; the row is not changed."""
     row = (await db.execute(
         select(AiProvider)
         .where(AiProvider.enabled.is_(True), AiProvider.is_default.is_(True))
@@ -48,8 +49,15 @@ async def resolve_provider(db: AsyncSession) -> ResolvedProvider:
             capabilities_override={}, enabled=True, is_default=True,
         )
 
+    config = row
+    if model:
+        from types import SimpleNamespace
+        config = SimpleNamespace(
+            kind=row.kind, model=model, api_key_env=row.api_key_env,
+            capabilities_override=row.capabilities_override,
+            **({"max_tokens": row.max_tokens} if getattr(row, "max_tokens", None) else {}))
     return ResolvedProvider(
-        provider=get_provider(row),
+        provider=get_provider(config),
         effort=row.effort or ai_settings.ai_effort,
         max_tool_rounds=row.max_tool_rounds or ai_settings.ai_max_tool_rounds,
     )

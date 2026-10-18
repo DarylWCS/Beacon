@@ -32,6 +32,10 @@ class AiSettings(BaseSettings):
 
     ai_request_timeout_s: int = 180
 
+    # The AI question card's analyst: one call per card refresh, so a smaller model than
+    # the planner's (which is the provider row's). Decision 0.3, 2026-10-18.
+    ai_insight_analyst_model: str = "claude-sonnet-5-5"
+
     # MCP (Phase 4). Unset disables that tier rather than allowing anonymous access.
     ai_mcp_auth: str = ""
     ai_mcp_token_ro: str = ""

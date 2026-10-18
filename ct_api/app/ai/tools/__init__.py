@@ -41,6 +41,11 @@ class ToolContext:
     row_limit: int = 200
     max_sql_retries: int = 3
     sql_retries: int = 0
+    # Normalised SQL -> row count of every run_sql that succeeded this turn. The AI
+    # question card's save_plan accepts only SQL the planner has run.
+    sql_ok: dict[str, int] = field(default_factory=dict)
+    # Per-caller state a special-purpose turn hands its tools (the insight card id).
+    extras: dict = field(default_factory=dict)
     _known_tables: set[str] | None = field(default=None, repr=False)
 
     async def known_tables(self) -> set[str]:
@@ -69,25 +74,38 @@ class Tool:
 _REGISTRY: dict[str, Tool] = {}
 
 
+_NOT_CHAT: set[str] = set()
+
+
 def register(name: str, description: str, schema: dict, *,
-             strict: bool = False, needs_write: bool = False):
-    """Decorator that puts a function in the registry with its schema."""
+             strict: bool = False, needs_write: bool = False, chat: bool = True):
+    """Decorator that puts a function in the registry with its schema. `chat=False`
+    keeps a tool out of the chat assistant's set: it is only offered when a turn names
+    it (the AI question card's save_plan and report_answer)."""
     def wrap(fn):
         _REGISTRY[name] = Tool(
             definition=ToolDef(name=name, description=description, json_schema=schema,
                                strict=strict, needs_write=needs_write),
             fn=fn,
         )
+        if not chat:
+            _NOT_CHAT.add(name)
         return fn
     return wrap
 
 
 def all_tools(include_write: bool = True) -> list[Tool]:
-    """Sorted by name so the tool block is byte-stable and the prompt cache holds."""
-    tools = _REGISTRY.values()
+    """The chat assistant's tools, sorted by name so the tool block is byte-stable and
+    the prompt cache holds."""
+    tools = [t for n, t in _REGISTRY.items() if n not in _NOT_CHAT]
     if not include_write:
         tools = [t for t in tools if not t.definition.needs_write]
     return sorted(tools, key=lambda t: t.name)
+
+
+def named(names) -> list[ToolDef]:
+    """Exactly these tools, sorted by name; an unknown name is a programming error."""
+    return [_REGISTRY[n].definition for n in sorted(names)]
 
 
 def get(name: str) -> Tool | None:
@@ -100,7 +118,7 @@ def definitions(include_write: bool = True) -> list[ToolDef]:
 
 def _load() -> None:
     """Import the modules so their decorators run. Called at the bottom of this file."""
-    from app.ai.tools import catalog, metrics, sql  # noqa: F401
+    from app.ai.tools import catalog, insight, metrics, sql  # noqa: F401
 
 
 _load()

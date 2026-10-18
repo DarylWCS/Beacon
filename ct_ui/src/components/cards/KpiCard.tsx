@@ -2,6 +2,7 @@ import { Sparkline } from '../charts/Sparkline'
 import { Pill } from '../ui/Pill'
 import { Icon } from '../ui/Icon'
 import { formatKpiValue, kpiDeltaSuffix } from '../../lib/format'
+import { KpiValueCard } from './KpiValueCard'
 import type { KpiData } from '../../types/card'
 
 /** Headline size: a long number steps down rather than running out of the card. */
@@ -20,6 +21,7 @@ function varianceText(data: KpiData): string {
 }
 
 export function KpiCard({ data }: { data: KpiData }) {
+  if (data.variant === 'value') return <KpiValueCard data={data} />
   const hasTarget = data.target != null && data.variance != null
   const up = hasTarget ? (data.variance ?? 0) >= 0 : data.delta >= 0
   const isGood = (data.good === 'up' && up) || (data.good === 'down' && !up)

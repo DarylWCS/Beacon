@@ -44,6 +44,8 @@ async def get_values(
     board_filter: list[str] = Query(default=[]),
     target: str | None = None,
     stack: bool = False,
+    rag_basis: str = "value",
+    elapsed_target: bool = False,
     db: AsyncSession = Depends(get_db),
     ch=Depends(get_ch_query),
     scope: Scope = Depends(current_scope),
@@ -60,12 +62,15 @@ async def get_values(
     `value:<n>` adds target, target_series, variance and variance_pct; a target that
     cannot be read is null with a target_note, never an error. `stack=true` (with
     group_by) is a stacked bar: the top 5 groups per bucket plus "Other"; only for a
-    metric whose groups add up (a 422 says why otherwise)."""
+    metric whose groups add up (a 422 says why otherwise). A progress card adds
+    `elapsed_target=true` (an additive plan target is cut to the share of today's shift
+    gone: target, target_full, elapsed_share) and `rag_basis=percent_of_target` (the
+    thresholds judge value / target * 100; pct_of_target)."""
     return await compute_values(db, ch, metric, window, bucket, group_by, compare,
                                 filters=parse_filters(filter), group_series=group_series,
                                 scope=scope, release_db=True, as_of=as_of,
                                 board_filters=parse_filters(board_filter), target=target,
-                                stack=stack)
+                                stack=stack, rag_basis=rag_basis, elapsed_target=elapsed_target)
 
 
 @router.get("/dimensions")

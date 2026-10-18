@@ -206,7 +206,8 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
                          group_series: bool = False, *, scope: Scope,
                          release_db: bool = False, as_of: date | None = None,
                          board_filters: dict[str, str] | None = None,
-                         target: str | None = None, stack: bool = False) -> dict:
+                         target: str | None = None, stack: bool = False,
+                         rag_basis: str = "value", elapsed_target: bool = False) -> dict:
     """Every query is limited to `scope.tenant_id`, and windows are in the tenant's zone.
     `cache` adds the query-cache SETTINGS clause; pass False for a read-only ClickHouse
     user (ct_ai), which may not change settings and gets them from its profile instead.
@@ -215,7 +216,10 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     `as_of` (a Beacon board's Date) ends the window at that day instead of now, and
     `board_filters` (its other variables) narrow it where the metric allows; see
     board_filters_for. `target` (`metric:<id>`, `threshold` or `value:<n>`) adds the
-    card's target and its variance; see _with_target."""
+    card's target and its variance; see _with_target. A progress card (KPI value card)
+    adds `elapsed_target` -- an additive plan metric is cut to the share of today's shift
+    already gone (_elapsed) -- and `rag_basis='percent_of_target'`, which judges the
+    thresholds on value / target * 100 instead of the value."""
     try:
         span, bkt = parse_span(window), parse_bucket(bucket)
         n = bucket_count(span, bkt)
@@ -233,6 +237,12 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     if stack and group_by is None:
         raise HTTPException(422, "stack needs group_by: the segments are its groups")
     want = parse_target(target)
+    if rag_basis not in ("value", "percent_of_target"):
+        raise HTTPException(422, "rag_basis must be value or percent_of_target")
+    cut_to_elapsed = bool(elapsed_target and want and want[0] == "metric")
+    # Read before the session is released: the shift is a Postgres parameter. None means
+    # no shift is set, and the clock day is used.
+    shift = await _shift_minutes(db, scope, filters, board_filters) if cut_to_elapsed else None
 
     # A target metric is loaded with the card's own, before the session is released.
     target_defs, target_note = None, None
@@ -248,7 +258,76 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
     out = await _evaluate(m, accs, ch, **args)
     if want:
         out.update(await _with_target(want, m, out, target_defs, target_note, ch, args))
+        if cut_to_elapsed and target_defs is not None and out.get("target") is not None:
+            out.update(_elapsed(out, target_defs, shift, scope, as_of))
+    if rag_basis == "percent_of_target" and "value" in out:
+        out.update(_percent_rag(m, out, scope, filters))
     return out
+
+
+async def _shift_minutes(db, scope: Scope, filters, board_filters) -> tuple[float, float] | None:
+    """(start, end) of the working day in minutes after midnight, from the parameters
+    shift_start / shift_end for the card's facility, else for every facility; None when
+    either is unset (the clock day is used then)."""
+    from sqlalchemy import select
+    from app.models.parameter import Parameter
+    from app.parameters.keys import normalise
+    facility = next((v for k, v in {**(board_filters or {}), **(filters or {})}.items()
+                     if k in ("facility", "facility_code")), "")
+    today = local_now(scope.tz).date()
+    rows = (await db.execute(select(Parameter).where(
+        Parameter.tenant_id == scope.tenant_id, Parameter.key.in_(("shift_start", "shift_end")),
+        Parameter.carrier_code == "", Parameter.deleted_at.is_(None),
+        Parameter.effective_from <= today))).scalars().all()
+    def pick(key):
+        for fac in ([facility] if facility else []) + [""]:
+            cands = [p for p in rows if p.key == key and p.facility_code == fac]
+            if cands:
+                return normalise(key, max(cands, key=lambda p: p.effective_from).value)[1]
+        return None
+    start, end = pick("shift_start"), pick("shift_end")
+    if start is None or end is None or end <= start:
+        return None
+    return start, end
+
+
+def _elapsed(out: dict, target_defs, shift, scope: Scope, as_of) -> dict:
+    """The plan so far: the bucket in progress counts only the share of its working day
+    already gone; finished buckets count whole. Only for an additive target (a plan or a
+    budget measure), never a ratio."""
+    tm, taccs = target_defs
+    if not is_additive(tm, {a.id: a for a in taccs}):
+        return {"target_note": f"{tm.display_name} is not a sum, so it is not cut to the time of day."}
+    series = out.get("target_series") or []
+    now = local_now(scope.tz)
+    if (as_of and as_of < now.date()) or not out.get("partial_last_bucket") or not series:
+        return {"target_full": out["target"], "elapsed_share": 1.0}
+    minute = now.hour * 60 + now.minute
+    if shift is None:
+        start, end, note = 0.0, 1440.0, "No shift set in Parameters, so the plan is spread over the whole day."
+    else:
+        (start, end), note = shift, None
+    share = min(max((minute - start) / (end - start), 0.0), 1.0)
+    done = sum(v for v in series[:-1] if v is not None)
+    current = series[-1] or 0.0
+    full = out["target"]
+    elapsed = done + current * share
+    res = {"target": elapsed, "target_full": full, "elapsed_share": round(share, 4),
+           **_variance(out.get("value"), elapsed)}
+    if note:
+        res["target_note"] = note
+    return res
+
+
+def _percent_rag(m: Metric, out: dict, scope: Scope, filters) -> dict:
+    """The metric's rules on value / target * 100: one set of rules for every plan size."""
+    value, target = out.get("value"), out.get("target")
+    if value is None or not target:
+        return {"rag": None, "pct_of_target": None}
+    pct = value / target * 100
+    flt = list((filters or {}).items())
+    return {"rag": thresholds.evaluate(pct, thresholds.thresholds_for(m, scope.tenant_id, _company_of(flt))),
+            "pct_of_target": round(pct, 1)}
 
 
 async def _evaluate(m: Metric, accs: list[Accumulator], ch, *, span, bkt, n, window,

@@ -81,9 +81,12 @@ def test_write_tools_are_marked_and_filterable():
     assert "search_catalog" in read_only
 
 
-def test_bind_card_is_strict():
+def test_bind_card_is_not_strict_but_closed():
+    # Strict since 2026-09; not strict since the KPI value card's variant / show (the
+    # strict grammar then dropped target_metric_id from every call). Still closed.
     tool = next(t for t in all_tools() if t.name == "bind_card")
-    assert tool.definition.strict is True
+    assert tool.definition.strict is False
+    assert tool.definition.json_schema["additionalProperties"] is False
 
 
 # ------------------------------------------------------------------ reading
@@ -358,3 +361,17 @@ async def test_bind_card_heatmap_and_stacked_bar_rules(seeded):
     stack = await bind_card(ctx_for(seeded), board_id="b1", type="stacked_bar", title="S", metric_id="picks",
                             window="7d", bucket="1d")
     assert "group_by" in stack["error"]
+
+
+@pytest.mark.asyncio
+async def test_bind_card_makes_a_progress_card_only_with_a_target(seeded):
+    seeded.add(Metric(id="plan_m", display_name="Plan", formula="pick_count", unit=""))
+    await seeded.commit()
+    out = await bind_card(ctx_for(seeded), board_id="b1", type="kpi", title="Picks vs plan",
+                          metric_id="picks", window="1d", bucket="1d", variant="value")
+    assert "needs target_metric_id" in out["error"]
+    out = await bind_card(ctx_for(seeded), board_id="b1", type="kpi", title="Picks vs plan",
+                          metric_id="picks", window="1d", bucket="1d", variant="value",
+                          target_metric_id="plan_m")
+    card = (await seeded.execute(select(Card).where(Card.id == out["card_id"]))).scalar_one()
+    assert card.metric_binding["variant"] == "value" and card.metric_binding["show"] == "percent"

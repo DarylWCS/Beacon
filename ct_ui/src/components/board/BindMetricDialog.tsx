@@ -116,6 +116,9 @@ export function BindMetricDialog({
   // A stacked bar's x axis is usually time, so it stands up unless asked otherwise.
   const [stackAcross, setStackAcross] = useState(card.type === 'stacked_bar' && !!existing?.horizontal)
   const [compareLy, setCompareLy] = useState(!!existing?.compare_last_year)
+  // A kpi's style: the trend tile, or the progress card against a plan (KPI value card).
+  const [kpiStyle, setKpiStyle] = useState<'trend' | 'value'>(existing?.variant === 'value' ? 'value' : 'trend')
+  const [showAs, setShowAs] = useState<'percent' | 'value'>(existing?.show ?? 'percent')
 
   const [chartType, setChartType] = useState<ChartType>(
     (CHART_TYPES as readonly string[]).includes(card.type) ? (card.type as ChartType) : 'kpi',
@@ -155,7 +158,8 @@ export function BindMetricDialog({
   const hasGreen = !!selectedMetric?.thresholds?.green?.trim()
   const targetChoice = allMetrics.find((mm) => mm.id === targetMetric)
   const targetTooCoarse = targetKind === 'metric' && !!targetChoice && !fitsBucket(targetChoice.detail_level, resolvedBucket)
-  const targetOk = !canTarget || targetKind === 'none' || targetKind === 'threshold'
+  const progress = chartType === 'kpi' && kpiStyle === 'value'
+  const targetOk = !canTarget || (targetKind === 'none' && !progress) || targetKind === 'threshold'
     || (targetKind === 'metric' && targetMetric !== '')
     || (targetKind === 'value' && targetValue.trim() !== '' && Number.isFinite(Number(targetValue)))
   const canConnect = !isNew && metricId !== '' && customOk && !busy && filtersOk && (!canGroup || groupOk) && targetOk
@@ -202,6 +206,7 @@ export function BindMetricDialog({
     if (chartType === 'bar') { binding.horizontal = horizontal; binding.sort = sort }
     if (chartType === 'stacked_bar' && stackAcross) binding.horizontal = true
     if (chartType === 'line' && compareLy) binding.compare_last_year = true
+    if (progress) { binding.variant = 'value'; binding.show = showAs }
     onSubmit({ type: chartType, title, binding })
   }
 
@@ -378,9 +383,39 @@ export function BindMetricDialog({
           </div>
         )}
 
+        {chartType === 'kpi' && (
+          <div style={{ ...row, display: 'flex', gap: 12 }}>
+            <div style={{ flex: 1 }}>
+              <label style={label} htmlFor="bm-kpistyle">Style</label>
+              <select id="bm-kpistyle" aria-label="Style" style={field} value={kpiStyle}
+                onChange={(e) => setKpiStyle(e.target.value as 'trend' | 'value')}>
+                <option value="trend">Trend</option>
+                <option value="value">Progress</option>
+              </select>
+            </div>
+            {progress && (
+              <div style={{ flex: 1 }}>
+                <label style={label} htmlFor="bm-showas">Show as</label>
+                <select id="bm-showas" aria-label="Show as" style={field} value={showAs}
+                  onChange={(e) => setShowAs(e.target.value as 'percent' | 'value')}>
+                  <option value="percent">Percent</option>
+                  <option value="value">Value</option>
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+        {progress && (
+          <p style={{ fontSize: 12, color: 'var(--text-faint)', margin: '-6px 0 12px' }}>
+            {targetKind === 'metric'
+              ? "Compared with the plan so far today (the shift's elapsed share, from Parameters); thresholds read as a percentage of it."
+              : 'A progress card needs a target. A plan or budget metric is compared with the plan so far today.'}
+          </p>
+        )}
+
         {canTarget && selectedMetric && (
           <div style={row}>
-            <label style={label} htmlFor="bm-target">Target</label>
+            <label style={label} htmlFor="bm-target">Target{progress ? ' (required)' : ''}</label>
             <select id="bm-target" aria-label="Target" style={field} value={targetKind}
               onChange={(e) => setTargetKind(e.target.value as TargetKind)}>
               <option value="none">None</option>

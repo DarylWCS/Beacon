@@ -273,6 +273,11 @@ async def _create_query_card(ctx: ToolContext, board_id: str, title: str, sql: s
             "unit": {"type": "string", "description": "kpi unit suffix, e.g. 'units', '%'."},
             "good": {"type": "string", "enum": ["up", "down"],
                      "description": "kpi: which direction is good. Default up."},
+            "variant": {"type": "string", "enum": ["trend", "value"],
+                        "description": "kpi: value is the progress card (the number against "
+                                       "target_column / target_value, a bar to 100%)."},
+            "show": {"type": "string", "enum": ["percent", "value"],
+                     "description": "kpi value: the big number as percent of target (default) or the value."},
             "subtitle": {"type": "string"},
             "refresh_s": {"type": "integer",
                           "description": "Seconds between refreshes. Default 300."},
@@ -291,11 +296,16 @@ async def create_query_card(ctx: ToolContext, board_id: str, title: str, type: s
                             good: str | None = None, subtitle: str | None = None,
                             refresh_s: int = DEFAULT_REFRESH_S, target_column: str | None = None,
                             target_value: float | None = None, column_column: str | None = None,
-                            rag_column: str | None = None, total_rows: list | None = None) -> dict:
+                            rag_column: str | None = None, total_rows: list | None = None,
+                            variant: str | None = None, show: str | None = None) -> dict:
+    if variant == "value" and (type != "kpi" or not (target_column or target_value is not None)):
+        return {"error": "variant 'value' is a kpi card measured against target_column or target_value."}
     shape = {k: v for k, v in {"label": label_column, "values": value_columns,
                                "previous": previous_column, "unit": unit, "good": good,
                                "target": target_column, "column": column_column,
-                               "rag": rag_column, "total_rows": total_rows}.items() if v}
+                               "rag": rag_column, "total_rows": total_rows,
+                               "variant": variant if variant == "value" else None,
+                               "show": show if variant == "value" else None}.items() if v}
     if target_value is not None:
         shape["target_value"] = target_value
     if type == "bar":

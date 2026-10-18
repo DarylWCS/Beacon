@@ -242,9 +242,17 @@ def shape_result(card_type: str, columns: list[str], rows: list[dict],
         target = _row_target(shape, target_col, rows[-1])
         if target is not None:
             out.update(_variance(current, target))
+            out["target"] = target
             out["targetLabel"] = names.get(target_col, "Target") if target_col else "Target"
             if target_col and len(rows) > 1:
                 out["targetSpark"] = [_num(r.get(target_col)) for r in rows]
+        if shape.get("variant") == "value":
+            # The progress card (KPI value card spec): no sparkline; colour from the
+            # query's own RAG column when it has one, as an exception table's.
+            out.update(variant="value", show=shape.get("show") or "percent", spark=[], raw=current)
+            rag_col = shape.get("rag")
+            rag = str(rows[-1].get(rag_col) or "").lower() if rag_col else ""
+            out["rag"] = rag if rag in ("red", "amber", "green") else None
         return out
 
     labels = [_text(r.get(label)) if label else str(i + 1) for i, r in enumerate(rows)]

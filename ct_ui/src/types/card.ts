@@ -19,6 +19,16 @@ export interface KpiData {
   targetNote?: string | null
   /** The target per bucket, drawn dashed under the sparkline; null where none is keyed. */
   targetSpark?: (number | null)[] | null
+  /** 'trend' is the tile (sparkline + badge); 'value' the progress card. Default 'trend'. */
+  variant?: 'trend' | 'value'
+  /** Value card: the big number as value ÷ target in percent (default) or the value. */
+  show?: 'value' | 'percent'
+  /** Value card: the value as a number (`value` is formatted text). */
+  raw?: number | null
+  /** Value card: the whole period's plan when `target` is the plan so far. */
+  targetFull?: number | null
+  /** Value card: when the value was read, warehouse-local (HH:MM or ISO). */
+  asOf?: string | null
 }
 export interface SeriesItem {
   /** A null is a gap (e.g. a day with no budget keyed): the line breaks there. */
@@ -184,6 +194,9 @@ export interface MetricBinding {
   sort?: 'desc' | 'asc' | 'none'
   /** A line also draws the same window a year earlier. */
   compare_last_year?: boolean
+  /** A kpi card's style: 'value' is the progress card (KPI value card spec). */
+  variant?: 'trend' | 'value' | null
+  show?: 'value' | 'percent' | null
 }
 
 export type TargetSource =
@@ -205,6 +218,8 @@ export interface QueryShape {
   unit?: string; good?: 'up' | 'down'; delta_label?: string; foot?: string; yfmt?: string
   target?: string; target_value?: number; sort?: 'desc' | 'asc' | 'none'; horizontal?: boolean
   bands?: number[]; column?: string; rag?: string
+  variant?: 'trend' | 'value' | null
+  show?: 'value' | 'percent' | null
 }
 /** A stored, server-validated ClickHouse query behind a card of any type. */
 export interface QueryBinding {
@@ -250,6 +265,11 @@ export interface MetricValue {
   variance_pct?: number | null
   /** Bullet bands: the red and amber rule numbers, low to high. */
   bands?: number[]
+  /** elapsed_target: the whole period's plan, and the share of today's shift gone. */
+  target_full?: number | null
+  elapsed_share?: number | null
+  /** rag_basis=percent_of_target: value ÷ target × 100. */
+  pct_of_target?: number | null
 }
 
 /** A stored report behind a table card. `params` are the card's default criteria. */

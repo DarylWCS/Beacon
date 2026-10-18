@@ -18,6 +18,13 @@
 - **Board seeding** only reaches an empty database (`seed_atlas`); `POST /boards/examples` returns an existing board untouched.
 - **No dark theme** in Beacon (calm / precise / soft), as noted in the chart-types plan.
 
+**Status 2026-10-18: built** on `feat/kpi-value-card`. Checked live on Cloud: `picks_released` (new measure `released_shippers`, thresholds red < 80 / amber < 95 / green >= 95) against `plan_pick_shippers_m` reads 97,089 of 104,503 for 15 Oct = 92.9 %, amber -- the raw-value rule called the same number green, which is what `rag_basis=percent_of_target` is for. For a past day the share is 1 (the whole plan); today has no plan lines on this PC, so the card says "no plan set". The 09:00 / 281 case (acceptance 4) is covered by the API tests with facility 1's 06:00-22:00 shift. Deviations:
+
+- **`bind_card` is no longer a strict tool.** With `variant` and `show` added, the strict grammar dropped `target_metric_id` from every call (12 rounds, refused each time); non-strict, the assistant made the card in one call. `additionalProperties: false` stays, and the function checks its arguments, as `create_query_card` does (K9's fallback).
+- **The as-of time** is the metric's freshness `as_of` (when its measures last refreshed), top right of the card body (K7).
+- **`KpiData.raw`** carries the value as a number for the percentage (`value` is formatted text); a query kpi sets it too.
+- **The footer** says "plan so far" when the target was cut to the elapsed shift, with the whole day's plan in its tooltip.
+
 ---
 
 ## Spec review — amendments this plan assumes
@@ -40,23 +47,23 @@
 ## Phase 0 — Decisions and set-up
 
 - [x] **0.1 Elapsed basis (K5).** Decided 2026-10-18: clock time across `shift_start`–`shift_end` from Parameters, the whole clock day when unset. Facility 1's shift is keyed in Parameters as 06:00–22:00 (effective 2026-09-01), so acceptance 4 can be checked on real data.
-- [ ] **0.2 Metrics (K2).** Decided 2026-10-18: thresholds on `picks_released` itself (the recommendation). Create `released_shippers` and `picks_released` (`scripts/create_question_measures.py` gains them, or a sibling script), with the spec's thresholds on percent of plan: red `< 80`, amber `< 95`, green `>= 95`. These thresholds only mean "percent of plan" on a value card (`rag_basis`); a trend card on `picks_released` would read them against raw shippers. Alternative: put them on a ratio metric `picks_released_pct` instead. **Recommended:** thresholds on `picks_released` itself, since a trend card on a raw count has no use for them.
+- [x] **0.2 Metrics (K2).** Decided 2026-10-18: thresholds on `picks_released` itself (the recommendation). Create `released_shippers` and `picks_released` (`scripts/create_question_measures.py` gains them, or a sibling script), with the spec's thresholds on percent of plan: red `< 80`, amber `< 95`, green `>= 95`. These thresholds only mean "percent of plan" on a value card (`rag_basis`); a trend card on `picks_released` would read them against raw shippers. Alternative: put them on a ratio metric `picks_released_pct` instead. **Recommended:** thresholds on `picks_released` itself, since a trend card on a raw count has no use for them.
 
 ## Phase 1 — API
 
-- [ ] **1.1 Schemas.** `MetricBinding.variant: Literal['trend','value'] | None`, `show: Literal['value','percent'] | None`; same on `QueryShape`. A value variant requires a target on the binding (422 otherwise; "no plan set" is a target that reads null, not a missing one).
-- [ ] **1.2 `rag_basis` (K3).** `compute_values(..., rag_basis='value'|'percent_of_target')`; after `_with_target`, recompute `rag` on the percentage and add `pct_of_target`. Route parameter. Tests: 67 / 84 / 98 % give red / amber / green for plans of 150 and 15,000 (acceptance 3); no target gives null.
-- [ ] **1.3 Elapsed target (K4, K5).** `elapsed_target=true`; `shift_share(db, scope, facility, now)` from `ct_config.parameters`; additive check (reuse the stacked-bar rule); the formula in K4; `target_full`, `elapsed_share`, `target_note`. Tests: 09:00, plan 1,500, shift 06:00–22:00 gives 281.25 (acceptance 4); past `as_of` gives the full plan; a ratio target is not scaled; no shift set uses 00:00–24:00 with a note; a 7-day window scales only today's bucket.
-- [ ] **1.4 Query shape (K6).** `query_shapes` passes `variant`, `show`, the target and `rag` to the kpi dict. Test.
-- [ ] **1.5 Assistant (K9).** `variant` / `show` on `bind_card` (and `create_query_card` shape); the prompt line from the spec; a test that the tool set still builds (schema size) and that a value binding without a target is refused.
-- [ ] **1.6 Examples (K8).** `EXAMPLE_CARDS` entry, `LIBRARY` sample `ex_kpi_value`, and the live card on this PC.
+- [x] **1.1 Schemas.** `MetricBinding.variant: Literal['trend','value'] | None`, `show: Literal['value','percent'] | None`; same on `QueryShape`. A value variant requires a target on the binding (422 otherwise; "no plan set" is a target that reads null, not a missing one).
+- [x] **1.2 `rag_basis` (K3).** `compute_values(..., rag_basis='value'|'percent_of_target')`; after `_with_target`, recompute `rag` on the percentage and add `pct_of_target`. Route parameter. Tests: 67 / 84 / 98 % give red / amber / green for plans of 150 and 15,000 (acceptance 3); no target gives null.
+- [x] **1.3 Elapsed target (K4, K5).** `elapsed_target=true`; `shift_share(db, scope, facility, now)` from `ct_config.parameters`; additive check (reuse the stacked-bar rule); the formula in K4; `target_full`, `elapsed_share`, `target_note`. Tests: 09:00, plan 1,500, shift 06:00–22:00 gives 281.25 (acceptance 4); past `as_of` gives the full plan; a ratio target is not scaled; no shift set uses 00:00–24:00 with a note; a 7-day window scales only today's bucket.
+- [x] **1.4 Query shape (K6).** `query_shapes` passes `variant`, `show`, the target and `rag` to the kpi dict. Test.
+- [x] **1.5 Assistant (K9).** `variant` / `show` on `bind_card` (and `create_query_card` shape); the prompt line from the spec; a test that the tool set still builds (schema size) and that a value binding without a target is refused.
+- [x] **1.6 Examples (K8).** `EXAMPLE_CARDS` entry, `LIBRARY` sample `ex_kpi_value`, and the live card on this PC.
 
 ## Phase 2 — Beacon
 
-- [ ] **2.1 Types and mapping.** `KpiData.variant`, `show`, `targetFull`, `asOf`; `MetricBinding` / `QueryShape` fields; `metricValueToKpi` passes them; `KpiCardLive` sends `rag_basis=percent_of_target&elapsed_target=true` for a value card.
-- [ ] **2.2 `KpiCard` value variant.** As the spec: 40 px number in the RAG colour (text colour when null), `%` or unit at 18 px, the 8 px bar to `min(v/t, 1.1)/1.1` with the 2 px tick at `1/1.1`, `▸` over 110%, footer `1,260 of 1,500` + target label (`show: 'value'`: `84% of plan`), `as_of` time top right, `no plan set` without a target. The bar is a small component beside `charts/Bullet.tsx`, sharing its clip rule.
-- [ ] **2.3 Bind dialog.** On a `kpi` card a `Style: Trend | Progress` control. Progress shows `Show as: Percent | Value` and makes the Target picker required; with a metric target the dialog notes "compared to the plan so far today".
-- [ ] **2.4 Tests.** `KpiCard`: red / amber / green, over 110% `▸`, `show: 'value'` footer, no target; a card without `variant` renders exactly as before (acceptance 7). Dialog: Progress requires a target. `npm run typecheck`, `npm test`.
+- [x] **2.1 Types and mapping.** `KpiData.variant`, `show`, `targetFull`, `asOf`; `MetricBinding` / `QueryShape` fields; `metricValueToKpi` passes them; `KpiCardLive` sends `rag_basis=percent_of_target&elapsed_target=true` for a value card.
+- [x] **2.2 `KpiCard` value variant.** As the spec: 40 px number in the RAG colour (text colour when null), `%` or unit at 18 px, the 8 px bar to `min(v/t, 1.1)/1.1` with the 2 px tick at `1/1.1`, `▸` over 110%, footer `1,260 of 1,500` + target label (`show: 'value'`: `84% of plan`), `as_of` time top right, `no plan set` without a target. The bar is a small component beside `charts/Bullet.tsx`, sharing its clip rule.
+- [x] **2.3 Bind dialog.** On a `kpi` card a `Style: Trend | Progress` control. Progress shows `Show as: Percent | Value` and makes the Target picker required; with a metric target the dialog notes "compared to the plan so far today".
+- [x] **2.4 Tests.** `KpiCard`: red / amber / green, over 110% `▸`, `show: 'value'` footer, no target; a card without `variant` renders exactly as before (acceptance 7). Dialog: Progress requires a target. `npm run typecheck`, `npm test`.
 
 ## Acceptance (the spec's, with K2 names)
 

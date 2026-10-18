@@ -2,7 +2,9 @@ import type { KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, Me
 import { SERIES_COLORS } from '../components/charts/palette'
 import { formatKpiValue } from './format'
 
-export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up'): KpiData {
+export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up',
+  binding?: Pick<MetricBinding, 'variant' | 'show'>): KpiData {
+  const progress = binding?.variant === 'value'
   return {
     value: mv.value === null || mv.value === undefined ? '–' : formatKpiValue(mv.value),
     unit: mv.unit,
@@ -17,6 +19,11 @@ export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up'): K
       targetLabel: mv.target_label ?? 'Target', targetSpark: mv.target_series ?? null,
     } : {}),
     ...(mv.target_note ? { targetNote: mv.target_note } : {}),
+    ...(progress ? {
+      variant: 'value' as const, show: binding?.show ?? 'percent', raw: mv.value ?? null,
+      target: mv.target ?? null, targetFull: mv.target_full ?? null, asOf: mv.as_of ?? null,
+      targetLabel: mv.target_label ?? null,
+    } : {}),
   }
 }
 

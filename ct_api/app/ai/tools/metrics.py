@@ -398,7 +398,9 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
     "window of whole days (7d), no group_by. filters narrows any card "
     "to breakdown values. target_metric_id measures the card against another metric (a "
     "budget or plan), read the same way: a kpi shows the variance, a line a target line, "
-    "a bullet a target tick.",
+    "a bullet a target tick. A kpi with variant 'value' is a progress card -- the number "
+    "against its target metric, judged as a percentage of the plan so far today -- for a "
+    "measure that resets each day or week; it needs target_metric_id.",
     {
         "type": "object",
         "properties": {
@@ -415,18 +417,26 @@ async def preview_metric(ctx: ToolContext, metric_id: str, window: str, bucket: 
             "filters": FILTERS_SCHEMA,
             "target_metric_id": {"type": "string",
                                  "description": "Optional: the metric that is this card's target."},
+            "variant": {"type": "string", "enum": ["trend", "value"],
+                        "description": "kpi only: trend (default) or value, the progress card."},
+            "show": {"type": "string", "enum": ["percent", "value"],
+                     "description": "kpi value only: the big number as percent of target (default) or the value."},
         },
         "required": ["board_id", "type", "title", "metric_id", "window", "bucket"],
         "additionalProperties": False,
     },
-    strict=True,
+    # Not strict since the KPI value card's variant / show (2026-10-18): with them the
+    # strict grammar dropped target_metric_id from every call, 12 rounds running. The
+    # function checks its own arguments, as create_query_card does.
+    strict=False,
     needs_write=True,
 )
 async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
                     metric_id: str, window: str, bucket: str,
                     group_by: str | None = None, subtitle: str | None = None,
                     good: str = "up", filters: list | None = None,
-                    target_metric_id: str | None = None) -> dict:
+                    target_metric_id: str | None = None, variant: str | None = None,
+                    show: str | None = None) -> dict:
     if type not in CHART_TYPES:
         return {"error": f"type must be one of {', '.join(CHART_TYPES)}. "
                          f"For a card over a replica table use create_query_card."}
@@ -436,6 +446,11 @@ async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
     if type not in SPLITTABLE_TYPES and group_by:
         return {"error": f"A {type} card is a single value; remove group_by."
                 if type != "heatmap" else "A heatmap's axes are hour and day; remove group_by."}
+    if variant == "value" and type != "kpi":
+        return {"error": "variant 'value' is a kpi card's progress style; use type kpi."}
+    if variant == "value" and not target_metric_id:
+        return {"error": "A progress card (variant 'value') needs target_metric_id: the plan or "
+                         "budget it is measured against."}
     if type == "heatmap" and (bucket != "1h" or not window.endswith("d")):
         return {"error": "A heatmap needs bucket 1h and a window of whole days, e.g. 7d."}
     flt = _filters_dict(filters)
@@ -466,6 +481,8 @@ async def bind_card(ctx: ToolContext, board_id: str, type: str, title: str,
         binding["target"] = {"kind": "metric", "metric_id": target_metric_id}
     if type == "bar":
         binding.update(horizontal=True, sort="desc")
+    if variant == "value":
+        binding.update(variant="value", show=show or "percent")
 
     card = Card(
         board_id=board.id, key="ai_metric", type=type, title=title, subtitle=subtitle,

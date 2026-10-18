@@ -16,6 +16,8 @@ export function getMetricValue(b: MetricBinding, groupSeries = false, scope: Boa
   const target = targetParam(b.target)
   if (target) q += `&target=${encodeURIComponent(target)}`
   for (const [k, v] of Object.entries(scope.values)) q += `&board_filter=${encodeURIComponent(`${k}:${v}`)}`
+  // A progress card is judged as a percentage of the plan so far (KPI value card spec).
+  if (b.variant === 'value') q += '&rag_basis=percent_of_target&elapsed_target=true'
   return apiClient.get<MetricValue>(`/values?${q}`)
 }
 

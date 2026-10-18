@@ -10,6 +10,12 @@ import type { Card, InsightBinding, InsightResult } from '../../types/card'
 
 const CHECK_EVERY_MS = 60_000
 
+/** Today as YYYY-MM-DD in the browser's zone; the server holds the authoritative date. */
+function todayLocal(): string {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 /**
  * The live AI question card.
  *
@@ -52,12 +58,12 @@ export function InsightCardLive({ card }: { card: Card }) {
     }
   }, [qc])
 
-  const start = useCallback((kind: 'run' | 'plan', force: boolean) => {
+  const start = useCallback((kind: 'run' | 'plan', force: boolean, auto = false) => {
     if (runningRef.current) return
     runningRef.current = true
     setRunning(true); setSteps([])
     const handle = kind === 'plan'
-      ? insightApi.plan(card.id, scope, onEvent)
+      ? insightApi.plan(card.id, scope, onEvent, auto)
       : insightApi.run(card.id, scope, force, onEvent)
     stream.current = handle
     void handle.done.finally(() => {
@@ -90,6 +96,20 @@ export function InsightCardLive({ card }: { card: Card }) {
     const t = setInterval(check, CHECK_EVERY_MS)
     return () => clearInterval(t)
   }, [binding.plan_status, binding.max_age_s, key, start]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A card the assistant made plans itself once; a card whose plan failed (a table or a
+  // metric moved under it) re-plans itself at most once a day -- the server keeps count.
+  const autoTried = useRef(false)
+  useEffect(() => {
+    if (autoTried.current) return
+    if (binding.plan_status === 'none' && binding.auto_plan) {
+      autoTried.current = true
+      start('plan', true)
+    } else if (binding.plan_status === 'failed' && binding.auto_replan_on !== todayLocal()) {
+      autoTried.current = true
+      start('plan', true, true)
+    }
+  }, [binding.plan_status, binding.auto_plan, binding.auto_replan_on, start])
 
   // Refresh / Re-plan chosen in the card menu.
   const req = useInsightRequests((s) => s.requests[card.id])

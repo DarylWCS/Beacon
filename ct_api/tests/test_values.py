@@ -329,3 +329,30 @@ async def test_postgres_connection_is_released_before_clickhouse(client, db_sess
         r = await _get(client, url, Watching(totals={"kv_rel": [1]}))
         assert r.status_code == 200, r.text
         assert held and not any(held), url
+
+
+@pytest.mark.asyncio
+async def test_same_weekday_baseline_averages_four_shifted_weeks(client, db_session):
+    db_session.add_all([measure("p"), Metric(id="bm", display_name="B", formula="p", unit="")])
+    await db_session.commit()
+    # totals in query order: the window, the previous window, then weeks 1..4 back
+    rec = Recorder(totals={"kv_p": [100, 90, 80, 70, 60, 50]},
+                   series={"kv_p": [("b1", 10, 1), ("b2", 20, 1)]})
+    body = (await _get(client, "/api/v1/values?metric=bm&window=2h&bucket=1h&compare=same_weekday_4w",
+                       rec)).json()
+    assert body["baseline"] == 65.0 and body["baseline_weeks"] == 4
+    assert body["baseline_series"] == [10.0, 20.0]
+    assert body["delta_baseline"] == 53.8
+    r = await _get(client, "/api/v1/values?metric=bm&window=2h&bucket=1h&compare=same_weekday_4w"
+                           "&group_by=Warehouse", Recorder())
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_baseline_week_without_data_is_left_out(client, db_session):
+    db_session.add_all([measure("p"), Metric(id="bm2", display_name="B", formula="p", unit="")])
+    await db_session.commit()
+    rec = Recorder(totals={"kv_p": [100, 90, 0]}, series={"kv_p": [("b1", 0, 0), ("b2", 0, 0)]})
+    body = (await _get(client, "/api/v1/values?metric=bm2&window=2h&bucket=1h&compare=same_weekday_4w",
+                       rec)).json()
+    assert body["baseline"] is None and body["baseline_weeks"] == 0

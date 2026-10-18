@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { insightApi } from './api/insight'
 import { useQueryClient } from '@tanstack/react-query'
 import { AppShell } from './components/shell/AppShell'
 import { Board } from './components/board/Board'
@@ -150,6 +151,12 @@ export default function App() {
             onReorder={(items) => reorder.mutate({ boardId: active.id, items }, { onError: mutErr })}
             onUnbindCard={(id) => unbindCard.mutate(id, { onError: mutErr })}
             onUnbindReport={(id) => unbindReport.mutate(id, { onError: mutErr })}
+            onOpenChat={(cardId) => {
+              insightApi.openChat(cardId).then(async ({ session_id }) => {
+                await assistant.loadSession(session_id)
+                if (!prefs.chat_open) setPref({ chat_open: true })
+              }).catch(mutErr)
+            }}
             onSetVariables={(variables) => {
               setLink({ board: null, values: {} })
               setVariables.mutate({ boardId: active.id, variables }, { onError: mutErr })

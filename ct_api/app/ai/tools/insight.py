@@ -306,3 +306,56 @@ REPORT_ANSWER_SCHEMA = {
 )
 async def report_answer(ctx: ToolContext, **answer) -> dict:
     return {"answered": True}
+
+
+# ----------------------------------------------------------------- the chat's tool
+
+@register(
+    "create_insight_card",
+    "Add an AI question card to a board: a card that keeps answering one operations "
+    "question (\"is picking on plan across the DCs?\") from the data, refreshed on a "
+    "schedule, with a red / amber / green status. Use it when the user wants a question "
+    "watched rather than answered once. The card plans its own answer when the board "
+    "shows it, so do not run the queries yourself first. max_age_s: how old an answer "
+    "may get before it refreshes (300, 900 or 3600; 0 = only when asked).",
+    {
+        "type": "object",
+        "properties": {
+            "board_id": {"type": "string"},
+            "title": {"type": "string", "description": "Short, at most 60 characters."},
+            "question": {"type": "string", "description": "The question, as the user would ask it."},
+            "max_age_s": {"type": "integer", "description": "Default 900."},
+        },
+        "required": ["board_id", "title", "question"],
+        "additionalProperties": False,
+    },
+    needs_write=True,
+)
+async def create_insight_card(ctx: ToolContext, board_id: str, title: str, question: str,
+                              max_age_s: int = 900) -> dict:
+    from sqlalchemy.orm import selectinload
+    from app.models.atlas import Board, Card
+    from app.schemas.atlas import MIN_MAX_AGE_S
+
+    question = (question or "").strip()
+    if not question or len(question) > 400:
+        return {"error": "The question must be 1 to 400 characters."}
+    if max_age_s and max_age_s < MIN_MAX_AGE_S:
+        max_age_s = MIN_MAX_AGE_S
+    board = (await ctx.db.execute(
+        select(Board).options(selectinload(Board.cards))
+        .where(Board.id == board_id, Board.owner == ctx.owner))).scalar_one_or_none()
+    if board is None:
+        return {"error": f"Unknown board {board_id!r}."}
+    card = Card(board_id=board.id, key="ai_insight", type="insight", title=(title or question)[:60],
+                span=2, icon="sparkles", data={},
+                position=max((c.position for c in board.cards), default=-1) + 1,
+                insight_binding={"question": question, "max_age_s": int(max_age_s),
+                                 "plan": None, "plan_status": "none", "plan_error": None,
+                                 "auto_plan": True})
+    ctx.db.add(card)
+    await ctx.db.commit()
+    await ctx.db.refresh(card)
+    return {"created": "card", "card_id": card.id, "type": "insight", "title": card.title,
+            "note": "The card plans its answer when the board shows it (about a minute); "
+                    "tell the user it will fill in shortly."}

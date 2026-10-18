@@ -65,6 +65,7 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS report_binding JSON",
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS insight_binding JSON",
+            "ALTER TABLE tenants ADD COLUMN IF NOT EXISTS insight_daily_tokens INTEGER",
             "ALTER TABLE atlas_boards ADD COLUMN IF NOT EXISTS variables JSON",
             # The chart types of 2026-10-16 (alembic 017) and the AI question card
             # (018); create_all does not change the check on an existing table.

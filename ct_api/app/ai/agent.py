@@ -95,6 +95,8 @@ def _label_for(name: str, args: dict) -> str:
         return f"Built the table “{args.get('title')}”"
     if name == "list_board_cards":
         return "Looked at what is already on the board"
+    if name == "create_insight_card":
+        return f"Added the AI question card “{args.get('title')}”"
     if name == "save_plan":
         return "Saved the plan"
     if name == "report_answer":

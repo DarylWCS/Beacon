@@ -8,7 +8,7 @@ by (tenant_id, company_code). A company never moves between tenants.
 Users see every company of their tenant; company is a dimension, not an access rule.
 Design: docs/superpowers/specs/2026-10-11-tenant-and-company-in-measure-views-design.md
 """
-from sqlalchemy import Boolean, ForeignKey, SmallInteger, String
+from sqlalchemy import Boolean, ForeignKey, Integer, SmallInteger, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin
@@ -22,6 +22,9 @@ class Tenant(Base, TimestampMixin):
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Model tokens (input + output) the tenant's AI question cards may use per local day;
+    # NULL = no cap. Over it, a refresh serves the cached answer and planning is refused.
+    insight_daily_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class TenantCompany(Base, TimestampMixin):

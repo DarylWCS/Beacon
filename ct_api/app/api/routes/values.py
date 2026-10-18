@@ -49,7 +49,9 @@ async def get_values(
     scope: Scope = Depends(current_scope),
 ):
     """`compare=last_year` adds value_ly and delta_yoy; `compare=none` suppresses them
-    for a metric that has Show last year ticked. `filter=warehouse:01` (repeatable)
+    for a metric that has Show last year ticked. `compare=same_weekday_4w` adds baseline
+    (the same window on the same weekday, averaged over the last four weeks with data),
+    baseline_weeks, baseline_series and delta_baseline; ungrouped metrics only. `filter=warehouse:01` (repeatable)
     narrows every measure to one breakdown value; `group_series=true` with group_by
     returns one series per group, for a line card. A Beacon board passes its variables:
     `as_of=YYYY-MM-DD` ends the window at that day, and `board_filter=facility:1`

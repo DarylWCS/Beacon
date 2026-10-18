@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { insightApi } from '../../api/insight'
 import { SqlDisclosure } from '../chat/SqlDisclosure'
 import { Drawer } from '../ui/Drawer'
+import { useState } from 'react'
 import type { InsightPlan, InsightResult, InsightStepResult } from '../../types/card'
 
 /**
@@ -103,4 +104,39 @@ export function InsightPlanDrawer({ plan, error, onReplan, onClose }: {
 
 function Muted({ children }: { children: React.ReactNode }) {
   return <p style={{ fontSize: 12.5, color: 'var(--text-faint)', margin: '6px 0' }}>{children}</p>
+}
+
+/** Run history: the card's recent runs, newest first; a run opens its step results. */
+export function InsightRunsDrawer({ cardId, onClose }: { cardId: string; onClose: () => void }) {
+  const runsQ = useQuery({ queryKey: ['insight-runs', cardId], queryFn: () => insightApi.runs(cardId, 30) })
+  const [open, setOpen] = useState<string | null>(null)
+  const detailQ = useQuery({
+    queryKey: ['insight-run', cardId, open],
+    queryFn: () => insightApi.runDetail(cardId, open as string),
+    enabled: !!open,
+    staleTime: Infinity,
+  })
+  return (
+    <Drawer open onClose={onClose} title="Run history">
+      {runsQ.isLoading && <Muted>Loading…</Muted>}
+      {runsQ.isError && <Muted>Could not load the runs.</Muted>}
+      {runsQ.data?.length === 0 && <Muted>No runs yet.</Muted>}
+      {(runsQ.data ?? []).map((r) => (
+        <section key={r.id} style={{ borderBottom: '1px solid var(--border)', padding: '8px 0' }}>
+          <button type="button" className="insight-finding" onClick={() => setOpen(open === r.id ? null : r.id)}>
+            <span className="tnum" style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+              {new Date(r.started_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+              {' · '}{r.kind === 'plan' ? 'Plan' : 'Answer'}{' · '}{r.status}
+              {r.usage ? ` · ${(Number(r.usage.input_tokens ?? 0) + Number(r.usage.output_tokens ?? 0)).toLocaleString()} tokens` : ''}
+            </span>
+            <span>{r.headline ?? r.error ?? (r.kind === 'plan' ? 'Planning run' : '')}</span>
+          </button>
+          {open === r.id && (
+            detailQ.isLoading ? <Muted>Loading…</Muted>
+              : (detailQ.data?.step_results ?? []).map((s) => <StepTable key={s.id} step={s} rows={[]} />)
+          )}
+        </section>
+      ))}
+    </Drawer>
+  )
 }

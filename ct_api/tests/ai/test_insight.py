@@ -452,3 +452,72 @@ def test_now_is_the_end_of_a_past_board_date():
     assert board_query_params(sql, None, {}, now.date(), now=now)["now"] == now
     assert board_query_params(sql, date(2026, 10, 15), {}, now.date(), now=now)["now"] == \
         datetime(2026, 10, 15, 23, 59, 59)
+
+
+# ------------------------------------------------------------------ Phase 3
+
+async def _cap(db, tokens):
+    from app.models.tenant import Tenant
+    t = await db.get(Tenant, 1)
+    t.insight_daily_tokens = tokens
+    await db.commit()
+
+
+async def test_over_the_daily_cap_a_run_serves_the_cached_answer(seeded):
+    card = await set_plan(seeded, [{"id": "s1", "kind": "sql", "purpose": "tasks", "sql": SQL_T}])
+    p = analyst(answer(), answer())
+    await run(seeded, card, fake_ch(), p)                 # 120 tokens used (fake usage)
+    await _cap(seeded, 100)
+    events = await run(seeded, card, fake_ch(), p, force=True)
+    result = [e for e in events if e.type == "result"][0].data
+    assert result["stale"] is True and "allowance" in result["cap_note"]
+    assert len(p.requests) == 1                             # no second model call
+
+
+async def test_over_the_daily_cap_planning_is_refused(seeded):
+    from datetime import date
+    await _cap(seeded, 0)
+    card = await seeded.get(Card, "c1")
+    events = await collect(service.plan_card(
+        seeded, card, owner="maya", provider=FakeProvider([]), effort="medium", ch_ai=fake_ch(),
+        analyst_provider=analyst(), scope=SCOPE, as_of=None, variables={}, today=date(2026, 10, 18)))
+    assert [e.data["kind"] for e in events if e.type == "error"] == ["cap"]
+
+
+async def test_the_board_re_plans_a_failed_card_once_a_day(seeded):
+    from datetime import date
+    card = await seeded.get(Card, "c1")
+    card.insight_binding = {**card.insight_binding, "plan_status": "failed"}
+    await seeded.commit()
+    kw = dict(owner="maya", effort="medium", ch_ai=fake_ch(), analyst_provider=analyst(),
+              scope=SCOPE, as_of=None, variables={}, today=date(2026, 10, 18), auto=True)
+    first = await collect(service.plan_card(seeded, card, provider=FakeProvider([text_turn("no")]), **kw))
+    assert "auto_replan" not in [e.data.get("kind") for e in first if e.type == "error"]
+    await seeded.refresh(card)
+    assert card.insight_binding["auto_replan_on"] == "2026-10-18"
+    second = await collect(service.plan_card(seeded, card, provider=FakeProvider([]), **kw))
+    assert [e.data["kind"] for e in second if e.type == "error"] == ["auto_replan"]
+
+
+async def test_the_assistant_adds_a_card_that_plans_itself(seeded):
+    from app.ai.tools.insight import create_insight_card
+    out = await create_insight_card(ctx(seeded), board_id="b1", title="Picking watch",
+                                    question="Is picking on plan?", max_age_s=60)
+    assert out["created"] == "card"
+    card = await seeded.get(Card, out["card_id"])
+    b = card.insight_binding
+    assert card.type == "insight" and b["auto_plan"] is True and b["plan_status"] == "none"
+    assert b["max_age_s"] == 300                            # raised to the minimum
+    from app.ai.tools import all_tools
+    assert "create_insight_card" in {t.name for t in all_tools()}
+
+
+async def test_open_in_chat_starts_from_the_last_answer(seeded):
+    card = await set_plan(seeded, [{"id": "s1", "kind": "sql", "purpose": "tasks", "sql": SQL_T}])
+    await run(seeded, card, fake_ch(), analyst(answer()))
+    sid = await service.open_in_chat(seeded, card, "maya")
+    msgs = (await seeded.execute(select(ChatMessage).where(ChatMessage.session_id == sid)
+                                 .order_by(ChatMessage.seq))).scalars().all()
+    assert [m.role for m in msgs] == ["user", "assistant"]
+    text = msgs[1].content[0]["text"]
+    assert "How is picking going?" in text and "Picking is moving." in text and "v_scwt_task" in text

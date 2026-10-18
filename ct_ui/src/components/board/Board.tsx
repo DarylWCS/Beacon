@@ -10,7 +10,7 @@ import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
 import { BoardVariablesBar } from './BoardVariablesBar'
 import { AskQuestionDialog } from './AskQuestionDialog'
-import { InsightPlanDrawer } from '../cards/InsightEvidenceDrawer'
+import { InsightPlanDrawer, InsightRunsDrawer } from '../cards/InsightEvidenceDrawer'
 import { useInsightRequests } from '../../lib/insight'
 import { BoardScopeContext, scopeOf } from '../../lib/boardScope'
 import { reorderCards } from '../../lib/reorder'
@@ -25,7 +25,7 @@ export const INSIGHT_CARD_KEY = 'blank_insight'
 
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
-  onResizeCard, onUnbindReport, onSetVariables,
+  onResizeCard, onUnbindReport, onSetVariables, onOpenChat,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -41,6 +41,8 @@ export function Board({
   onUnbindReport?: (cardId: string) => void
   /** Saves the board's variables; without it the bar is not shown. */
   onSetVariables?: (variables: BoardVariable[]) => void
+  /** Opens a chat that starts from an AI question card's last answer. */
+  onOpenChat?: (cardId: string) => void
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
@@ -48,6 +50,7 @@ export function Board({
   const [connectingReport, setConnectingReport] = useState<Card | null>(null)
   const [asking, setAsking] = useState<{ card: Card; isNew: boolean } | null>(null)
   const [showingPlan, setShowingPlan] = useState<Card | null>(null)
+  const [showingRuns, setShowingRuns] = useState<Card | null>(null)
   const requestInsight = useInsightRequests((s) => s.request)
   const addAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
@@ -135,6 +138,8 @@ export function Board({
                     onDisconnect={() => { onUnbindCard(c.id); push('Metric disconnected', 'neutral') }}
                     onEditQuestion={() => setAsking({ card: c, isNew: false })}
                     onShowPlan={() => setShowingPlan(c)}
+                    onRunHistory={() => setShowingRuns(c)}
+                    onOpenChat={onOpenChat ? () => onOpenChat(c.id) : undefined}
                   />
                 ))}
               </div>
@@ -151,6 +156,7 @@ export function Board({
       {showingPlan && <InsightPlanDrawer plan={showingPlan.insight_binding?.plan}
         error={showingPlan.insight_binding?.plan_status === 'failed' ? showingPlan.insight_binding?.plan_error : null}
         onReplan={() => requestInsight(showingPlan.id, 'plan')} onClose={() => setShowingPlan(null)} />}
+      {showingRuns && <InsightRunsDrawer cardId={showingRuns.id} onClose={() => setShowingRuns(null)} />}
     </div>
     </BoardScopeContext.Provider>
   )

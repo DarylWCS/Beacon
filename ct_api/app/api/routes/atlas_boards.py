@@ -166,6 +166,45 @@ async def create_examples_board(db: AsyncSession = Depends(get_db), owner: str =
     return board
 
 
+QUESTIONS_BOARD = "Operations questions"
+
+
+@router.post("/boards/questions", response_model=BoardResponse)
+async def create_questions_board(db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    """The "Operations questions" board: the AI question card's three example questions,
+    with hand-written plans (app/ai/insight/seed_cards.py), so it needs no model call to
+    plan. A metric step whose metric does not exist is left out, and a card left with no
+    step is skipped. Made once; asking again returns the board that is there."""
+    from app.ai.insight.seed_cards import QUESTION_CARDS
+    from app.models.metric import Metric
+
+    existing = (await db.execute(select(Board).options(selectinload(Board.cards))
+                                 .where(Board.owner == owner, Board.name == QUESTIONS_BOARD))).scalar_one_or_none()
+    if existing:
+        return existing
+    metrics = set((await db.execute(select(Metric.id))).scalars().all())
+    max_pos = await db.scalar(select(func.max(Board.position)).where(Board.owner == owner))
+    board = Board(name=QUESTIONS_BOARD, icon="sparkles", owner=owner,
+                  position=(max_pos + 1) if max_pos is not None else 0)
+    db.add(board)
+    await db.flush()
+    pos = 0
+    for spec in QUESTION_CARDS:
+        plan = copy.deepcopy(spec["plan"])
+        plan["steps"] = [s for s in plan["steps"]
+                         if s["kind"] == "sql" or s["metric_id"] in metrics]
+        if not plan["steps"]:
+            continue
+        db.add(Card(board_id=board.id, key="ai_question", type="insight", title=spec["title"],
+                    span=2, position=pos, icon="sparkles", data={},
+                    insight_binding={"question": spec["question"], "max_age_s": 900,
+                                     "plan": plan, "plan_status": "ok", "plan_error": None}))
+        pos += 1
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
 @router.delete("/boards/{board_id}", status_code=204)
 async def delete_board(board_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     board = await _load_board(db, board_id, owner)

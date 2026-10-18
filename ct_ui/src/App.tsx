@@ -11,7 +11,7 @@ import { ALERTS_BOARD_ID } from './lib/constants'
 import {
   useBoards, useLibrary, useCreateBoard, useRenameBoard, useDeleteBoard, useMoveBoard,
   useAddCard, useRemoveCard, useDuplicateCard, useRefreshCard, useReorderCards, useResizeCard,
-  useSetBoardVariables, useExamplesBoard,
+  useSetBoardVariables, useExamplesBoard, useQuestionsBoard,
 } from './hooks/useBoards'
 import { readUrl, withUrlValues, writeUrl } from './lib/boardScope'
 import { useUnbindCard } from './hooks/useMetrics'
@@ -47,6 +47,7 @@ export default function App() {
   const updatePrefs = useUpdatePrefs()
   const setVariables = useSetBoardVariables()
   const examplesBoard = useExamplesBoard()
+  const questionsBoard = useQuestionsBoard()
   const push = useToastStore((s) => s.push)
 
   // A link can name the board and carry its variable values (?board=…&bv.facility=1).
@@ -116,6 +117,7 @@ export default function App() {
         onSelectBoard={setActiveId} onNewBoard={newBoard} onPrefChange={setPref}
         onNewGroup={newGroup}
         onExamplesBoard={() => examplesBoard.mutate(undefined, { onSuccess: (b) => setActiveId(b.id), onError: mutErr })}
+        onQuestionsBoard={() => questionsBoard.mutate(undefined, { onSuccess: (b) => setActiveId(b.id), onError: mutErr })}
         onRenameBoard={(id, name) => renameBoard.mutate({ id, name }, { onError: mutErr })}
         onDeleteBoard={removeBoard}
         onMoveBoard={(id, groupId) => moveBoard.mutate({ id, groupId }, { onError: mutErr })}

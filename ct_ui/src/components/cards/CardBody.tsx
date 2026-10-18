@@ -17,10 +17,16 @@ import { HeatmapCardLive } from './HeatmapCardLive'
 import { StackedBarCard } from './StackedBarCard'
 import { StackedBarCardLive } from './StackedBarCardLive'
 import { WaterfallCard } from './WaterfallCard'
+import { InsightCardLive } from './InsightCardLive'
 import { CardComingSoon } from './CardComingSoon'
 import type { Card, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, StackedBarData, TableData, FormData, WaterfallData } from '../../types/card'
 
 export function CardBody({ card }: { card: Card }) {
+  // An AI question answers itself from its own plan; no other binding applies.
+  if (card.type === 'insight') {
+    if (!card.insight_binding) return <NoQuestionYet />
+    return <InsightCardLive card={card} />
+  }
   // A stored report is the most specific binding a table card can have.
   if (card.report_binding && card.type === 'table') return <ReportCardLive binding={card.report_binding} />
   // A card bound to a stored query re-runs it on the server, whatever its type. The
@@ -59,6 +65,15 @@ export function CardBody({ card }: { card: Card }) {
     case 'form': return <FormCard data={card.data as FormData} />
     default: return null
   }
+}
+
+function NoQuestionYet() {
+  return (
+    <div style={{ height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center',
+      fontSize: 12.5, color: 'var(--text-faint)', padding: 12 }}>
+      No question yet. Choose Edit question… in the card menu (⋯).
+    </div>
+  )
 }
 
 function NoReportYet() {

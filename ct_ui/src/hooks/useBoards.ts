@@ -24,6 +24,7 @@ function useBoardsMutation<V, D = unknown>(fn: (vars: V) => Promise<D>) {
 
 export const useCreateBoard = () => useBoardsMutation((name: string) => atlasApi.createBoard(name))
 export const useExamplesBoard = () => useBoardsMutation(() => atlasApi.examplesBoard())
+export const useQuestionsBoard = () => useBoardsMutation(() => atlasApi.questionsBoard())
 export const useRenameBoard = () => useBoardsMutation(({ id, name }: { id: string; name: string }) => atlasApi.renameBoard(id, name))
 export const useDeleteBoard = () => useBoardsMutation((id: string) => atlasApi.deleteBoard(id))
 export const useMoveBoard = () => useBoardsMutation(({ id, groupId }: { id: string; groupId: string | null }) => atlasApi.moveBoard(id, groupId))

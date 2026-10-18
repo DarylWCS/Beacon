@@ -9,7 +9,7 @@ const noop = () => {}
 export function AppShell({
   boards, groups = [], activeId, prefs, alertsUnread,
   onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
-  onNewGroup = noop, onExamplesBoard, onRenameBoard = noop, onDeleteBoard = noop, onMoveBoard = noop, onRenameGroup = noop, onDeleteGroup = noop,
+  onNewGroup = noop, onExamplesBoard, onQuestionsBoard, onRenameBoard = noop, onDeleteBoard = noop, onMoveBoard = noop, onRenameGroup = noop, onDeleteGroup = noop,
 }: {
   boards: Board[]
   groups?: BoardGroup[]
@@ -24,6 +24,7 @@ export function AppShell({
   children: ReactNode
   onNewGroup?: () => void
   onExamplesBoard?: () => void
+  onQuestionsBoard?: () => void
   onRenameBoard?: (id: string, name: string) => void
   onDeleteBoard?: (id: string) => void
   onMoveBoard?: (id: string, groupId: string | null) => void
@@ -43,7 +44,7 @@ export function AppShell({
       <div className="app-body">
         <LeftRail
           boards={boards} groups={groups} activeId={activeId} open={prefs.rail_open} alertsUnread={alertsUnread}
-          onSelect={onSelectBoard} onNewBoard={onNewBoard} onNewGroup={onNewGroup} onExamplesBoard={onExamplesBoard}
+          onSelect={onSelectBoard} onNewBoard={onNewBoard} onNewGroup={onNewGroup} onExamplesBoard={onExamplesBoard} onQuestionsBoard={onQuestionsBoard}
           onRenameBoard={onRenameBoard} onDeleteBoard={onDeleteBoard} onMoveBoard={onMoveBoard}
           onRenameGroup={onRenameGroup} onDeleteGroup={onDeleteGroup}
         />

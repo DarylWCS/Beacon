@@ -4,19 +4,20 @@ import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
 import { CardBody } from './CardBody'
 import { useToastStore } from '../../store/toast'
+import { useInsightRequests } from '../../lib/insight'
 import type { Card } from '../../types/card'
 
 const WIDTHS: Card['span'][] = [1, 2, 3, 4]
 
 const TYPE_ICON: Record<Card['type'], IconName> = {
   kpi: 'kpi', line: 'line', bar: 'bar', donut: 'donut', table: 'table', form: 'form',
-  bullet: 'feed', heatmap: 'grid', stacked_bar: 'layers', waterfall: 'bar',
+  bullet: 'feed', heatmap: 'grid', stacked_bar: 'layers', waterfall: 'bar', insight: 'sparkles',
 }
 
 export function CardShell({
   card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
   onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
-  onConnectReport, onDisconnectReport,
+  onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan,
 }: {
   card: Card
   aiBadge?: boolean
@@ -32,6 +33,9 @@ export function CardShell({
   onResize?: (span: Card['span']) => void
   onConnectReport?: () => void
   onDisconnectReport?: () => void
+  /** AI question cards: the question dialog and the saved plan. */
+  onEditQuestion?: () => void
+  onShowPlan?: () => void
 }) {
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
@@ -39,7 +43,14 @@ export function CardShell({
   // stable so Popover's effect doesn't re-subscribe on every render of a big board
   const closeMenu = useCallback(() => setMenu(false), [])
 
-  const refresh = () => { if (onRefresh) onRefresh(); else push('Refreshed just now', 'ok') }
+  const requestInsight = useInsightRequests((s) => s.request)
+  const isInsight = card.type === 'insight'
+  // An AI question card refreshes by running its plan, which the live card does.
+  const refresh = () => {
+    if (isInsight) requestInsight(card.id, 'run')
+    else if (onRefresh) onRefresh()
+    else push('Refreshed just now', 'ok')
+  }
 
   return (
     <div className="opcard" data-span={card.span} style={{
@@ -71,7 +82,13 @@ export function CardShell({
                 <button type="button" onClick={() => { setMenu(false); onExpand() }}><Icon name="expand" size={15} />Open fullscreen</button>
                 <button type="button" onClick={() => { setMenu(false); onDuplicate() }}><Icon name="duplicate" size={15} />Duplicate</button>
                 <button type="button" onClick={() => { setMenu(false); refresh() }}><Icon name="refresh" size={15} />Refresh data</button>
-                {card.report_binding ? (
+                {isInsight ? (
+                  <>
+                    {onEditQuestion && <button type="button" onClick={() => { setMenu(false); onEditQuestion() }}><Icon name="sparkles" size={15} />Edit question…</button>}
+                    <button type="button" onClick={() => { setMenu(false); requestInsight(card.id, 'plan') }}><Icon name="refresh" size={15} />Re-plan</button>
+                    {onShowPlan && <button type="button" onClick={() => { setMenu(false); onShowPlan() }}><Icon name="notes" size={15} />Show plan</button>}
+                  </>
+                ) : card.report_binding ? (
                   <>
                     {onConnectReport && <button type="button" onClick={() => { setMenu(false); onConnectReport() }}><Icon name="table" size={15} />Change report…</button>}
                     {onDisconnectReport && <button type="button" onClick={() => { setMenu(false); onDisconnectReport() }}><Icon name="x" size={15} />Disconnect report</button>}

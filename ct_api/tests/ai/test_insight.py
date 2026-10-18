@@ -384,3 +384,18 @@ async def test_a_changed_question_drops_the_plan(seeded, client):
     r = await client.patch("/api/v1/cards/c1", json={"insight_binding": {
         "question": "x", "max_age_s": 60}})
     assert r.status_code == 422
+
+
+async def test_the_questions_board_is_made_once_with_planned_cards(seeded, client):
+    r = await client.post("/api/v1/boards/questions")
+    assert r.status_code == 200
+    cards = r.json()["cards"]
+    assert [c["type"] for c in cards] == ["insight"] * 3
+    for c in cards:
+        b = c["insight_binding"]
+        assert b["plan_status"] == "ok" and b["plan"]["steps"]
+        # Only metrics that exist here (scratch_pct) survive; SQL steps always do.
+        assert all(s["kind"] == "sql" or s["metric_id"] == "scratch_pct" for s in b["plan"]["steps"])
+        assert all("{tenant:UInt16}" in s["sql"] for s in b["plan"]["steps"] if s["kind"] == "sql")
+    again = await client.post("/api/v1/boards/questions")
+    assert again.json()["id"] == r.json()["id"]

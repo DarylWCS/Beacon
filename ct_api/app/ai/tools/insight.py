@@ -151,7 +151,37 @@ async def _check_metric(ctx: ToolContext, step) -> dict | str:
     if step.target is not None and step.target.kind == "metric" and \
             await ctx.db.get(Metric, step.target.metric_id) is None:
         return f"the target metric {step.target.metric_id!r} does not exist."
+    problem = await _evaluate_metric(ctx, step)
+    if problem:
+        return problem
     return step.model_dump(exclude_none=True)
+
+
+async def _evaluate_metric(ctx: ToolContext, step) -> str | None:
+    """Read the metric once, as the card will: the metric counterpart of "run the SQL
+    first". A definition the engine refuses (a bucket finer than the measure, a bad
+    window) is a 4xx and refuses the step; ClickHouse being unreachable is not the
+    plan's fault and does not."""
+    from fastapi import HTTPException
+    from app.metrics.service import compute_values
+    from app.schemas.atlas import target_param
+    from app.tenancy import scope_for
+
+    def rows(sql, params=None):
+        res = ctx.ch_ai(sql, params)
+        return res.rows if hasattr(res, "rows") else res
+    try:
+        scope = await scope_for(ctx.db, ctx.owner)
+        await compute_values(ctx.db, rows, step.metric_id, step.window, step.bucket, step.group_by,
+                             cache=False, filters=step.filters or None, scope=scope,
+                             target=target_param(step.target))
+    except HTTPException as e:
+        if 400 <= e.status_code < 500:
+            return (f"the metric step does not evaluate: {e.detail}. Check it with "
+                    f"preview_metric, fix it, then save.")
+    except Exception:  # noqa: BLE001 -- unreachable ClickHouse: cannot tell, do not refuse
+        return None
+    return None
 
 
 async def metric_breakdowns(db, metric) -> set[str] | None:

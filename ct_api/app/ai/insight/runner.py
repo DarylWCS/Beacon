@@ -86,6 +86,15 @@ def _target_of(step: dict):
     return TargetThreshold(kind="threshold")
 
 
+def _num(v):
+    """A metric's float to two decimals: the analyst copies numbers as they are, and a
+    card should not read 0.09473389583577545."""
+    if isinstance(v, float):
+        v = round(v, 2)
+        return int(v) if v.is_integer() else v
+    return v
+
+
 def metric_table(step: dict, out: dict) -> tuple[list[str], list[dict]]:
     """compute_values' answer as rows: one per group, or one for the whole metric."""
     good = step.get("good") or "up"
@@ -101,17 +110,17 @@ def metric_table(step: dict, out: dict) -> tuple[list[str], list[dict]]:
             cols += ["target", "good"]
         rows = []
         for i, label in enumerate(labels):
-            row = [label, values[i] if i < len(values) else None, unit,
+            row = [label, _num(values[i]) if i < len(values) else None, unit,
                    rags[i] if i < len(rags) else None]
             if targets is not None:
-                row += [targets[i] if i < len(targets) else None, good]
+                row += [_num(targets[i]) if i < len(targets) else None, good]
             rows.append(row)
         return _table(cols, rows)
     cols = ["metric", "value", "unit", "rag"]
-    row = [out.get("display_name") or step.get("metric_id"), out.get("value"), unit, out.get("rag")]
+    row = [out.get("display_name") or step.get("metric_id"), _num(out.get("value")), unit, out.get("rag")]
     if out.get("target") is not None:
         cols += ["target", "variance", "variance_pct", "good"]
-        row += [out.get("target"), out.get("variance"), out.get("variance_pct"), good]
+        row += [_num(out.get("target")), _num(out.get("variance")), _num(out.get("variance_pct")), good]
     elif out.get("target_note"):
         cols += ["target_note"]
         row += [out["target_note"]]

@@ -346,13 +346,25 @@ async def test_a_planner_that_never_saves_fails_the_plan(seeded):
     assert card.insight_binding["plan_status"] == "failed"
 
 
-async def test_the_analyst_call_is_forced_and_thinks_not(seeded):
+async def test_the_analyst_has_one_tool_and_does_not_think(seeded):
     card = await set_plan(seeded, [{"id": "s1", "kind": "sql", "purpose": "tasks", "sql": SQL_T}])
     p = analyst(answer())
     await run(seeded, card, fake_ch(), p)
-    assert p.requests[0]["tool_choice"] == "report_answer"
     assert p.requests[0]["thinking"] is False
     assert [t.name for t in p.requests[0]["tools"]] == ["report_answer"]
+
+
+async def test_an_analyst_that_replies_in_text_is_nudged_once(seeded):
+    card = await set_plan(seeded, [{"id": "s1", "kind": "sql", "purpose": "tasks", "sql": SQL_T}])
+    p = FakeProvider([text_turn("Picking looks fine."),
+                      tool_turn(("a1", "report_answer", answer()))])
+    events = await run(seeded, card, fake_ch(), p)
+    assert [e for e in events if e.type == "result"]
+    assert len(p.requests) == 2 and "report_answer" in p.requests[1]["messages"][-1]["content"]
+
+    p = FakeProvider([text_turn("no"), text_turn("still no")])
+    events = await run(seeded, card, fake_ch(), p, force=True)
+    assert [e.data["kind"] for e in events if e.type == "error"] == ["analyst"]
 
 
 def test_anthropic_forced_tool_drops_thinking():
@@ -399,3 +411,25 @@ async def test_the_questions_board_is_made_once_with_planned_cards(seeded, clien
         assert all("{tenant:UInt16}" in s["sql"] for s in b["plan"]["steps"] if s["kind"] == "sql")
     again = await client.post("/api/v1/boards/questions")
     assert again.json()["id"] == r.json()["id"]
+
+
+def test_the_analyst_is_told_what_a_metric_step_was_filtered_to():
+    from app.ai.insight.analyst import render_steps
+    text = render_steps([{"id": "arrivals", "purpose": "On time", "columns": ["value"],
+                          "rows": [{"value": "25.0"}], "row_count": 1,
+                          "binding": {"metric_id": "arrived_on_time_pct", "window": "1d",
+                                      "filters": {"warehouse_code": "02"},
+                                      "target": {"kind": "threshold"}}}])
+    assert "filtered to warehouse_code=02" in text and "judged against its thresholds" in text
+
+
+async def test_save_plan_refuses_a_metric_step_the_engine_rejects(seeded):
+    # scratch_pct's measure is daily, so an hourly bucket cannot be read.
+    import app.models.accumulator  # noqa: F401
+    acc = await seeded.get(Accumulator, "scratched")
+    acc.detail_level = "1d"
+    await seeded.commit()
+    out = await save_plan(ctx(seeded), steps=[{"id": "m", "kind": "metric", "purpose": "p",
+                                               "metric_id": "scratch_pct", "window": "1d",
+                                               "bucket": "1h"}])
+    assert "does not evaluate" in out.get("error", ""), out

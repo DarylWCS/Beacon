@@ -178,6 +178,9 @@ class InsightBinding(BaseModel):
     plan_error: str | None = None
     # Day (tenant-local, ISO) of the last automatic re-plan after a catalogue failure.
     auto_replan_on: str | None = None
+    # Set by the assistant's create_insight_card: the card plans itself once when it is
+    # first shown, then the flag is cleared.
+    auto_plan: bool = False
 
     @field_validator("max_age_s")
     @classmethod

@@ -47,6 +47,8 @@ class RunContext:
 
 
 def _cell(value) -> str:
+    if isinstance(value, float):
+        value = _num(value)              # two decimals, whole numbers without .0
     text = "" if value is None else str(value)
     return text[:MAX_CELL_CHARS] + "…" if len(text) > MAX_CELL_CHARS else text
 

@@ -17,7 +17,7 @@ const TYPE_ICON: Record<Card['type'], IconName> = {
 export function CardShell({
   card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
   onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
-  onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan,
+  onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan, onRunHistory, onOpenChat,
 }: {
   card: Card
   aiBadge?: boolean
@@ -36,6 +36,8 @@ export function CardShell({
   /** AI question cards: the question dialog and the saved plan. */
   onEditQuestion?: () => void
   onShowPlan?: () => void
+  onRunHistory?: () => void
+  onOpenChat?: () => void
 }) {
   const [menu, setMenu] = useState(false)
   const menuAnchor = useRef<HTMLDivElement>(null)
@@ -87,6 +89,8 @@ export function CardShell({
                     {onEditQuestion && <button type="button" onClick={() => { setMenu(false); onEditQuestion() }}><Icon name="sparkles" size={15} />Edit question…</button>}
                     <button type="button" onClick={() => { setMenu(false); requestInsight(card.id, 'plan') }}><Icon name="refresh" size={15} />Re-plan</button>
                     {onShowPlan && <button type="button" onClick={() => { setMenu(false); onShowPlan() }}><Icon name="notes" size={15} />Show plan</button>}
+                    {onRunHistory && <button type="button" onClick={() => { setMenu(false); onRunHistory() }}><Icon name="clock" size={15} />Run history</button>}
+                    {onOpenChat && <button type="button" onClick={() => { setMenu(false); onOpenChat() }}><Icon name="send" size={15} />Open in chat</button>}
                   </>
                 ) : card.report_binding ? (
                   <>

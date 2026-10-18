@@ -16,6 +16,8 @@ class TenantUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     timezone: str | None = None
     enabled: bool | None = None
+    # null clears the cap
+    insight_daily_tokens: int | None = Field(default=None, ge=0)
 
 
 class TenantResponse(BaseModel):
@@ -25,6 +27,7 @@ class TenantResponse(BaseModel):
     name: str
     timezone: str
     enabled: bool
+    insight_daily_tokens: int | None = None
     note: str = ""
 
 

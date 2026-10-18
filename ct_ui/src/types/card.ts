@@ -109,6 +109,10 @@ export interface InsightBinding {
   plan?: InsightPlan | null
   plan_status: 'none' | 'ok' | 'failed'
   plan_error?: string | null
+  /** Tenant-local day of the board's own re-plan after a failed plan. */
+  auto_replan_on?: string | null
+  /** Made by the assistant: the card plans itself the first time it is shown. */
+  auto_plan?: boolean
 }
 
 export type InsightStatus = 'red' | 'amber' | 'green' | 'unknown'
@@ -134,6 +138,8 @@ export interface InsightResult {
   run_id?: string | null
   /** Served from the cache while another run was going. */
   stale?: boolean
+  /** The tenant's daily allowance is used: this is the last answer, not a new one. */
+  cap_note?: string | null
 }
 
 /** One step of a run, as GET /cards/{id}/insight/runs/{run_id} returns it. */

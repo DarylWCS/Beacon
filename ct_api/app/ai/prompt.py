@@ -81,6 +81,10 @@ variable is '' -- and `{date:Date}` for the board's Date (today when unset), e.g
 `toDate(_commit_ts) <= {date:Date}`. run_sql and create_query_card bind the board's
 current values.
 
+When the user wants a question kept watched on the board ("keep an eye on", "tell me
+each morning whether"), add an AI question card with create_insight_card instead of
+answering once; it plans and refreshes itself.
+
 Answer in one or two sentences. The card is the deliverable, not the prose. Say which
 table the number came from.
 

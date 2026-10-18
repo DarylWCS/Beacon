@@ -22,6 +22,7 @@ export interface InsightRunRow {
   started_at: string
   headline?: string | null
   result_status?: string | null
+  usage?: Record<string, number> | null
   error?: string | null
 }
 
@@ -35,9 +36,10 @@ export function scopeQuery(scope: BoardScope, extra: Record<string, string> = {}
 }
 
 export const insightApi = {
-  plan: (cardId: string, scope: BoardScope, onEvent: (e: InsightEvent) => void) =>
-    streamSse<InsightEvent>(`/cards/${cardId}/insight/plan${scopeQuery(scope)}`, undefined,
-      onEvent, 'The planner'),
+  plan: (cardId: string, scope: BoardScope, onEvent: (e: InsightEvent) => void, auto = false) =>
+    streamSse<InsightEvent>(`/cards/${cardId}/insight/plan${scopeQuery(scope, auto ? { auto: 'true' } : {})}`,
+      undefined, onEvent, 'The planner'),
+  openChat: (cardId: string) => apiClient.post<{ session_id: string }>(`/cards/${cardId}/insight/chat`),
   run: (cardId: string, scope: BoardScope, force: boolean, onEvent: (e: InsightEvent) => void) =>
     streamSse<InsightEvent>(
       `/cards/${cardId}/insight/run${scopeQuery(scope, force ? { force: 'true' } : {})}`,

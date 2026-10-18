@@ -59,6 +59,7 @@ def _unavailable(e: Exception):
 
 @router.post("/cards/{card_id}/insight/plan")
 async def plan(card_id: str, as_of: date | None = None, var: list[str] = Query(default=[]),
+               auto: bool = False,
                db: AsyncSession = Depends(get_db), owner: str = Depends(current_user),
                scope: Scope = Depends(current_scope), ch_ai=Depends(get_ch_ai_query)):
     """Run the planner, save the plan, then answer once. Used by the Ask a question
@@ -75,8 +76,16 @@ async def plan(card_id: str, as_of: date | None = None, var: list[str] = Query(d
             db, card, owner=owner, provider=planner.provider, effort=planner.effort,
             ch_ai=ch_ai, analyst_provider=analyst.provider, scope=scope, as_of=as_of,
             variables=variables, today=local_now(scope.tz).date(),
-            session_factory=async_session)
+            session_factory=async_session, auto=auto)
     return sse_response(events)
+
+
+@router.post("/cards/{card_id}/insight/chat")
+async def open_in_chat(card_id: str, db: AsyncSession = Depends(get_db),
+                       owner: str = Depends(current_user)):
+    """A chat session that starts from the card's last answer (Open in chat)."""
+    card = await _insight_card(db, card_id, owner)
+    return {"session_id": await service.open_in_chat(db, card, owner)}
 
 
 @router.post("/cards/{card_id}/insight/run")

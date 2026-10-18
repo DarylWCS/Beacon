@@ -48,6 +48,16 @@
 - **A breach column is NULL while its level is unset.** The status check reads a 0 as "checked and fine", so a step must not report 0 breaches against a level nobody set; the hand-written steps use `if(any(level) IS NULL, NULL, countIf(...))`.
 - **Found in the data**: on 15 Oct warehouse 02 had 64% of arrived receipts late (01: 19%) and 47 receipts overdue and not arrived; 249 SLT assignments in warehouse 01 are open with ship dates before 15 Oct (probably never closed in CSnx); `scratch_pct` cannot be split by facility (its measures name the breakdown differently).
 
+**Status 2026-10-18 (evening): Phase 3 built** on `feat/ai-question-operation`. Checked live:
+
+- **Run history (3.1)**: the ⋯ menu's Run history drawer lists the last 30 runs (plan / answer, status, headline or error, tokens) and opens a run's step results.
+- **Daily auto re-plan (3.2)**: a card whose plan failed re-plans itself when the board shows it, through `POST /cards/{id}/insight/plan?auto=true`; the server allows one per card per tenant-local day (`insight_binding.auto_replan_on`) and answers a second with an `auto_replan` error. Old runs are pruned to 30 per card on every run, so there is no nightly job.
+- **Open in chat (3.3)**: `POST /cards/{id}/insight/chat` makes a chat session whose first assistant turn is the card's question, last answer, risks and steps (with each SQL); Beacon loads it into the panel. Live: a follow-up ("which suppliers account for the late arrivals?") went straight to dv_receipt_due for warehouse 02 on 15 Oct.
+- **`create_insight_card` (3.4)**: an assistant tool (chat, write) that adds the card with `auto_plan`; Beacon plans it the first time it shows it, and the flag is cleared when planning starts. Live: "keep an eye on whether putaway is keeping up in warehouse 01" made the card, which planned 2 steps on dv_putaway_backlog / dv_receipt_due and answered unknown (no putaway levels set).
+- **Daily token cap (3.5)**: `tenants.insight_daily_tokens` (PUT /api/v1/tenants/{id}; null = none), counted as input + output tokens of the tenant's insight runs since local midnight. Over it a refresh serves the cached answer marked `cap_note` (Beacon: "Allowance used") or an error when there is none, and planning is refused. On 18 Oct this PC's runs had used about 197k tokens, nearly all of it planning runs on the provider's model.
+- **`same_weekday_4w` baseline (3.6)**: `GET /values?compare=same_weekday_4w` adds `baseline`, `baseline_weeks`, `baseline_series` and `delta_baseline`: the same window shifted back one to four whole weeks (same weekday, same elapsed point), averaged over the weeks with data; ungrouped metrics only. Live: 296 receipts due on Thu 15 Oct against 245.75 over the four Thursdays before (+20.4%).
+- Also: SQL step floats are rounded like metric values.
+
 ---
 
 ## Spec review — amendments this plan assumes
@@ -117,12 +127,12 @@ Beacon
 
 ## Phase 3 — Operation
 
-- [ ] **3.1 Run history** in the ⋯ menu (`GET …/runs`).
-- [ ] **3.2 Daily auto re-plan** (one per card per day, on board open after a catalogue failure, A13); nightly cleanup to 30 runs per card in the existing nightly loop pattern.
-- [ ] **3.3 Open in chat**: a chat session seeded with the card's question, last result and step summaries.
-- [ ] **3.4 `create_insight_card`** assistant tool (write, offered to chat): creates the card and starts the planning run; the chat shows the card when the plan is saved.
-- [ ] **3.5 Daily token cap per tenant**: a `Tenant.insight_daily_tokens` column (null = no cap), summed from `insight_runs.usage` for the tenant's day; over the cap, runs return the cached answer with a note.
-- [ ] **3.6 `same_weekday_4w` baseline** in `compute_values` (`baseline`, `baseline_series`).
+- [x] **3.1 Run history** in the ⋯ menu (`GET …/runs`).
+- [x] **3.2 Daily auto re-plan** (one per card per day, on board open after a catalogue failure, A13); nightly cleanup to 30 runs per card in the existing nightly loop pattern.
+- [x] **3.3 Open in chat**: a chat session seeded with the card's question, last result and step summaries.
+- [x] **3.4 `create_insight_card`** assistant tool (write, offered to chat): creates the card and starts the planning run; the chat shows the card when the plan is saved.
+- [x] **3.5 Daily token cap per tenant**: a `Tenant.insight_daily_tokens` column (null = no cap), summed from `insight_runs.usage` for the tenant's day; over the cap, runs return the cached answer with a note.
+- [x] **3.6 `same_weekday_4w` baseline** in `compute_values` (`baseline`, `baseline_series`).
 
 ## Acceptance (the spec's, with these notes)
 

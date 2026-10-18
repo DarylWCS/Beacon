@@ -201,6 +201,8 @@ async def update_tenant(tenant_id: int, data: TenantUpdate, db: AsyncSession = D
     enabled_changed = changes.get("enabled") is not None and changes["enabled"] != tenant.enabled
     if changes.get("enabled") is not None:
         tenant.enabled = changes["enabled"]
+    if "insight_daily_tokens" in changes:
+        tenant.insight_daily_tokens = changes["insight_daily_tokens"]
     await db.commit()
     if enabled_changed:            # a disabled tenant's readers must stop reading at once
         await sync_tenant_readers(db, ch_admin)

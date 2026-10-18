@@ -223,8 +223,11 @@ async def compute_values(db: AsyncSession, ch, metric: str, window: str, bucket:
         raise HTTPException(422, str(e))
     if group_by is not None and not group_by.strip():
         raise HTTPException(422, "group_by must be a non-empty field name")
-    if compare not in (None, "", "none", "last_year"):
-        raise HTTPException(422, "compare must be last_year or none")
+    if compare not in (None, "", "none", "last_year", BASELINE_COMPARE):
+        raise HTTPException(422, f"compare must be last_year, {BASELINE_COMPARE} or none")
+    if compare == BASELINE_COMPARE and group_by is not None:
+        raise HTTPException(422, f"compare={BASELINE_COMPARE} is for a metric read whole, "
+                                 f"not split by {group_by}")
     if group_series and group_by is None:
         raise HTTPException(422, "group_series needs group_by")
     if stack and group_by is None:
@@ -299,7 +302,7 @@ async def _evaluate(m: Metric, accs: list[Accumulator], ch, *, span, bkt, n, win
         return {**common, **await _grouped(m, by_id, ch, bounds, column, cache, flt, tenant)}
     with_ly = compare == "last_year" or (compare in (None, "") and bool(m.compare_last_year))
     return {**common, **await _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt,
-                                      tenant)}
+                                      tenant, baseline=compare == BASELINE_COMPARE)}
 
 
 def parse_target(raw: str | None) -> tuple | None:
@@ -521,7 +524,45 @@ async def _grouped_series(m, by_id, ch, bounds, bkt, n, column, cache, flt, tena
             "latest_bucket": latest.isoformat() if latest else None}
 
 
-async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, tenant):
+BASELINE_COMPARE = "same_weekday_4w"
+BASELINE_WEEKS = 4
+
+
+async def _baseline(m, by_id, ch, bounds, bkt, n, cache, flt, tenant) -> dict:
+    """"Normal" for this point: the same window on the same weekday in each of the last
+    four weeks -- shifted by whole weeks, so it ends at the same time of day and covers
+    the same elapsed part of a partial bucket -- averaged over the weeks that have data.
+    `baseline_series` is the same, bucket by bucket."""
+    values: list[float] = []
+    per_bucket: list[list[float]] = [[] for _ in range(n)]
+    for k in range(1, BASELINE_WEEKS + 1):
+        shift = timedelta(days=7 * k)
+        start, end = bounds.cur_start - shift, bounds.cur_end - shift
+        totals, series, any_rows = {}, {}, False
+        for aid, acc in by_id.items():
+            view, snap = view_of(acc), acc.is_snapshot
+            totals[aid] = first_scalar(await _run(ch, build_total_sql(
+                view, acc.type, start, end, is_snapshot=snap, cache=cache, filters=flt, tenant=tenant)))
+            rows = await _run(ch, build_series_sql(view, acc.type, bkt, start, end, is_snapshot=snap,
+                                                   cache=cache, filters=flt, tenant=tenant))
+            series[aid] = to_spark(rows, n)
+            any_rows = any_rows or any(to_has_data(rows, n))
+        if not any_rows:
+            continue                      # a week with no data is not a week of zeros
+        v = evaluate(m.formula, totals)
+        if v is not None:
+            values.append(v)
+        for i in range(n):
+            b = evaluate(m.formula, {aid: series[aid][i] for aid in by_id})
+            if b is not None:
+                per_bucket[i].append(b)
+    baseline = sum(values) / len(values) if values else None
+    return {"baseline": baseline, "baseline_weeks": len(values),
+            "baseline_series": [sum(b) / len(b) if b else None for b in per_bucket]}
+
+
+async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, tenant,
+                  baseline: bool = False):
     cur, prev, ly = {}, {}, {}
     series: dict[str, list[float]] = {}
     series_ly: dict[str, list[float]] = {}
@@ -590,4 +631,15 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
         out["value_ly"] = value_ly
         out["delta_yoy"] = pct_change(value, value_ly)
         out["series_ly"] = [s if s is not None else 0.0 for s in spark_ly]
+    if baseline:
+        try:
+            base = await _baseline(m, by_id, ch, bounds, bkt, n, cache, flt, tenant)
+        except FormulaError as e:
+            raise HTTPException(500, f"Invalid metric formula: {e}")
+        except MetricSqlError as e:
+            raise HTTPException(500, f"Invalid accumulator definition: {e}")
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(503, f"ClickHouse query failed: {e}")
+        out.update(base)
+        out["delta_baseline"] = pct_change(value, base["baseline"])
     return out

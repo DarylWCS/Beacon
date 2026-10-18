@@ -84,8 +84,38 @@ def is_fresh(run: InsightRun | None, max_age_s: int) -> bool:
     return max_age_s == 0 or _age_s(run) < max_age_s
 
 
-def _result_event(run: InsightRun, stale: bool) -> Event:
-    return Event("result", {**(run.result or {}), "stale": stale})
+def _result_event(run: InsightRun, stale: bool, note: str | None = None) -> Event:
+    data = {**(run.result or {}), "stale": stale}
+    if note:
+        data["cap_note"] = note
+    return Event("result", data)
+
+
+# ----------------------------------------------------------------- the daily cap
+
+async def tokens_today(db, tenant_id: int, tz: str) -> int:
+    """Model tokens (input + output) the tenant's insight runs used since local midnight."""
+    from zoneinfo import ZoneInfo
+    start = datetime.now(ZoneInfo(tz)).replace(hour=0, minute=0, second=0, microsecond=0)
+    rows = (await db.execute(select(InsightRun.usage).where(
+        InsightRun.tenant_id == tenant_id,
+        InsightRun.started_at >= start.astimezone(timezone.utc)))).scalars().all()
+    return sum(int((u or {}).get("input_tokens", 0)) + int((u or {}).get("output_tokens", 0))
+               for u in rows)
+
+
+async def over_cap(db, scope) -> str | None:
+    """A sentence when the tenant has used its daily allowance, else None."""
+    from app.models.tenant import Tenant
+    tenant = await db.get(Tenant, scope.tenant_id)
+    cap = getattr(tenant, "insight_daily_tokens", None) if tenant else None
+    if cap is None:
+        return None
+    used = await tokens_today(db, scope.tenant_id, scope.tz)
+    if used < cap:
+        return None
+    return (f"Today's AI question allowance is used ({used:,} of {cap:,} tokens); "
+            f"answers refresh again after midnight.")
 
 
 # ----------------------------------------------------------------- run
@@ -112,6 +142,14 @@ async def run_card(db, card: Card, *, scope, as_of: date | None, variables: dict
                     yield _result_event(cached, stale=False)
                     yield Event("done", {"cached": True})
                     return
+            capped = await over_cap(db, scope)
+            if capped:
+                if cached is not None:
+                    yield _result_event(cached, stale=True, note=capped)
+                else:
+                    yield Event.error("cap", capped)
+                yield Event("done", {"cached": cached is not None})
+                return
             async with locks.tenant_slot(scope.tenant_id):
                 async for ev in _run_locked(db, card, scope=scope, as_of=as_of,
                                             variables=variables, today=today, ch=ch,
@@ -238,11 +276,28 @@ def question_turn(question: str) -> str:
 
 async def plan_card(db, card: Card, *, owner: str, provider, effort: str, ch_ai,
                     analyst_provider, scope, as_of, variables, today,
-                    session_factory=None) -> AsyncIterator[Event]:
+                    session_factory=None, auto: bool = False) -> AsyncIterator[Event]:
     """The planning run, then the first run of the saved plan. Yields the planner's
-    trace (step / text / sql / plan) and the run's events."""
+    trace (step / text / sql / plan) and the run's events. `auto` is the board's own
+    re-plan after a failed plan: at most once per card per tenant-local day."""
     binding = dict(card.insight_binding or {})
     before = int(((binding.get("plan") or {}).get("version")) or 0)
+    if auto:
+        if binding.get("auto_replan_on") == today.isoformat():
+            yield Event.error("auto_replan", "This card was already re-planned automatically "
+                                             "today; choose Re-plan to try again.")
+            yield Event("done", {})
+            return
+        binding["auto_replan_on"] = today.isoformat()
+    if binding.get("auto_plan") or auto:
+        binding["auto_plan"] = False
+        card.insight_binding = binding
+        await db.commit()
+    capped = await over_cap(db, scope)
+    if capped:
+        yield Event.error("cap", capped)
+        yield Event("done", {})
+        return
     try:
         async with locks.card_lock(card.id):
             run = InsightRun(card_id=card.id, kind="plan", tenant_id=scope.tenant_id,
@@ -309,3 +364,58 @@ async def prune_runs(db, card_id: str, keep: int = KEEP_RUNS) -> int:
     if ids:
         await db.commit()
     return len(ids)
+
+
+# ----------------------------------------------------------------- open in chat
+
+def chat_handoff(card: Card, run: InsightRun | None) -> tuple[str, str]:
+    """(the user turn, the assistant turn) that open a chat about a card's last answer.
+    The assistant turn carries the answer and what was checked -- with each SQL step's
+    query -- so a follow-up question starts from the same facts."""
+    binding = card.insight_binding or {}
+    user = f"Open the AI question card \u201c{card.title}\u201d in chat."
+    result = (run.result if run else None) or (card.data if isinstance(card.data, dict) else {}) or {}
+    lines = [f"This is the card \u201c{card.title}\u201d. Its question: {binding.get('question', '')}"]
+    if result.get("headline"):
+        lines.append(f"\nLast answer ({result.get('status', 'unknown')}, as of {result.get('as_of', '?')}): "
+                     f"{result['headline']}")
+        for f in result.get("findings") or []:
+            lines.append(f"- {f.get('text', '')}")
+        for r in result.get("risks") or []:
+            lines.append(f"- Risk ({r.get('severity')}): {r.get('text', '')}")
+    else:
+        lines.append("\nIt has no answer yet.")
+    steps = (run.step_results if run else None) or []
+    plan_steps = {s["id"]: s for s in ((binding.get("plan") or {}).get("steps") or [])}
+    if steps or plan_steps:
+        lines.append("\nWhat it checks:")
+        for sid, ps in plan_steps.items():
+            sr = next((x for x in steps if x.get("id") == sid), {})
+            desc = f"- {sid}: {ps.get('purpose', '')}"
+            if sr:
+                desc += f" ({sr.get('row_count', 0)} rows{', failed: ' + sr['error'] if sr.get('error') else ''})"
+            if ps.get("kind") == "metric":
+                desc += f" -- metric {ps.get('metric_id')} over {ps.get('window')}"
+            lines.append(desc)
+            if ps.get("kind") == "sql":
+                lines.append("  " + " ".join(ps.get("sql", "").split()))
+    lines.append("\nAsk me about any of it, or ask for a card that shows one of these steps.")
+    return user, "\n".join(lines)
+
+
+async def open_in_chat(db, card: Card, owner: str) -> str:
+    """A chat session seeded with the card's last answer; returns its id."""
+    from app.ai.agent import append_message
+    from app.models.ai_chat import ChatSession
+    run = (await db.execute(
+        select(InsightRun).where(InsightRun.card_id == card.id, InsightRun.kind == "run",
+                                 InsightRun.status == "ok")
+        .order_by(InsightRun.started_at.desc()).limit(1))).scalar_one_or_none()
+    user, assistant = chat_handoff(card, run)
+    session = ChatSession(owner=owner, board_id=card.board_id, title=card.title[:200])
+    db.add(session)
+    await db.flush()
+    await append_message(db, session.id, "user", [{"type": "text", "text": user}])
+    await append_message(db, session.id, "assistant", [{"type": "text", "text": assistant}])
+    await db.commit()
+    return session.id

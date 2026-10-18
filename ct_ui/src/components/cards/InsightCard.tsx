@@ -90,6 +90,7 @@ export function InsightCard({
           {result.computed_at && ` · ${clockTime(result.computed_at)}`}
         </span>
         {running && <span className="insight-updating">Updating…</span>}
+        {!running && result.cap_note && <span className="insight-updating" title={result.cap_note}>Allowance used</span>}
         {!running && onRefresh && <button type="button" className="insight-link" onClick={onRefresh}>Refresh</button>}
       </div>
       {error && (

@@ -411,6 +411,15 @@ async def test_the_questions_board_is_made_once_with_planned_cards(seeded, clien
         assert all("{tenant:UInt16}" in s["sql"] for s in b["plan"]["steps"] if s["kind"] == "sql")
     again = await client.post("/api/v1/boards/questions")
     assert again.json()["id"] == r.json()["id"]
+    refreshed = await client.post("/api/v1/boards/questions?refresh=true")
+    versions = [c["insight_binding"]["plan"]["version"] for c in refreshed.json()["cards"]]
+    assert all(v >= 3 for v in versions)            # seed version 2, bumped past it
+
+
+async def test_the_worked_examples_are_seeded_once(db_session):
+    from app.ai.insight.seed_cards import EXAMPLES, seed_examples
+    assert await seed_examples(db_session) == len(EXAMPLES)
+    assert await seed_examples(db_session) == 0
 
 
 def test_the_analyst_is_told_what_a_metric_step_was_filtered_to():

@@ -1053,7 +1053,10 @@ FROM
 );
 
 -- dv_shipment_due -- one row per planned shipment and ship date: lines and units
--- released, shipped, scratched and still open. is_closed: every released unit shipped.
+-- released, shipped and not (yet) shipped. lines_open / is_closed: a line with units
+-- released and not shipped. On the ship date that is work still to do; once the day
+-- is over it is a short-ship or scratch, not a late shipment -- CSnx has no
+-- shipment-complete status or ship time here to tell lateness from a short.
 -- carrier_cutoff_min (minutes after midnight) is the carrier_cutoff parameter for the
 -- shipment's carrier, else for every carrier; NULL when not set. CSnx's scheduled ship
 -- time is 00:00 on every line, so the ship date is the deadline until it is filled.
@@ -1066,7 +1069,7 @@ SELECT
     released_units - shipped_units                                    AS remaining_units,
     lines_open,
     if(released_units > 0, round(100 * shipped_units / released_units, 1), NULL) AS pct_shipped,
-    toUInt8(released_units <= shipped_units)                          AS is_closed,
+    toUInt8(lines_open = 0)                                           AS is_closed,
     carrier_cutoff_min,
     1                                                                 AS shipment_count
 FROM

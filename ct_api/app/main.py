@@ -221,6 +221,14 @@ async def lifespan(app: FastAPI):
         logging.getLogger("ct_api").exception("budget activity seed failed (non-fatal)")
 
     try:
+        from app.ai.insight.seed_cards import seed_examples
+        async with async_session() as session:
+            await seed_examples(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("AI question example seed failed (non-fatal)")
+
+    try:
         from app.parameters.sync import seed_parameters
         async with async_session() as session:
             await seed_parameters(session)

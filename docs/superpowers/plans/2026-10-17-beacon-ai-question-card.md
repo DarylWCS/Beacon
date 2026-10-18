@@ -56,9 +56,9 @@
 ## Phase 0 — Decisions and set-up
 
 - [ ] **0.1 Plan metrics (A6).** Create `plan_pick_shippers_m` ("Planned picks", formula `plan_pick_shippers`) and `plan_pick_units_m`, 1d, breakdowns facility / warehouse / section / ordertype, through the API.
-- [ ] **0.2 Thresholds (A7).** Values needed from you for: `picking_pct_compl` (e.g. red < 80, amber < 95 by the end of the day), `scratch_pct`, `arrived_on_time_pct`, `received_pallets_pct_of_plan`. Without them the cards say "No target", by design.
-- [ ] **0.3 Analyst model (A18).** Default the analyst to Sonnet 5.5 (`claude-sonnet-5-5`) or keep the provider's model?
-- [ ] **0.4 Tenant filter on SQL steps (A4).** Confirm the `{tenant:UInt16}` rule for this card only.
+- [x] **0.2 Thresholds (A7).** Set 2026-10-18 through the API: `scratch_pct` red `> 0.1`, green `<= 0.1`; `arrived_on_time_pct` red `< 95`, green `>= 95` (both red over the last 30 days: 0.14% and 26%). `picking_pct_compl` and `received_pallets_pct_of_plan` have **no threshold yet, on purpose**: where they should be depends on the time of day, so they need a time-phased target (where we should be by now), which is a separate change. Until then the cards judge picking and receiving only by scratches, arrivals and any other step with a RAG, and say so.
+- [x] **0.3 Analyst model (A18).** Sonnet 5.5: `ai_insight_analyst_model` defaults to `claude-sonnet-5-5`; the planner keeps the provider's model.
+- [x] **0.4 Tenant filter on SQL steps (A4).** Confirmed: the `{tenant:UInt16}` rule, for this card only.
 
 ## Phase 1 — The card
 
@@ -87,7 +87,7 @@ Beacon
 
 ## Phase 2 — The data pack
 
-- [ ] **2.1 Parameters.** `ct_config.parameters` (tenant, facility nullable, carrier nullable, key, value, unit, effective_from) with CRUD in ct-config, pushed to `ct_plan.parameter_values` on the budgets path (`app/budgets/sync.py` pattern), read through `ct_reporting.dv_parameter`. Keys as the spec. Decision 2.1a: `arrival_tolerance_min` as a parameter, or the source's own `tolerance_minutes_early/late` columns per booking?
+- [ ] **2.1 Parameters.** `ct_config.parameters` (tenant, facility nullable, carrier nullable, key, value, unit, effective_from) with CRUD in ct-config, pushed to `ct_plan.parameter_values` on the budgets path (`app/budgets/sync.py` pattern), read through `ct_reporting.dv_parameter`. Keys as the spec. Decision 2.1a (answered "yes"; read as the parameter, to confirm when Phase 2 starts): `arrival_tolerance_min` as a parameter replacing the literal 30; the source's `tolerance_minutes_early/late` columns per booking are the alternative.
 - [ ] **2.2 Status views** (step 40, `tenant_id` first): `dv_open_assignment` (joins `dv_assignment` for `work_type`, since `dv_assignment_line` lacks it), `dv_shipment_due` (`header_sched_ship_time` parsed to a timestamp; door from the shipment header if catalogued, else omitted), `dv_receipt_due`, `dv_putaway_backlog` (from `dv_task`, `task_type_code = 'P'`, `is_open`). Breach flags as columns. Edit step 40 by anchoring on `^CREATE OR REPLACE VIEW`, `git diff --stat` after.
 - [ ] **2.3 Measures and metrics** with facility / warehouse breakdowns and thresholds. Reuse what exists: `pick_rate`, `units_per_hour` (not new `kv_pick_rate`), `scratched_shippers` / `scratch_pct` (for `kv_scratched_lines`), `arrived_on_time_pct`. New: picks today per facility (`picks_shippers` needs a facility breakdown), `active_pickers`, `receipts_late_arrival`, `receipt_variance_pct`, `putaway_backlog_pallets`, `putaway_oldest_min`, `shipments_due`, `shipments_late`, `shipments_at_risk`, `on_time_ship_pct`.
 - [ ] **2.4 Catalogue (A16).** Domains on the new views; glossary terms; one verified `AiQueryExample` per example question; `ai_catalog_bootstrap.py --only ct_reporting`.
@@ -110,7 +110,7 @@ Beacon
 
 - **Query cards stay unscoped by tenant** (A4 fixes this card only). Worth its own change before a second tenant.
 - **One worker assumed** for the per-tenant cap and the nightly loop.
-- **Thresholds are the product.** Without 0.2 the cards are correct but grey; Phase 2's measures without thresholds do not change that.
+- **Thresholds are the product.** Only scratch and arrival have them (0.2); picking and receiving progress wait for the time-phased target change, so a picking card's status rests on scratches until then; Phase 2's measures without thresholds do not change that.
 - **Data reach.** Most operational tables hold facility 1 only today, so "across all the DCs" answers about one DC until facilities 2 and 3 arrive in the other tables. Hourly pallet facts need the pallet audit feed (built 17 Oct, data until 17 Oct).
 - **Cold Cloud.** An idle ClickHouse Cloud service takes over a minute to wake, longer than the 10 s step and 60 s run budgets (A11). The first open after an idle spell fails its steps; the card keeps its last answer and says so, and the next refresh succeeds. If that is too often, a wake-up `SELECT 1` before the steps, with its own 90 s budget, is a small addition.
 - **Cost.** Planner runs are a few chat turns each; the analyst is one call per card per refresh per scope. 0.3 and 3.5 bound it.

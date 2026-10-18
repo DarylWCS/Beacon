@@ -42,8 +42,8 @@ async def _board_params(ctx: ToolContext, sql: str, board: Board | None) -> dict
     from app.metrics.window import local_now
 
     as_of, values = saved_values(board.variables if board else None)
-    today = local_now(await tenant_tz(ctx.db)).date()
-    return board_query_params(sql, as_of, values, today, tenant=await _tenant_of(ctx))
+    now = local_now(await tenant_tz(ctx.db))
+    return board_query_params(sql, as_of, values, now.date(), tenant=await _tenant_of(ctx), now=now)
 
 
 async def _tenant_of(ctx: ToolContext) -> int | None:

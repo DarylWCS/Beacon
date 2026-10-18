@@ -320,3 +320,57 @@ terms:
     definition: The agreed service commitment a shipment or receipt is measured against.
     see_also: [cycle time]
     confidence: high
+
+  # ------------------------------------------- operations words (AI question card, plan 2.4)
+  - term: DC
+    expansion: Distribution centre (a facility)
+    definition: >-
+      A manager's word for a facility (`facility_code`, `facl`). "Across all the DCs"
+      means grouped by facility; a warehouse (`whse`) is a part of a DC.
+    see_also: [facl, whse]
+    confidence: medium
+
+  - term: inbound
+    expansion: Receiving and putaway
+    definition: >-
+      Trucks arriving against bookings, receipts (PRs) received against what was
+      expected, and the putaway of the received pallets. Status views:
+      ct_reporting.dv_receipt_due and dv_putaway_backlog.
+    see_also: [PR, putaway]
+    confidence: medium
+
+  - term: loading
+    expansion: Shipping progress
+    definition: >-
+      Planned shipments being picked, staged, loaded and shipped for their ship date.
+      Status view: ct_reporting.dv_shipment_due (lines and units released, shipped and
+      still open per shipment).
+    see_also: [late shipment]
+    confidence: low
+
+  - term: late shipment
+    expansion: A shipment that left after its deadline
+    definition: >-
+      Not answerable from the replicated data yet: CSnx's scheduled ship time is 00:00
+      on every plan line and there is no shipment-complete status or actual ship time
+      here. A line in dv_shipment_due still open after its ship date is a short-ship or
+      scratch (see scratch_pct), not a late shipment. Say so rather than calling it late.
+    see_also: [loading, at risk]
+    confidence: medium
+
+  - term: at risk
+    expansion: A shipment that may not close in time
+    definition: >-
+      A shipment due today with lines still open when the time left before the
+      carrier cut-off or shift end (parameters) is short for the lines remaining.
+      Without those parameters it cannot be judged, and an answer should say so.
+    see_also: [late shipment]
+    confidence: low
+
+  - term: parameter
+    expansion: An operating setting
+    definition: >-
+      Shift times, tolerances, carrier cut-offs and amber / red levels keyed in
+      ct-config Parameters (ct_reporting.dv_parameter). The status views carry the
+      value each row was judged by; NULL means nobody has set it.
+    confidence: high

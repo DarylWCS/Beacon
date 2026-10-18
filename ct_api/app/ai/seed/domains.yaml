@@ -28,6 +28,11 @@ patterns:
   - ["*sourcing*", outbound]
   - ["*order*", outbound]
 
+  # --- AI question card status views (plan 2.4); before *task* / *assign*
+  - ["*putaway*", inbound]
+  - ["*open_assignment*", outbound]
+  - ["*parameter*", master]
+
   # --- labour: work, people, standards
   - ["*task*", labour]
   - ["perform_a_pick*", labour]

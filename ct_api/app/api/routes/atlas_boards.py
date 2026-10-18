@@ -170,19 +170,43 @@ QUESTIONS_BOARD = "Operations questions"
 
 
 @router.post("/boards/questions", response_model=BoardResponse)
-async def create_questions_board(db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+async def create_questions_board(refresh: bool = False, db: AsyncSession = Depends(get_db),
+                                 owner: str = Depends(current_user)):
     """The "Operations questions" board: the AI question card's three example questions,
     with hand-written plans (app/ai/insight/seed_cards.py), so it needs no model call to
     plan. A metric step whose metric does not exist is left out, and a card left with no
-    step is skipped. Made once; asking again returns the board that is there."""
+    step is skipped. Made once; asking again returns the board that is there --
+    `refresh=true` gives its seeded example cards (key ai_question, matched by question)
+    the current hand-written plans as a new plan version."""
     from app.ai.insight.seed_cards import QUESTION_CARDS
     from app.models.metric import Metric
+
+    metrics = set((await db.execute(select(Metric.id))).scalars().all())
+
+    def plan_of(spec: dict) -> dict:
+        plan = copy.deepcopy(spec["plan"])
+        plan["steps"] = [s for s in plan["steps"] if s["kind"] == "sql" or s["metric_id"] in metrics]
+        return plan
 
     existing = (await db.execute(select(Board).options(selectinload(Board.cards))
                                  .where(Board.owner == owner, Board.name == QUESTIONS_BOARD))).scalar_one_or_none()
     if existing:
+        if refresh:
+            by_question = {s["question"]: s for s in QUESTION_CARDS}
+            for card in existing.cards:
+                if card.key != "ai_question":      # only the seeded examples, never a user's card
+                    continue
+                spec = by_question.get((card.insight_binding or {}).get("question"))
+                if spec is None:
+                    continue
+                plan = plan_of(spec)
+                old = int(((card.insight_binding.get("plan") or {}).get("version")) or 0)
+                plan["version"] = max(old + 1, int(plan.get("version") or 1))
+                card.insight_binding = {**card.insight_binding, "plan": plan, "plan_status": "ok",
+                                        "plan_error": None}
+            await db.commit()
+            await db.refresh(existing, ["cards"])
         return existing
-    metrics = set((await db.execute(select(Metric.id))).scalars().all())
     max_pos = await db.scalar(select(func.max(Board.position)).where(Board.owner == owner))
     board = Board(name=QUESTIONS_BOARD, icon="sparkles", owner=owner,
                   position=(max_pos + 1) if max_pos is not None else 0)
@@ -190,9 +214,7 @@ async def create_questions_board(db: AsyncSession = Depends(get_db), owner: str 
     await db.flush()
     pos = 0
     for spec in QUESTION_CARDS:
-        plan = copy.deepcopy(spec["plan"])
-        plan["steps"] = [s for s in plan["steps"]
-                         if s["kind"] == "sql" or s["metric_id"] in metrics]
+        plan = plan_of(spec)
         if not plan["steps"]:
             continue
         db.add(Card(board_id=board.id, key="ai_question", type="insight", title=spec["title"],
@@ -378,15 +400,17 @@ async def run_card_query(card_id: str, as_of: date | None = None,
     from app.metrics.window import local_now
 
     try:
-        today = local_now(await tenant_tz(db)).date()
+        now = local_now(await tenant_tz(db))
     except ZoneError as e:
         raise HTTPException(500, f"Tenant time zone: {e}")
+    today = now.date()
     from app.tenancy import scope_for
     try:
         tenant = (await scope_for(db, owner)).tenant_id
     except HTTPException:
         tenant = None
-    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today, tenant=tenant)
+    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today, tenant=tenant,
+                                now=now)
 
     card_type = card.type
     await db.close()

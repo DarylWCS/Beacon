@@ -19,6 +19,7 @@ import { BudgetEditPage } from './pages/budgets/BudgetEditPage';
 import { BudgetUploadPage } from './pages/budgets/BudgetUploadPage';
 import { ActivityListPage } from './pages/budgets/ActivityListPage';
 import { ActivityEditPage } from './pages/budgets/ActivityEditPage';
+import { ParametersPage } from './pages/parameters/ParametersPage';
 import { TagListPage } from './pages/tags/TagListPage';
 import { TagCreatePage } from './pages/tags/TagCreatePage';
 import { TagEditPage } from './pages/tags/TagEditPage';
@@ -56,6 +57,7 @@ export default function App() {
           <Route path="budgets/activities" element={<ActivityListPage />} />
           <Route path="budgets/activities/:code" element={<ActivityEditPage />} />
           <Route path="budgets/:id" element={<BudgetEditPage />} />
+          <Route path="parameters" element={<ParametersPage />} />
           <Route path="reports" element={<ReportListPage />} />
           <Route path="reports/new" element={<ReportCreatePage />} />
           <Route path="reports/:id" element={<ReportEditPage />} />

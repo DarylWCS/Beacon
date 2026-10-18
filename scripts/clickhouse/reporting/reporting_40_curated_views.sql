@@ -515,6 +515,28 @@ LEFT JOIN ship_pack AS s
     AND s.item_owner = l.item_owner
     AND s.item_code  = l.item_code;
 
+-- dv_parameter -- operating parameters in force today, one row per tenant, facility,
+-- carrier and key ('' = every facility / carrier). Keyed in ct-config Parameters;
+-- ct_plan.parameter_values is ct-api's copy. Views read them through param_dict (step 20).
+CREATE OR REPLACE VIEW ct_reporting.dv_parameter
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    tenant_id,
+    facility_code,
+    carrier_code,
+    key,
+    argMax(v, eff)                     AS value,
+    argMax(n, eff)                     AS value_num,
+    any(u)                             AS unit,
+    max(eff)                           AS effective_from
+FROM (
+    SELECT tenant_id, facility_code, carrier_code, key, value AS v, value_num AS n,
+           unit AS u, effective_from AS eff
+    FROM ct_plan.parameter_values FINAL
+    WHERE is_deleted = 0 AND effective_from <= today()
+)
+GROUP BY tenant_id, facility_code, carrier_code, key;
+
 -- dv_booking — one row per inbound booking. Feeds planned-receiving and
 -- arrived-on-time detail (M-032, M-069).
 CREATE OR REPLACE VIEW ct_reporting.dv_booking
@@ -539,14 +561,19 @@ SELECT
     1                            AS booking_count,
     toUInt8(t.truck_arrive_date IS NOT NULL
         AND t.truck_arrive_date > toDate('1970-01-01')) AS is_arrived,
-    -- M-069 (2026-10-16): arrived within 30 minutes either side of the
-    -- scheduled time. 30 is a literal until the parameters table exists.
+    -- M-069: arrived within the arrival tolerance either side of the scheduled time.
+    -- The tolerance is the parameter arrival_tolerance_min (seeded at 30, the literal
+    -- this used to be); 30 still stands in if the parameter is deleted.
     toUInt8(t.truck_arrive_date > toDate('1970-01-01')
         AND abs(dateDiff('minute',
             parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
                 replaceAll(ifNull(t.schedule_time, ''), '.', ':'))),
             parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',
-                replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':'))))) <= 30) AS is_on_time,
+                replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':')))))
+            <= coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num',
+                            tuple(t.tenant_id, t.facl, '', 'arrival_tolerance_min')),
+                        dictGetOrNull('ct_reporting.param_dict', 'value_num',
+                            tuple(t.tenant_id, '', '', 'arrival_tolerance_min')), 30)) AS is_on_time,
     parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
         replaceAll(t.maint_time, '.', ':')))         AS as_at
 FROM ct_master.v_scwt_booking AS t;
@@ -959,3 +986,174 @@ LEFT JOIN ct_master.v_location AS loc
     AND loc.loc_facl  = t.loc_facl
     AND loc.loc_whse  = t.loc_whse
     AND loc.location  = t.location;
+
+-- ============================================================================
+-- Status views (AI question card plan 2.2). Each row is a thing that can be late or
+-- behind, with the comparison already made and the parameters it was judged by, so an
+-- AI question step -- or a person -- is a plain SELECT with a WHERE. Time-relative
+-- flags ("late now") are left to the query, which knows the board's Date: compare with
+-- {date:Date} / {now:DateTime}.
+-- ============================================================================
+
+-- dv_receipt_due -- one row per receipt (PR): scheduled vs arrived, expected vs received.
+-- is_late_arrival: arrived later than the arrival tolerance after the schedule.
+-- variance_rag: a completed receipt judged by receipt_variance_amber_pct / _red_pct;
+-- '' while those are not set or the receipt is not complete. CSnx writes 1980-01-01
+-- for a truck that has not arrived.
+CREATE OR REPLACE VIEW ct_reporting.dv_receipt_due
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    tenant_id, company_code, facility_code, warehouse_code, receipt_no,
+    booking_id, trader_code, status_code, scheduled_date, scheduled_ts, arrived_ts,
+    expected_qty, received_qty, planned_pallets, received_pallets, line_count,
+    toUInt8(arrived_ts IS NOT NULL)                                AS is_arrived,
+    toUInt8(status_code = 'C')                                     AS is_complete,
+    if(arrived_ts IS NULL OR scheduled_ts IS NULL, NULL,
+       dateDiff('minute', scheduled_ts, arrived_ts))               AS minutes_late,
+    arrival_tolerance_min,
+    toUInt8(arrived_ts IS NOT NULL AND scheduled_ts IS NOT NULL AND arrival_tolerance_min IS NOT NULL
+            AND dateDiff('minute', scheduled_ts, arrived_ts) > arrival_tolerance_min) AS is_late_arrival,
+    if(expected_qty > 0, round(100 * (received_qty - expected_qty) / expected_qty, 1), NULL) AS variance_pct,
+    variance_amber_pct, variance_red_pct,
+    multiIf(status_code != 'C' OR expected_qty <= 0 OR variance_red_pct IS NULL, '',
+            abs(100 * (received_qty - expected_qty) / expected_qty) >= variance_red_pct, 'red',
+            variance_amber_pct IS NOT NULL
+              AND abs(100 * (received_qty - expected_qty) / expected_qty) >= variance_amber_pct, 'amber',
+            'green')                                               AS variance_rag,
+    1                                                              AS receipt_count
+FROM
+(
+    SELECT
+        l.tenant_id                                  AS tenant_id,
+        l.company_code                               AS company_code,
+        l.facility_code                              AS facility_code,
+        l.warehouse_code                             AS warehouse_code,
+        l.receipt_no                                 AS receipt_no,
+        any(l.header_booking_id)                     AS booking_id,
+        any(l.header_from_trader)                    AS trader_code,
+        any(l.header_status_code)                    AS status_code,
+        any(l.header_scheduled_date)                 AS scheduled_date,
+        any(l.header_scheduled_ts)                   AS scheduled_ts,
+        -- CSnx writes 1980-01-01 for "not arrived"
+        if(any(l.header_truck_arrived_ts) < toDateTime('1990-01-01 00:00:00'), NULL,
+           any(l.header_truck_arrived_ts))           AS arrived_ts,
+        sum(l.expected_qty)                          AS expected_qty,
+        sum(l.received_qty)                          AS received_qty,
+        sum(l.planned_pallets)                       AS planned_pallets,
+        sum(l.received_pallets_calc)                 AS received_pallets,
+        count()                                      AS line_count,
+        coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(l.tenant_id, l.facility_code, '', 'arrival_tolerance_min')),
+                 dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(l.tenant_id, '', '', 'arrival_tolerance_min')))      AS arrival_tolerance_min,
+        coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(l.tenant_id, l.facility_code, '', 'receipt_variance_amber_pct')),
+                 dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(l.tenant_id, '', '', 'receipt_variance_amber_pct'))) AS variance_amber_pct,
+        coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(l.tenant_id, l.facility_code, '', 'receipt_variance_red_pct')),
+                 dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(l.tenant_id, '', '', 'receipt_variance_red_pct')))   AS variance_red_pct
+    FROM ct_reporting.dv_receipt_line AS l
+    GROUP BY l.tenant_id, l.company_code, l.facility_code, l.warehouse_code, l.receipt_no
+);
+
+-- dv_shipment_due -- one row per planned shipment and ship date: lines and units
+-- released, shipped and not (yet) shipped. lines_open / is_closed: a line with units
+-- released and not shipped. On the ship date that is work still to do; once the day
+-- is over it is a short-ship or scratch, not a late shipment -- CSnx has no
+-- shipment-complete status or ship time here to tell lateness from a short.
+-- carrier_cutoff_min (minutes after midnight) is the carrier_cutoff parameter for the
+-- shipment's carrier, else for every carrier; NULL when not set. CSnx's scheduled ship
+-- time is 00:00 on every line, so the ship date is the deadline until it is filled.
+CREATE OR REPLACE VIEW ct_reporting.dv_shipment_due
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    tenant_id, company_code, facility_code, warehouse_code, plan_shipment, ship_date,
+    customer_code, route, carrier, status_code,
+    lines, lines_shipped, lines_scratched, released_units, shipped_units,
+    released_units - shipped_units                                    AS remaining_units,
+    lines_open,
+    if(released_units > 0, round(100 * shipped_units / released_units, 1), NULL) AS pct_shipped,
+    toUInt8(lines_open = 0)                                           AS is_closed,
+    carrier_cutoff_min,
+    1                                                                 AS shipment_count
+FROM
+(
+    SELECT
+        s.tenant_id                         AS tenant_id,
+        s.company_code                      AS company_code,
+        s.facility_code                     AS facility_code,
+        s.warehouse_code                    AS warehouse_code,
+        s.plan_shipment                     AS plan_shipment,
+        s.ship_date                         AS ship_date,
+        any(s.customer_code)                AS customer_code,
+        any(s.header_route)                 AS route,
+        any(s.header_carrier)               AS carrier,
+        any(s.header_shipment_status_code)  AS status_code,
+        count()                             AS lines,
+        countIf(s.released_units > 0 AND s.shipped_units >= s.released_units) AS lines_shipped,
+        countIf(s.is_scratched = 1)         AS lines_scratched,
+        countIf(s.released_units > s.shipped_units) AS lines_open,
+        sum(s.released_units)               AS released_units,
+        sum(s.shipped_units)                AS shipped_units,
+        coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(s.tenant_id, s.facility_code, any(s.header_carrier), 'carrier_cutoff')),
+                 dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(s.tenant_id, '', any(s.header_carrier), 'carrier_cutoff')),
+                 dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(s.tenant_id, s.facility_code, '', 'carrier_cutoff')),
+                 dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(s.tenant_id, '', '', 'carrier_cutoff'))) AS carrier_cutoff_min
+    FROM ct_reporting.dv_planned_shipment_line AS s
+    GROUP BY s.tenant_id, s.company_code, s.facility_code, s.warehouse_code, s.plan_shipment, s.ship_date
+);
+
+-- dv_putaway_backlog -- one row per open putaway task, with the age and backlog levels
+-- it is judged by (putaway_age_*_min, putaway_backlog_*; NULL when not set). The wait
+-- is dateDiff('minute', created_ts, {now:DateTime}) in the query.
+CREATE OR REPLACE VIEW ct_reporting.dv_putaway_backlog
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    t.tenant_id                  AS tenant_id,
+    t.company_code               AS company_code,
+    t.facility_code              AS facility_code,
+    t.warehouse_code             AS warehouse_code,
+    t.task_id                    AS task_id,
+    t.task_status_code           AS task_status_code,
+    t.item_owner                 AS item_owner,
+    t.item_code                  AS item_code,
+    t.from_location              AS from_location,
+    t.to_location                AS to_location,
+    t.employee_code              AS employee_code,
+    t.created_ts                 AS created_ts,
+    t.started_ts                 AS started_ts,
+    t.pallet_qty                 AS pallet_qty,
+    coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, t.facility_code, '', 'putaway_age_amber_min')),
+             dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, '', '', 'putaway_age_amber_min'))) AS age_amber_min,
+    coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, t.facility_code, '', 'putaway_age_red_min')),
+             dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, '', '', 'putaway_age_red_min'))) AS age_red_min,
+    coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, t.facility_code, '', 'putaway_backlog_amber')),
+             dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, '', '', 'putaway_backlog_amber'))) AS backlog_amber_pallets,
+    coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, t.facility_code, '', 'putaway_backlog_red')),
+             dictGetOrNull('ct_reporting.param_dict', 'value_num', tuple(t.tenant_id, '', '', 'putaway_backlog_red'))) AS backlog_red_pallets,
+    1                            AS task_count
+FROM ct_reporting.dv_task AS t
+WHERE t.task_type_code = 'P' AND t.is_open = 1;
+
+-- dv_open_assignment -- one row per assignment not yet complete (status U unstarted,
+-- A started). work_type is trimmed; SLT is selection picking. DYN assignments stay at A
+-- in CSnx, so a picking question filters work_type = 'SLT'.
+CREATE OR REPLACE VIEW ct_reporting.dv_open_assignment
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    a.tenant_id                  AS tenant_id,
+    a.company_code               AS company_code,
+    a.facility_code              AS facility_code,
+    a.warehouse_code             AS warehouse_code,
+    a.assignment_id              AS assignment_id,
+    trimRight(a.work_type)       AS work_type,
+    a.status_code                AS status_code,
+    toUInt8(a.status_code = 'A') AS is_started,
+    a.section_code               AS section_code,
+    a.employee_code              AS employee_code,
+    a.ship_date                  AS ship_date,
+    a.route                      AS route,
+    a.case_qty                   AS case_qty,
+    a.line_qty                   AS line_qty,
+    a.standard_minutes           AS standard_minutes,
+    a.assign_date                AS assign_date,
+    a.started_ts                 AS started_ts,
+    1                            AS assignment_count
+FROM ct_reporting.dv_assignment AS a
+WHERE a.status_code IN ('U', 'A');

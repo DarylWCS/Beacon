@@ -188,8 +188,13 @@ Decide what facts answer it, then build 1 to 8 steps. Prefer an existing metric
 step must return at most 50 rows and must compute the comparison itself: plan and
 actual and remaining, percent of plan, minutes late, a breach flag or a RAG value. The
 analyst that reads the results will not add numbers across rows. Use board
-placeholders so the plan follows the board. Every SQL step filters on its tables'
-tenant: `tenant_id = {tenant:UInt16}`. Run every SQL step with run_sql before saving.
+placeholders so the plan follows the board: {date:Date} is the board's day and
+{now:DateTime} the time it is now there (the end of that day when it is in the past),
+so "late" or "waiting too long" is a comparison with {now:DateTime}. Every SQL step
+filters on its tables' tenant: `tenant_id = {tenant:UInt16}`. Prefer the status views
+(dv_receipt_due, dv_shipment_due, dv_putaway_backlog, dv_open_assignment): they carry
+the comparison and the amber / red levels from the parameters. Run every SQL step with
+run_sql before saving.
 Name each step's purpose in one plain sentence. Then call save_plan. Do not answer the
 question yourself.
 

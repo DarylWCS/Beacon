@@ -12,6 +12,7 @@ from app.api.routes import (
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups, insight,
     values, connections, settings, api_clients, api_datasets, reports, tenants, budgets,
+    parameters,
 )
 
 
@@ -220,6 +221,22 @@ async def lifespan(app: FastAPI):
         logging.getLogger("ct_api").exception("budget activity seed failed (non-fatal)")
 
     try:
+        from app.ai.insight.seed_cards import seed_examples
+        async with async_session() as session:
+            await seed_examples(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("AI question example seed failed (non-fatal)")
+
+    try:
+        from app.parameters.sync import seed_parameters
+        async with async_session() as session:
+            await seed_parameters(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("parameter seed failed (non-fatal)")
+
+    try:
         from app.event_connection import refresh_event_clickhouse
         async with async_session() as session:
             await refresh_event_clickhouse(session)
@@ -235,6 +252,15 @@ async def lifespan(app: FastAPI):
     from app.metrics.ch_builder import Builder
     await _bounded_startup_step("budget table ensure",
                                 asyncio.to_thread(budget_sync.ensure, Builder()))
+    # The parameters' copy (app/parameters/ddl.py), the same way, then any rows still
+    # pending -- the seed's included -- so dv_parameter has them without a manual resync.
+    from app.parameters import sync as parameter_sync
+
+    async def _parameters():
+        await asyncio.to_thread(parameter_sync.ensure, Builder())
+        async with async_session() as session:
+            await parameter_sync.resync(session, Builder())
+    await _bounded_startup_step("parameter table ensure", _parameters())
 
     # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored
     # ClickHouse server gets the mapping without waiting for the next change. After the
@@ -295,6 +321,7 @@ app.include_router(reports.router, prefix="/api/v1")
 app.include_router(tenants.router, prefix="/api/v1")
 app.include_router(budgets.router, prefix="/api/v1")
 app.include_router(budgets.activities_router, prefix="/api/v1")
+app.include_router(parameters.router, prefix="/api/v1")
 
 
 @app.get("/health")

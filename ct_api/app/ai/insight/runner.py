@@ -43,6 +43,7 @@ class RunContext:
     ch: object                      # ch_ai_query(sql, params) -> ChResult
     known_tables: set[str]
     session_factory: object | None = None   # async_sessionmaker; None = share `db`, serially
+    now: object | None = None               # tenant-local datetime for {now:DateTime}
 
 
 def _cell(value) -> str:
@@ -61,7 +62,7 @@ async def run_sql_step(step: dict, rc: RunContext) -> dict:
     except SqlNotAllowed as e:
         return {"error": str(e), "plan_error": True}
     params = board_query_params(safe.sql, rc.as_of, rc.variables, rc.today,
-                                tenant=rc.scope.tenant_id)
+                                tenant=rc.scope.tenant_id, now=rc.now)
     try:
         res = await asyncio.wait_for(asyncio.to_thread(rc.ch, safe.sql, params), STEP_TIMEOUT_S)
     except asyncio.TimeoutError:

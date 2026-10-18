@@ -411,6 +411,15 @@ async def test_the_questions_board_is_made_once_with_planned_cards(seeded, clien
         assert all("{tenant:UInt16}" in s["sql"] for s in b["plan"]["steps"] if s["kind"] == "sql")
     again = await client.post("/api/v1/boards/questions")
     assert again.json()["id"] == r.json()["id"]
+    refreshed = await client.post("/api/v1/boards/questions?refresh=true")
+    versions = [c["insight_binding"]["plan"]["version"] for c in refreshed.json()["cards"]]
+    assert all(v >= 3 for v in versions)            # seed version 2, bumped past it
+
+
+async def test_the_worked_examples_are_seeded_once(db_session):
+    from app.ai.insight.seed_cards import EXAMPLES, seed_examples
+    assert await seed_examples(db_session) == len(EXAMPLES)
+    assert await seed_examples(db_session) == 0
 
 
 def test_the_analyst_is_told_what_a_metric_step_was_filtered_to():
@@ -433,3 +442,13 @@ async def test_save_plan_refuses_a_metric_step_the_engine_rejects(seeded):
                                                "metric_id": "scratch_pct", "window": "1d",
                                                "bucket": "1h"}])
     assert "does not evaluate" in out.get("error", ""), out
+
+
+def test_now_is_the_end_of_a_past_board_date():
+    from datetime import date, datetime
+    from app.atlas.board_vars import board_query_params
+    sql = "SELECT 1 WHERE x < {now:DateTime}"
+    now = datetime(2026, 10, 18, 9, 30)
+    assert board_query_params(sql, None, {}, now.date(), now=now)["now"] == now
+    assert board_query_params(sql, date(2026, 10, 15), {}, now.date(), now=now)["now"] == \
+        datetime(2026, 10, 15, 23, 59, 59)

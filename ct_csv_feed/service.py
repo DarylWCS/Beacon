@@ -16,10 +16,17 @@ ct.replica's MAXLEN, so it goes through ct-batch's cdc seed (Seed Now) straight 
 ClickHouse. Run `adopt` once per feed afterwards to record the seeded file as the first
 baseline.
 
+An audit-sourced feed (source_config.audit, see audit.py) works differently: its change
+source is a CSnx audit file (SCWA_*), loaded from an AUDIT_ID watermark; the drop is the
+snapshot that seeds its first load and checks it. No diff, no baseline, no adopt.
+
 Usage:
     python service.py                  # watch the drop folder (the container's CMD)
     python service.py run-once [FEED]  # one pass now, ignoring mtimes
     python service.py adopt [FEED]     # record current files as baselines, publish nothing
+    python service.py reconcile FEED [--at ISO-TIME]
+                                       # audit feed: the derived state against the snapshot,
+                                       # as of its extract time (searched for when not given)
 
 See docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md.
 """
@@ -36,11 +43,12 @@ import sys
 import tempfile
 import time
 from concurrent.futures import FIRST_COMPLETED, Future, ProcessPoolExecutor, wait
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 import redis
 
+import audit
 from config import BUSINESS_DATE_RE, Config
 from diff import DiffStats, diff_changes, merge_baseline
 from feeds import CsvFeed, FeedLoader
@@ -113,6 +121,12 @@ class CsvFeedService:
     def _source_path(self, feed: CsvFeed, must_exist: bool = True) -> str:
         return resolve_snapshot(self._cfg.csv_root, feed.file, must_exist)
 
+    def _audit_path(self, feed: CsvFeed, must_exist: bool = True) -> str:
+        return resolve_snapshot(self._cfg.csv_root, feed.audit.file, must_exist)
+
+    def _audit_state_path(self, feed: CsvFeed) -> str:
+        return os.path.join(self._cfg.state_dir, f"{feed.slug}.audit.json")
+
     # -- status ---
 
     def _write_status(self, feed: CsvFeed, **fields) -> None:
@@ -166,6 +180,14 @@ class CsvFeedService:
         """A drop is new when the source file is newer than the baseline we built from
         the last one. Promoting the baseline makes it the newer file, so a processed
         drop is not reprocessed until the customer lands a fresh one."""
+        if feed.audit:
+            # An audit feed runs when its audit file is newer than the last load of it.
+            try:
+                src = self._audit_path(feed)
+            except CSVReadError:
+                return False
+            state = self._audit_state_path(feed)
+            return not os.path.exists(state) or os.path.getmtime(src) > os.path.getmtime(state)
         try:
             src = self._source_path(feed)
         except CSVReadError:
@@ -180,6 +202,8 @@ class CsvFeedService:
         'today' side of the diff, and -- after a successful publish -- as the baseline."""
         staging = self._staging_path(feed)
         rows = read_rows(src, feed.source_columns, feed.delimiter, feed.encoding, feed.null_token)
+        if feed.trim_char:
+            rows = (audit.trim_row(r) for r in rows)
         count = stage_snapshot(
             sorted_rows(rows, feed.primary_key_columns, tmpdir, self._cfg.sort_chunk_rows),
             staging,
@@ -212,7 +236,109 @@ class CsvFeedService:
             started_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         )
 
+    # -- audit feeds ---
+
+    def _audit_events(self, feed: CsvFeed, path: str, after_id: int = 0):
+        return audit.read_events(path, feed.audit, feed.source_columns, delimiter=feed.delimiter,
+                                 encoding=feed.encoding, null_token=feed.null_token,
+                                 trim=feed.trim_char, after_id=after_id)
+
+    def _snapshot_rows(self, feed: CsvFeed, path: str):
+        rows = read_rows(path, feed.source_columns, feed.delimiter, feed.encoding, feed.null_token)
+        return (audit.trim_row(r) for r in rows) if feed.trim_char else rows
+
+    def audit_load(self, feed: CsvFeed) -> dict:
+        """Publish the audit rows after the watermark. The first load (no watermark yet)
+        also publishes the state at the start of the window, derived from the earliest
+        rows and the snapshot. Two passes over the file: what each key did, then the
+        changes. The watermark advances only after every message is on the stream, so an
+        interrupted load is redone from the same point (the versions are the rows' own,
+        so a redone change replaces itself)."""
+        src = self._audit_path(feed)
+        state_path = self._audit_state_path(feed)
+        state = audit.AuditState.read(state_path)
+        after = state.last_audit_id if state else 0
+        if state is None:
+            try:
+                snapshot = self._source_path(feed)
+            except CSVReadError:
+                raise CSVReadError(
+                    f"{feed.name}: the first audit load needs the snapshot {feed.file!r} in "
+                    f"{self._cfg.csv_root}, taken with the audit pull: it supplies the pallets "
+                    f"that did not change in the window") from None
+        started = time.monotonic()
+        self._write_running(feed, src)
+        pk = feed.primary_key_columns
+
+        tracks, first_ts, max_aid = audit.summarize(self._audit_events(feed, src, after), pk)
+        if not tracks:
+            logger.info("%s: no audit rows after AUDIT_ID %d in %s", feed.name, after, src)
+            if state:
+                os.utime(state_path)          # seen: not newer than the last load any more
+            self._write_status(feed, action="audit", file=os.path.basename(src), published=0)
+            return {"status": "nothing new", "published": 0}
+
+        captured = datetime.now(timezone.utc)
+        published = seeded = 0
+        if state is None:
+            t0 = audit.window_start(first_ts)
+            seed = audit.start_state(tracks, self._snapshot_rows(feed, snapshot), pk)
+            seeded = self._publisher.publish(
+                audit.seed_messages(feed.id, feed.source_schema, feed.source_table, seed, t0, captured),
+                should_continue=lambda: self.running)
+            logger.info("%s: published the state at %s: %d rows", feed.name, audit.iso_z(t0), seeded)
+        else:
+            t0 = datetime.fromisoformat(state.t0)
+
+        if self.running:
+            chs = audit.changes(self._audit_events(feed, src, after), tracks, pk)
+            published = self._publisher.publish(
+                audit.change_messages(feed.id, feed.source_schema, feed.source_table, chs, captured),
+                should_continue=lambda: self.running)
+
+        if not self.running:
+            logger.warning("%s: interrupted after %d seed + %d changes; watermark not advanced",
+                           feed.name, seeded, published)
+            self._write_status(feed, action="interrupted", published=seeded + published)
+            return {"status": "interrupted", "published": seeded + published}
+
+        pulls = (state.pulls if state else []) + [{
+            "file": os.path.basename(src), "after_id": after, "last_audit_id": max_aid,
+            "keys": len(tracks), "seeded": seeded, "published": published,
+            "loaded_at": audit.iso_z(captured)}]
+        audit.AuditState(max_aid, t0.isoformat(), audit.iso_z(captured), pulls).write(state_path)
+        elapsed = time.monotonic() - started
+        logger.info("%s: %d keys, %d seeded, %d changes published in %.0fs; watermark AUDIT_ID %d",
+                    feed.name, len(tracks), seeded, published, elapsed, max_aid)
+        self._write_status(feed, action="audit", file=os.path.basename(src), keys=len(tracks),
+                           seeded=seeded, published=published, last_audit_id=max_aid,
+                           seconds=round(elapsed, 1))
+        return {"status": "success", "seeded": seeded, "published": published, "last_audit_id": max_aid}
+
+    def audit_reconcile(self, feed: CsvFeed, at: datetime | None = None, step_minutes: int = 5,
+                        span_hours: int = 12) -> audit.Reconcile:
+        """The derived state against the snapshot as of its extract time, from the files
+        alone (nothing is read from ClickHouse, nothing published): run it before the
+        first load to check the derivation, after it to check the pull. Only facilities
+        the snapshot holds are compared. Without `at`, every `step_minutes` within
+        `span_hours` of the snapshot file's time is tried and the best is reported."""
+        pk = feed.primary_key_columns
+        snap_path = self._source_path(feed)
+        fac = pk.index("FACL") if "FACL" in pk else None
+        snapshot = {audit.key_of(r, pk): audit.row_hash(r) for r in self._snapshot_rows(feed, snap_path)}
+        covered = {k[fac] for k in snapshot} if fac is not None else None
+        tls = audit.timelines(self._audit_events(feed, self._audit_path(feed)), pk)
+        facility_of = (lambda k: k[fac]) if fac is not None else (lambda k: None)
+        if at is not None:
+            return audit.reconcile(tls, snapshot, at, covered, facility_of)
+        mtime = datetime.fromtimestamp(os.path.getmtime(snap_path), tz=timezone.utc)
+        steps = int(span_hours * 60 / step_minutes)
+        candidates = [mtime + timedelta(minutes=step_minutes * i) for i in range(-steps, steps + 1)]
+        return audit.best_reconcile(tls, snapshot, candidates, covered, facility_of)
+
     def process(self, feed: CsvFeed) -> dict:
+        if feed.audit:
+            return self.audit_load(feed)
         src = self._source_path(feed)
         if not os.path.exists(src):
             raise CSVReadError(f"{src}: no such file")
@@ -306,9 +432,10 @@ class CsvFeedService:
         return self._loader.refresh()
 
     def _size_of(self, feed: CsvFeed) -> int:
-        """Bytes in the feed's current drop; 0 when there is none."""
+        """Bytes in the feed's current drop (its audit file, for an audit feed); 0 when
+        there is none."""
         try:
-            return os.path.getsize(self._source_path(feed))
+            return os.path.getsize(self._audit_path(feed) if feed.audit else self._source_path(feed))
         except (CSVReadError, OSError):
             return 0
 
@@ -625,7 +752,23 @@ def main(argv: list[str]) -> int:
             return 1
         return 0
 
-    logger.error("Unknown command %r. Use: watch | run-once [FEED] | adopt [FEED]", command)
+    if command == "reconcile":
+        feeds = [f for f in svc._select(target) if f.audit] if target else []
+        if not feeds:
+            logger.error("reconcile needs an audit-sourced feed: reconcile FEED [--at ISO-TIME]")
+            return 2
+        at = None
+        if "--at" in argv:
+            at = datetime.fromisoformat(argv[argv.index("--at") + 1])
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        r = svc.audit_reconcile(feeds[0], at)
+        logger.info("%s reconcile %s", feeds[0].name, r.summary())
+        for label, keys in (("missing", r.missing), ("extra", r.extra), ("different", r.different)):
+            if keys:
+                logger.info("  %s, first %d: %s", label, min(10, len(keys)), keys[:10])
+        return 0 if r.differences == 0 else 1
+
+    logger.error("Unknown command %r. Use: watch | run-once [FEED] | adopt [FEED] | reconcile FEED", command)
     return 2
 
 

@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 
 import requests
 
+from audit import AuditSpec, parse_audit_spec
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_ENCODING = "utf-8-sig"
@@ -37,6 +39,11 @@ class CsvFeed:
     # contains in ClickHouse -- it was most likely purged from the customer's DB2, and
     # its history is still worth having. "delete" retracts it, the original behaviour.
     keep_missing: bool = True
+    # source_config.trim_char: right-trim CHAR padding from every text value.
+    trim_char: bool = False
+    # source_config.audit: the change source is a CSnx audit file, not the drop diff;
+    # `file` (the drop) is then the snapshot that seeds the first load and checks it.
+    audit: AuditSpec | None = None
 
     @property
     def slug(self) -> str:
@@ -84,6 +91,12 @@ def parse_feeds(items: list[dict]) -> dict[str, CsvFeed]:
             )
             continue
 
+        try:
+            audit = parse_audit_spec(cfg.get("audit"))
+        except ValueError as exc:
+            logger.warning("csv feed %s: %s; skipping", name, exc)
+            continue
+
         out[item["id"]] = CsvFeed(
             id=item["id"],
             name=name,
@@ -97,6 +110,8 @@ def parse_feeds(items: list[dict]) -> dict[str, CsvFeed]:
             primary_key_columns=tuple(target_to_source[c] for c in pk),
             source_columns=source_columns,
             keep_missing=str(cfg.get("missing_rows") or "keep").lower() != "delete",
+            trim_char=bool(cfg.get("trim_char")),
+            audit=audit,
         )
     return out
 

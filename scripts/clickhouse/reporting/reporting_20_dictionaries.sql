@@ -51,7 +51,9 @@ SOURCE(CLICKHOUSE(QUERY 'SELECT tenant_id, cpy_cd, item_owner, item_code, anyLas
 LAYOUT(COMPLEX_KEY_HASHED())
 LIFETIME(MIN 300 MAX 600);
 
--- Location labels -- type, aisle, section, slot class.
+-- Location labels -- type, aisle, section, slot class. Keyed on the trimmed code:
+-- warehouse 02's location codes are stored padded to 14 characters (warehouse 01's are
+-- not), and a lookup with a trimmed pallet location must find them (pallet spec D15).
 CREATE OR REPLACE DICTIONARY ct_reporting.location_dict
 (
     tenant_id                  UInt16,
@@ -66,7 +68,7 @@ CREATE OR REPLACE DICTIONARY ct_reporting.location_dict
     access_area                String DEFAULT ''
 )
 PRIMARY KEY tenant_id, cpy_cd, loc_facl, loc_whse, location
-SOURCE(CLICKHOUSE(QUERY 'SELECT tenant_id, cpy_cd, loc_facl, loc_whse, location, location_type, aisle, whse_sect, slot_type, access_area FROM ct_master.v_location'))
+SOURCE(CLICKHOUSE(QUERY 'SELECT tenant_id, cpy_cd, loc_facl, loc_whse, trimRight(location) AS location, location_type, aisle, whse_sect, slot_type, access_area FROM ct_master.v_location'))
 LAYOUT(COMPLEX_KEY_HASHED())
 LIFETIME(MIN 300 MAX 600);
 

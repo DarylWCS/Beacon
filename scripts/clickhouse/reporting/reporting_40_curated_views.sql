@@ -94,15 +94,17 @@ FROM ct_master.v_item_master;
 CREATE OR REPLACE VIEW ct_reporting.dv_location
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 WITH latest_snapshot AS (
-    SELECT max(snapshot_date) AS d FROM ct_master.snapshot_pallet_detail
+    -- the latest end-of-day pallet position (pallet spec D8)
+    SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod
 ),
 slots_with_item AS (
     SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, pick_slot
     FROM ct_master.v_scwt_item_pickslot
 ),
 slots_with_pallet AS (
+    -- current_location arrives trimmed (the feed trims, D11)
     SELECT DISTINCT tenant_id, cpy_cd, facl, whse, current_location
-    FROM ct_master.snapshot_pallet_detail FINAL
+    FROM ct_master.pallet_detail_eod FINAL
     WHERE snapshot_date = (SELECT d FROM latest_snapshot)
 )
 SELECT
@@ -138,7 +140,8 @@ LEFT JOIN slots_with_item AS i
 LEFT JOIN slots_with_pallet AS p
     ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
     AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse
-    AND p.current_location = l.location;
+    -- warehouse 02's location codes are stored padded (D15)
+    AND p.current_location = trimRight(l.location);
 
 -- dv_employee — one row per employee (scwt_employee grain; the slim
 -- ct_master.employee table is one row per employee per site).
@@ -579,10 +582,12 @@ SELECT
     1                            AS session_count
 FROM ct_master.v_scwt_employee_act AS t;
 
--- dv_inventory_position — one row per pallet-detail line per snapshot date.
--- snapshot_date is a mandatory grouping dimension: summing across dates
--- counts the same pallet once per day (spec §6.4). Stock-on-hand trending
--- and M-018 live here.
+-- dv_inventory_position — one row per pallet-detail line per end-of-day
+-- position (ct_master.pallet_detail_eod: the state at Johannesburg midnight,
+-- built from the audit stream's history; pallet spec D8). snapshot_date is a
+-- mandatory grouping dimension: summing across dates counts the same pallet
+-- once per day (spec §6.4). Stock-on-hand trending and M-018 live here. The
+-- first columns are as before; the ones after date_received are new.
 CREATE OR REPLACE VIEW ct_reporting.dv_inventory_position
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
@@ -605,8 +610,48 @@ SELECT
     t.pallet_avail_qty           AS available_qty,
     t.pallet_weight              AS pallet_weight,
     1                            AS pallet_line_count,
-    t.date_received              AS date_received
-FROM ct_master.snapshot_pallet_detail AS t FINAL;
+    t.date_received              AS date_received,
+    dictGet('ct_reporting.location_dict', 'whse_sect',
+            tuple(t.tenant_id, t.cpy_cd, t.facl, t.whse,
+                  t.current_location)) AS section_code,
+    t.pr                         AS receipt_no,
+    t.pr_line                    AS receipt_line,
+    t.pallet_seq                 AS pallet_seq,
+    t.pld_seq                    AS pallet_line,
+    t.create_date                AS pallet_created_date
+FROM ct_master.pallet_detail_eod AS t FINAL;
+
+-- dv_pallet_position — one row per pallet (header) per end-of-day position
+-- (ct_master.pallet_eod). snapshot_date is a mandatory grouping dimension,
+-- as on dv_inventory_position.
+CREATE OR REPLACE VIEW ct_reporting.dv_pallet_position
+DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+SELECT
+    t.snapshot_date              AS snapshot_date,
+    t.tenant_id                  AS tenant_id,
+    t.cpy_cd                     AS company_code,
+    t.facl                       AS facility_code,
+    t.whse                       AS warehouse_code,
+    t.pallet_seq                 AS pallet_seq,
+    t.pallet_id                  AS pallet_id,
+    t.item_owner                 AS item_owner,
+    t.curr_location              AS location_code,
+    t.whse_sect                  AS section_code,
+    t.inventory_stat             AS inventory_status_code,
+    t.inventory_type             AS inventory_type_code,
+    t.container_type             AS container_type_code,
+    t.customer_code              AS customer_code,
+    t.ship_date                  AS ship_date,
+    t.ship_route                 AS route,
+    t.pallet_weight              AS pallet_weight,
+    t.pallet_cube                AS pallet_cube,
+    t.pallet_lines               AS pallet_lines,
+    t.pallet_cases               AS pallet_cases,
+    t.pallet_height              AS pallet_height,
+    1                            AS pallet_count,
+    toUInt8(t.being_received NOT IN ('', 'N')) AS is_being_received,
+    toUInt8(t.hold_reason != '') AS is_on_hold
+FROM ct_master.pallet_eod AS t FINAL;
 
 -- dv_budget — one row per budget per calendar day (budgets spec D3).
 -- Budgets are keyed in at day, week or month grain in ct-config

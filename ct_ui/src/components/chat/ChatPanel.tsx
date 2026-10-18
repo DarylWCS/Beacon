@@ -4,7 +4,8 @@ import { assistantApi } from '../../api/assistant'
 import { Icon, type IconName } from '../ui/Icon'
 import { Markdown } from './Markdown'
 import { SqlDisclosure } from './SqlDisclosure'
-import type { ChatErrorKind, ChatMessage, ChatStep } from '../../types/chat'
+import { StepList } from './StepList'
+import type { ChatErrorKind, ChatMessage } from '../../types/chat'
 
 /** What each failure means, in the user's terms rather than the system's. */
 const ERROR_COPY: Record<ChatErrorKind, string> = {
@@ -14,24 +15,6 @@ const ERROR_COPY: Record<ChatErrorKind, string> = {
   tool_rounds: 'I could not work that out in a reasonable number of steps. Try a narrower question.',
   internal: 'Something went wrong on my side.',
   network: 'I lost the connection.',
-}
-
-function StepList({ steps }: { steps: ChatStep[] }) {
-  if (!steps.length) return null
-  return (
-    <div className="chat-steps">
-      {steps.map((s) => (
-        <div key={s.id} className={`chat-step ${s.status}`}>
-          <span className="chat-step-dot">
-            {s.status === 'running' && <span className="spin" />}
-            {s.status === 'done' && <Icon name="check" size={9} stroke={3} />}
-            {s.status === 'error' && <Icon name="alert" size={9} stroke={2.5} />}
-          </span>
-          <span className="mono chat-step-label">{s.label}</span>
-        </div>
-      ))}
-    </div>
-  )
 }
 
 export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {

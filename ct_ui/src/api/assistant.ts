@@ -55,37 +55,42 @@ export interface StreamBody {
 }
 
 /**
- * Open a streaming turn. Returns an abort handle.
+ * POST to an SSE route and feed its events to `onEvent`. Returns an abort handle.
  *
- * `fetch` rather than EventSource: EventSource cannot POST, and the turn needs a body.
+ * `fetch` rather than EventSource: EventSource cannot POST, and a turn needs a body.
+ * Shared by the chat and the AI question card; `who` names the server in the error a
+ * failed connection reports.
  */
-export function streamAssistant(
-  body: StreamBody,
-  onEvent: (e: StreamEvent) => void,
+export function streamSse<E extends { type: string; data: unknown }>(
+  path: string,
+  body: unknown,
+  onEvent: (e: E) => void,
+  who = 'The assistant',
 ): { abort: () => void; done: Promise<void> } {
   const controller = new AbortController()
-  const parser = createSseParser(onEvent)
+  const parser = createSseParser(onEvent as unknown as (e: StreamEvent) => void)
+  const fail = (message: string) =>
+    onEvent({ type: 'error', data: { kind: 'network', message } } as unknown as E)
 
   const done = (async () => {
     let response: Response
     try {
-      response = await fetch(`${BASE_URL}/assistant/stream`, {
+      response = await fetch(`${BASE_URL}${path}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
+        body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
       })
     } catch (e) {
       if ((e as Error).name === 'AbortError') return
-      onEvent({ type: 'error', data: { kind: 'network', message: 'Could not reach the assistant.' } })
+      fail(`Could not reach ${who.toLowerCase()}.`)
       return
     }
 
     if (!response.ok || !response.body) {
-      onEvent({
-        type: 'error',
-        data: { kind: 'network', message: `The assistant returned ${response.status}.` },
-      })
+      let detail = ''
+      try { detail = ((await response.json()) as { detail?: string }).detail ?? '' } catch { /* not JSON */ }
+      fail(detail || `${who} returned ${response.status}.`)
       return
     }
 
@@ -99,13 +104,19 @@ export function streamAssistant(
       }
       parser.end()
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') {
-        onEvent({ type: 'error', data: { kind: 'network', message: 'The connection dropped.' } })
-      }
+      if ((e as Error).name !== 'AbortError') fail('The connection dropped.')
     }
   })()
 
   return { abort: () => controller.abort(), done }
+}
+
+/** Open a streaming chat turn. Returns an abort handle. */
+export function streamAssistant(
+  body: StreamBody,
+  onEvent: (e: StreamEvent) => void,
+): { abort: () => void; done: Promise<void> } {
+  return streamSse<StreamEvent>('/assistant/stream', body, onEvent)
 }
 
 export const assistantApi = {

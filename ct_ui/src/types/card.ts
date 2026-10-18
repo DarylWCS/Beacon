@@ -1,7 +1,7 @@
 import type { ParamValue, ReportSort } from './report'
 
 export type CardType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'form'
-  | 'bullet' | 'heatmap' | 'stacked_bar' | 'waterfall'
+  | 'bullet' | 'heatmap' | 'stacked_bar' | 'waterfall' | 'insight'
 
 export type Rag = 'red' | 'amber' | 'green'
 export interface KpiData {
@@ -85,7 +85,80 @@ export interface FormField { k: string; label: string; type: FormFieldType; plac
 export interface FormData { submitLabel: string; fields: FormField[] }
 
 export type CardData = KpiData | LineData | BarData | DonutData | TableData | FormData | BulletData
-  | HeatmapData | StackedBarData | WaterfallData
+  | HeatmapData | StackedBarData | WaterfallData | InsightResult | Record<string, never>
+
+// ----------------------------------------------------------------- AI question cards
+// ct_api app/schemas/atlas.py (Insight*); docs/superpowers/specs/2026-10-17-beacon-ai-question-card-design.md
+
+export type InsightStep =
+  | { id: string; kind: 'metric'; purpose: string; metric_id: string; window: string; bucket: string
+      group_by?: string; filters?: Record<string, string>; target?: TargetSource; good?: 'up' | 'down' }
+  | { id: string; kind: 'sql'; purpose: string; sql: string }
+
+export interface InsightPlan {
+  version: number
+  planned_at: string
+  notes?: string | null
+  steps: InsightStep[]
+}
+
+export interface InsightBinding {
+  question: string
+  /** 0 = manual refresh only; otherwise at least 300. */
+  max_age_s: number
+  plan?: InsightPlan | null
+  plan_status: 'none' | 'ok' | 'failed'
+  plan_error?: string | null
+}
+
+export type InsightStatus = 'red' | 'amber' | 'green' | 'unknown'
+export interface InsightFigure { label: string; value: string; unit?: string | null; verified: boolean }
+export interface InsightEvidence { step: string; rows?: number[] | null }
+export interface InsightFinding { text: string; figures: InsightFigure[]; evidence: InsightEvidence[] }
+export interface InsightRisk { text: string; severity: 'high' | 'medium' | 'low'; evidence: InsightEvidence[] }
+export interface InsightChecked { step: string; label: string; rows: number; ms: number; error?: string | null }
+
+export interface InsightResult {
+  status: InsightStatus
+  headline: string
+  findings: InsightFinding[]
+  risks: InsightRisk[]
+  checked: InsightChecked[]
+  as_of?: string | null
+  computed_at?: string | null
+  run_ms?: number | null
+  usage?: Record<string, number> | null
+  /** Why the status differs from the analyst's (the server sets it from the data). */
+  status_note?: string | null
+  scope_key?: string | null
+  run_id?: string | null
+  /** Served from the cache while another run was going. */
+  stale?: boolean
+}
+
+/** One step of a run, as GET /cards/{id}/insight/runs/{run_id} returns it. */
+export interface InsightStepResult {
+  id: string
+  kind: 'metric' | 'sql'
+  purpose: string
+  columns: string[]
+  rows: Record<string, string>[]
+  row_count: number
+  ms: number
+  error?: string | null
+  sql?: string
+  binding?: Record<string, unknown>
+}
+
+export interface InsightRunDetail {
+  id: string
+  kind: 'plan' | 'run'
+  status: string
+  started_at: string
+  step_results: InsightStepResult[]
+  result?: InsightResult | null
+  error?: string | null
+}
 export interface WaterfallData {
   /** delta: floats from the running total; total: from zero. */
   steps: { name: string; value: number; kind: 'delta' | 'total' }[]
@@ -197,6 +270,7 @@ export interface Card {
   metric_binding?: MetricBinding | null
   query_binding?: QueryBinding | null
   report_binding?: ReportBinding | null
+  insight_binding?: InsightBinding | null
   /** set client-side when the assistant just added the card → plays card-land + AI badge once */
   _new?: boolean
 }

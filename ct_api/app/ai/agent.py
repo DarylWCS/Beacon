@@ -39,6 +39,9 @@ from app.models.atlas import Board
 from app.models.metric import Metric
 
 _catalog_cache = CatalogCache()
+# One rendered prefix per alternative behaviour section (the insight planner's), so a
+# planner run never evicts the chat's cached prompt.
+_behaviour_caches: dict[str, CatalogCache] = {}
 
 
 # --------------------------------------------------------------------- events
@@ -92,6 +95,10 @@ def _label_for(name: str, args: dict) -> str:
         return f"Built the table “{args.get('title')}”"
     if name == "list_board_cards":
         return "Looked at what is already on the board"
+    if name == "save_plan":
+        return "Saved the plan"
+    if name == "report_answer":
+        return "Wrote the answer"
     return name.replace("_", " ").capitalize()
 
 
@@ -107,8 +114,10 @@ def _completion_label(name: str, result: dict, base: str) -> str:
 
 # --------------------------------------------------------------------- prompt
 
-async def build_system_prompt(db) -> str:
-    cached = _catalog_cache.get()
+async def build_system_prompt(db, behaviour: str | None = None) -> str:
+    cache = _catalog_cache if behaviour is None else \
+        _behaviour_caches.setdefault(behaviour, CatalogCache())
+    cached = cache.get()
     if cached is not None:
         return cached
     tables = (await db.execute(
@@ -118,14 +127,16 @@ async def build_system_prompt(db) -> str:
     glossary = (await db.execute(select(AiGlossaryTerm))).scalars().all()
     examples = (await db.execute(
         select(AiQueryExample).where(AiQueryExample.verified.is_(True)))).scalars().all()
-    return _catalog_cache.put(render_hot_catalog(
+    return cache.put(render_hot_catalog(
         tables=tables, metrics=metrics, measures=measures,
-        glossary=glossary, examples=examples))
+        glossary=glossary, examples=examples, behaviour=behaviour))
 
 
 def reset_catalog_cache() -> None:
     """Called after a catalogue write so the next turn re-renders."""
     _catalog_cache.clear()
+    for c in _behaviour_caches.values():
+        c.clear()
 
 
 # --------------------------------------------------------------------- history
@@ -168,11 +179,28 @@ async def append_message(db, session_id: str, role: str, content: list,
 async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
                    board_id: str | None = None, session_id: str | None = None,
                    effort: str = "medium", max_tool_rounds: int = 12,
-                   row_limit: int = 200, max_sql_retries: int = 3) -> AsyncIterator[Event]:
+                   row_limit: int = 200, max_sql_retries: int = 3,
+                   tool_names: list[str] | None = None, behaviour: str | None = None,
+                   stop_after_tool: str | None = None, persist: bool = True,
+                   extras: dict | None = None) -> AsyncIterator[Event]:
+    """One chat turn. The keyword options after `max_sql_retries` are for turns that
+    are not chat (the AI question card's planner); their defaults are the chat:
+
+    * `tool_names` offers exactly these tools, and a call to any other is refused;
+    * `behaviour` replaces the BEHAVIOUR section of the system prompt;
+    * `stop_after_tool` ends the turn once that tool has succeeded;
+    * `persist=False` writes no chat session or messages (the caller keeps a trace);
+    * `extras` is handed to the tools as `ctx.extras`.
+    """
     caps = provider.capabilities
 
-    session = await load_session(db, session_id, owner, board_id)
-    yield Event("session", {"id": session.id})
+    session = await load_session(db, session_id, owner, board_id) if persist else None
+    if session is not None:
+        yield Event("session", {"id": session.id})
+
+    async def append(role: str, content: list, usage: dict | None = None) -> None:
+        if session is not None:
+            await append_message(db, session.id, role, content, usage=usage)
 
     board = None
     cards: list = []
@@ -183,23 +211,29 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
         if board is not None:
             cards = list(board.cards)
 
-    system = await build_system_prompt(db)
-    history = await load_history(db, session.id)
+    system = await build_system_prompt(db, behaviour)
+    history = await load_history(db, session.id) if session is not None else []
 
     # Board context rides with the user turn, never in the cached prefix: it changes
     # every time a card is added, which would invalidate the whole prompt.
     context = render_board_context(board, cards)
     user_content = f"{context}\n\n{text}".strip() if context else text
-    await append_message(db, session.id, "user", [{"type": "text", "text": user_content}])
+    await append("user", [{"type": "text", "text": user_content}])
 
     messages = history + [{"role": "user", "content": user_content}]
     from app.clickhouse import ch_query
     from app.metrics.ch_builder import Builder
     ctx = ToolContext(db=db, ch_ai=ch_ai, owner=owner, board_id=board_id,
                       row_limit=row_limit, max_sql_retries=max_sql_retries,
-                      builder=Builder(), ch_query=ch_query)
-    definitions = tool_registry.definitions()
+                      builder=Builder(), ch_query=ch_query, extras=dict(extras or {}))
+    if tool_names is None:
+        definitions = tool_registry.definitions()
+        allowed = None
+    else:
+        definitions = tool_registry.named(tool_names)
+        allowed = set(tool_names)
     usage_total: dict[str, int] = {}
+    stopped = False
 
     for _round in range(max_tool_rounds):
         final: TurnEnd | None = None
@@ -231,16 +265,17 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
         # Checked before the content is used for anything: on a refusal the content is
         # not an answer, and treating it as one turns a decline into a confident reply.
         if final.stop_reason == "refusal" and not caps["server_fallbacks"]:
-            await append_message(db, session.id, "assistant", _plain(final.content),
-                                 usage=final.usage)
+            await append("assistant", _plain(final.content), usage=final.usage)
             yield Event.error("refusal", final.refusal_message or "The request was declined.")
             await db.commit()
             return
 
-        await append_message(db, session.id, "assistant", _plain(final.content),
-                             usage=final.usage)
+        await append("assistant", _plain(final.content), usage=final.usage)
         messages.append({"role": "assistant", "content": final.content})
 
+        if final.stop_reason == "pause_turn":
+            # A long server-side step paused the turn; sending the content back resumes it.
+            continue
         if final.stop_reason != "tool_use":
             if final.stop_reason == "max_tokens":
                 yield Event.error("max_tokens", "The answer was cut short. Ask for less at once.")
@@ -255,7 +290,7 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
         for call in calls:
             yield Event.step(_label_for(call.name, call.arguments), "running", call.id)
 
-        results = await asyncio.gather(*[_execute(ctx, c, caps) for c in calls])
+        results = await asyncio.gather(*[_execute(ctx, c, caps, allowed) for c in calls])
 
         blocks = []
         for call, (result, is_error) in zip(calls, results):
@@ -275,12 +310,18 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
 
             blocks.append({"type": "tool_result", "tool_use_id": call.id,
                            "content": _stringify(result), "is_error": is_error})
+            if call.name == stop_after_tool and not is_error:
+                stopped = True
+            if call.name == "save_plan" and not is_error:
+                yield Event("plan", result)
 
         # One user message with every result. Splitting them teaches the model to stop
         # calling tools in parallel, which costs a round trip on every later turn.
         results_message = {"role": "user", "content": blocks}
-        await append_message(db, session.id, "user", blocks)
+        await append("user", blocks)
         messages.append(results_message)
+        if stopped:
+            break
     else:
         yield Event.error(
             "tool_rounds",
@@ -288,14 +329,16 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
             f"The question may need to be narrower.")
 
     await db.commit()
-    yield Event("done", {"usage": usage_total, "session_id": session.id})
+    yield Event("done", {"usage": usage_total,
+                         "session_id": session.id if session is not None else None})
 
 
-async def _execute(ctx: ToolContext, call, caps) -> tuple[dict, bool]:
+async def _execute(ctx: ToolContext, call, caps, allowed: set[str] | None = None
+                   ) -> tuple[dict, bool]:
     """Run one tool. Never raises: an exception here would end the turn, where an
     error result lets the model correct itself."""
     tool = tool_registry.get(call.name)
-    if tool is None:
+    if tool is None or (allowed is not None and call.name not in allowed):
         return {"error": f"No tool named {call.name!r}."}, True
 
     if not caps["strict_tools"]:

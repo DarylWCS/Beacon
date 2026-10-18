@@ -9,6 +9,9 @@ import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
 import { BoardVariablesBar } from './BoardVariablesBar'
+import { AskQuestionDialog } from './AskQuestionDialog'
+import { InsightPlanDrawer } from '../cards/InsightEvidenceDrawer'
+import { useInsightRequests } from '../../lib/insight'
 import { BoardScopeContext, scopeOf } from '../../lib/boardScope'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
@@ -17,6 +20,8 @@ import type { Card } from '../../types/card'
 
 /** The library's "Report" item (ct_api/app/atlas/seed.py, blank_report). */
 export const REPORT_CARD_KEY = 'blank_report'
+/** The library's "AI question" item (blank_insight). */
+export const INSIGHT_CARD_KEY = 'blank_insight'
 
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
@@ -41,6 +46,9 @@ export function Board({
   const [expand, setExpand] = useState<Card | null>(null)
   const [connecting, setConnecting] = useState<Card | null>(null)
   const [connectingReport, setConnectingReport] = useState<Card | null>(null)
+  const [asking, setAsking] = useState<{ card: Card; isNew: boolean } | null>(null)
+  const [showingPlan, setShowingPlan] = useState<Card | null>(null)
+  const requestInsight = useInsightRequests((s) => s.request)
   const addAnchor = useRef<HTMLDivElement>(null)
   const push = useToastStore((s) => s.push)
   const cards = board.cards
@@ -67,6 +75,8 @@ export function Board({
     // A report card is empty until it has a report, so ask for one now rather than
     // leaving the user to find "Connect to report…" in the card's menu.
     if (key === REPORT_CARD_KEY) onAddCard(key, (card) => setConnectingReport(card))
+    // An AI question is nothing until it has a question: ask for one now.
+    else if (key === INSIGHT_CARD_KEY) { onAddCard(key, (card) => setAsking({ card, isNew: true })); return }
     else onAddCard(key)
     push('Card added', 'ok')
   }
@@ -123,6 +133,8 @@ export function Board({
                     onDisconnectReport={onUnbindReport ? () => { onUnbindReport(c.id); push('Report disconnected', 'neutral') } : undefined}
                     onConnect={() => setConnecting(c)}
                     onDisconnect={() => { onUnbindCard(c.id); push('Metric disconnected', 'neutral') }}
+                    onEditQuestion={() => setAsking({ card: c, isNew: false })}
+                    onShowPlan={() => setShowingPlan(c)}
                   />
                 ))}
               </div>
@@ -134,6 +146,11 @@ export function Board({
       {expand && <ExpandModal card={expand} onClose={() => setExpand(null)} />}
       {connecting && <BindMetricDialogContainer card={connecting} onClose={() => setConnecting(null)} />}
       {connectingReport && <ConnectReportDialogContainer card={connectingReport} onClose={() => setConnectingReport(null)} />}
+      {asking && <AskQuestionDialog card={asking.card} isNew={asking.isNew}
+        onClose={() => setAsking(null)} onDelete={() => onRemoveCard(asking.card.id)} />}
+      {showingPlan && <InsightPlanDrawer plan={showingPlan.insight_binding?.plan}
+        error={showingPlan.insight_binding?.plan_status === 'failed' ? showingPlan.insight_binding?.plan_error : null}
+        onReplan={() => requestInsight(showingPlan.id, 'plan')} onClose={() => setShowingPlan(null)} />}
     </div>
     </BoardScopeContext.Provider>
   )

@@ -87,7 +87,12 @@ class Provider(Protocol):
 
     def stream_turn(
         self, *, system: str, messages: list[dict], tools: list[ToolDef], effort: str,
-    ) -> AsyncIterator[ProviderEvent]: ...
+        tool_choice: str | None = None, thinking: bool | None = None,
+    ) -> AsyncIterator[ProviderEvent]:
+        """`tool_choice` names a tool the model must call (the AI question card's
+        analyst, which must answer through report_answer). `thinking=False` turns the
+        reasoning mode off for this call; None keeps the provider's capability."""
+        ...
 
 
 # ----------------------------------------------------------------- construction

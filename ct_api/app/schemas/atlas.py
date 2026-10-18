@@ -121,6 +121,135 @@ class QueryBinding(BaseModel):
     only: Literal["breached", "all"] | None = None
 
 
+# ----------------------------------------------------------------- AI question cards
+# docs/superpowers/specs/2026-10-17-beacon-ai-question-card-design.md
+
+MAX_PLAN_STEPS = 8
+MAX_STEP_ROWS = 50
+MIN_MAX_AGE_S = 300
+
+
+class InsightMetricStep(BaseModel):
+    """A metric read exactly as a metric card reads it (target, groups, RAG included)."""
+    id: str = Field(min_length=1, max_length=40)
+    kind: Literal["metric"]
+    purpose: str = Field(min_length=1, max_length=300)
+    metric_id: str
+    window: str
+    bucket: str
+    group_by: str | None = None
+    filters: dict[str, str] | None = None
+    target: TargetSource | None = None
+    good: Literal["up", "down"] = "up"            # which side of the target is good
+
+
+class InsightSqlStep(BaseModel):
+    """A guard-validated SELECT (LIMIT <= 50), board placeholders allowed."""
+    id: str = Field(min_length=1, max_length=40)
+    kind: Literal["sql"]
+    purpose: str = Field(min_length=1, max_length=300)
+    sql: str = Field(min_length=1)
+
+
+InsightStep = Annotated[InsightMetricStep | InsightSqlStep, Field(discriminator="kind")]
+
+
+class InsightPlan(BaseModel):
+    version: int = 1
+    planned_at: str
+    notes: str | None = None
+    steps: list[InsightStep] = Field(min_length=1, max_length=MAX_PLAN_STEPS)
+
+    @model_validator(mode="after")
+    def _unique_ids(self):
+        ids = [s.id for s in self.steps]
+        if len(ids) != len(set(ids)):
+            raise ValueError("step ids must be unique")
+        return self
+
+
+class InsightBinding(BaseModel):
+    """`plan` and `plan_status` are written by the server (save_plan, the runner);
+    a client changes only `question` and `max_age_s` (InsightBindingUpdate)."""
+    question: str = Field(min_length=1, max_length=400)
+    max_age_s: int = 900                  # 0 = manual refresh only; otherwise >= 300
+    plan: InsightPlan | None = None
+    plan_status: Literal["none", "ok", "failed"] = "none"
+    plan_error: str | None = None
+    # Day (tenant-local, ISO) of the last automatic re-plan after a catalogue failure.
+    auto_replan_on: str | None = None
+
+    @field_validator("max_age_s")
+    @classmethod
+    def _age(cls, v: int) -> int:
+        if v != 0 and v < MIN_MAX_AGE_S:
+            raise ValueError(f"max_age_s is 0 (manual) or at least {MIN_MAX_AGE_S}")
+        return v
+
+
+class InsightBindingUpdate(BaseModel):
+    question: str = Field(min_length=1, max_length=400)
+    max_age_s: int = 900
+
+    @field_validator("max_age_s")
+    @classmethod
+    def _age(cls, v: int) -> int:
+        if v != 0 and v < MIN_MAX_AGE_S:
+            raise ValueError(f"max_age_s is 0 (manual) or at least {MIN_MAX_AGE_S}")
+        return v
+
+
+InsightStatus = Literal["red", "amber", "green", "unknown"]
+
+
+class InsightFigure(BaseModel):
+    label: str
+    value: str
+    unit: str | None = None
+    verified: bool = False
+
+
+class InsightEvidence(BaseModel):
+    step: str
+    rows: list[int] | None = None
+
+
+class InsightFinding(BaseModel):
+    text: str
+    figures: list[InsightFigure] = Field(default_factory=list)
+    evidence: list[InsightEvidence] = Field(default_factory=list)
+
+
+class InsightRisk(BaseModel):
+    text: str
+    severity: Literal["high", "medium", "low"]
+    evidence: list[InsightEvidence] = Field(default_factory=list)
+
+
+class InsightChecked(BaseModel):
+    step: str
+    label: str
+    rows: int
+    ms: int
+    error: str | None = None
+
+
+class InsightResult(BaseModel):
+    status: InsightStatus = "unknown"
+    headline: str = ""
+    findings: list[InsightFinding] = Field(default_factory=list)
+    risks: list[InsightRisk] = Field(default_factory=list)
+    checked: list[InsightChecked] = Field(default_factory=list)
+    as_of: str | None = None
+    computed_at: str | None = None
+    run_ms: int | None = None
+    usage: dict[str, int] | None = None
+    # Why the model's status was lowered (decision 7, enforced by the server).
+    status_note: str | None = None
+    scope_key: str | None = None
+    run_id: str | None = None
+
+
 class CardResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
@@ -135,6 +264,7 @@ class CardResponse(BaseModel):
     metric_binding: MetricBinding | None = None
     query_binding: QueryBinding | None = None
     report_binding: ReportBinding | None = None
+    insight_binding: InsightBinding | None = None
 
 
 # DATE_VARIABLE anchors windows and date presets; every other key is a breakdown
@@ -230,7 +360,7 @@ class CardCreate(BaseModel):
 
 class CardUpdate(BaseModel):
     type: Literal["kpi", "line", "bar", "donut", "table", "bullet", "heatmap", "stacked_bar",
-                  "waterfall"] | None = None
+                  "waterfall", "insight"] | None = None
     title: str | None = None
     subtitle: str | None = None
     span: int | None = Field(default=None, ge=1, le=4)   # columns of the 4-column board
@@ -238,6 +368,8 @@ class CardUpdate(BaseModel):
     metric_binding: MetricBinding | None = None
     query_binding: QueryBinding | None = None
     report_binding: ReportBinding | None = None
+    # The question and refresh only; the plan is the server's (save_plan).
+    insight_binding: InsightBindingUpdate | None = None
 
 
 class ReorderItem(BaseModel):

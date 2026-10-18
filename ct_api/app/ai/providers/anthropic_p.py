@@ -78,7 +78,8 @@ class AnthropicProvider:
             block["cache_control"] = {"type": "ephemeral"}
         return [block]
 
-    def _build_kwargs(self, *, system, messages, tools, effort) -> dict:
+    def _build_kwargs(self, *, system, messages, tools, effort, tool_choice=None,
+                      thinking=None) -> dict:
         kwargs: dict = {
             "model": self.model,
             "max_tokens": self.max_tokens,
@@ -87,8 +88,13 @@ class AnthropicProvider:
             "tools": self._build_tools(tools),
             "output_config": {"effort": effort},
         }
+        if tool_choice:
+            # A forced tool. The API refuses tool_choice "tool" together with thinking,
+            # so a forced call never thinks (the AI question card's analyst wants neither).
+            kwargs["tool_choice"] = {"type": "tool", "name": tool_choice}
+            thinking = False
         betas: list[str] = []
-        if self.capabilities["thinking"]:
+        if self.capabilities["thinking"] and thinking is not False:
             # "summarized", not the default "omitted": the UI streams these as the
             # reasoning trace, and omitted would look like the assistant had stalled.
             #
@@ -112,8 +118,10 @@ class AnthropicProvider:
 
     async def stream_turn(
         self, *, system: str, messages: list[dict], tools: list[ToolDef], effort: str,
+        tool_choice: str | None = None, thinking: bool | None = None,
     ) -> AsyncIterator[ProviderEvent]:
-        kwargs = self._build_kwargs(system=system, messages=messages, tools=tools, effort=effort)
+        kwargs = self._build_kwargs(system=system, messages=messages, tools=tools, effort=effort,
+                                    tool_choice=tool_choice, thinking=thinking)
         try:
             async with self._client.beta.messages.stream(**kwargs) as stream:
                 async for event in stream:

@@ -10,7 +10,7 @@ from app.api.routes import (
     event_types, accumulators, metrics, tags,
     cdc_mappings, batch_feeds,
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
-    atlas_groups,
+    atlas_groups, insight,
     values, connections, settings, api_clients, api_datasets, reports, tenants, budgets,
 )
 
@@ -63,12 +63,13 @@ async def lifespan(app: FastAPI):
         for sql in (
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS query_binding JSON",
             "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS report_binding JSON",
+            "ALTER TABLE atlas_cards ADD COLUMN IF NOT EXISTS insight_binding JSON",
             "ALTER TABLE atlas_boards ADD COLUMN IF NOT EXISTS variables JSON",
-            # The chart types of 2026-10-16 (alembic 017); create_all does not change the
-            # check on an existing table.
+            # The chart types of 2026-10-16 (alembic 017) and the AI question card
+            # (018); create_all does not change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_type_check",
             "ALTER TABLE atlas_cards ADD CONSTRAINT atlas_cards_type_check "
-            "CHECK (type in ('kpi','line','bar','donut','table','form','bullet','heatmap','stacked_bar','waterfall'))",
+            "CHECK (type in ('kpi','line','bar','donut','table','form','bullet','heatmap','stacked_bar','waterfall','insight'))",
             # Cards may span 1-4 columns of the board (was 1-2); create_all does not
             # change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_span_check",
@@ -285,6 +286,7 @@ app.include_router(atlas_alerts.router, prefix="/api/v1")
 app.include_router(atlas_prefs.router, prefix="/api/v1")
 app.include_router(atlas_assistant.router, prefix="/api/v1")
 app.include_router(atlas_assistant_stream.router, prefix="/api/v1")
+app.include_router(insight.router, prefix="/api/v1")
 app.include_router(connections.router, prefix="/api/v1")
 app.include_router(settings.router, prefix="/api/v1")
 app.include_router(api_clients.router, prefix="/api/v1")

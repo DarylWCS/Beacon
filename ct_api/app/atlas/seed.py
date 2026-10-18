@@ -110,6 +110,11 @@ CARD_BUILDERS = {
     "blank_report": lambda: {
         "type": "table", "span": 4, "title": "New report", "icon": "table",
         "data": {"cols": [], "rows": []}},
+    # Added from the library as "AI question": Beacon opens the question dialog on it
+    # straight away, and the planning run fills the binding's plan.
+    "blank_insight": lambda: {
+        "type": "insight", "span": 2, "title": "New question", "icon": "sparkles",
+        "data": {}},
 }
 
 BLANK_DATA: dict[str, dict] = {
@@ -124,6 +129,8 @@ BLANK_DATA: dict[str, dict] = {
     "heatmap": {"rows": [], "cols": [], "values": [], "unit": ""},
     "stacked_bar": {"labels": [], "series": [], "unit": ""},
     "waterfall": {"steps": [], "unit": ""},
+    # An insight card's data is its latest InsightResult; {} until the first answer.
+    "insight": {},
 }
 
 FORM_TEMPLATES = {
@@ -234,6 +241,9 @@ LIBRARY = [
         {"key": "ex_stacked", "label": "Composition", "icon": "layers", "desc": "Stacked bar · 5 parts + Other"},
         {"key": "ex_waterfall", "label": "Cycle time", "icon": "bar", "desc": "Waterfall · query cards"},
         ]},
+    {"group": "AI", "items": [
+        {"key": "blank_insight", "label": "AI question", "icon": "sparkles",
+         "desc": "Ask a question · answered from the data on a schedule"}]},
     {"group": "Query results", "items": [
         {"key": "blank_report", "label": "Report", "icon": "table", "desc": "Table · pick a stored report"},
         {"key": "topskus", "label": "Top SKUs by velocity", "icon": "table", "desc": "Table · 7 days"},

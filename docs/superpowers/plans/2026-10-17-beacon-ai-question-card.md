@@ -26,6 +26,17 @@
 - **`ct_ai` reads `ct_reporting`.** Checked on Cloud: `SELECT count() FROM ct_reporting.dv_booking` as `ct_ai` returns 8,816, so SQL steps on `dv_` views need no new grant. The same check showed Cloud **idling**: the first three queries timed out at 45 s while the service woke.
 - **Parameters.** No parameters table. The 30-minute arrival tolerance is a literal in `dv_booking.is_on_time`; the source rows carry `tolerance_minutes_early` / `tolerance_minutes_late`.
 
+**Status 2026-10-18: Phase 1 built** on `feat/ai-question-card` (API `f896ab9`, Beacon `89d2fd4`, fixes after). Checked live on Cloud: the "Operations questions" board's three hand-written plans run in 2-3 s (steps) + 4-8 s (analyst); a live planning run of "What is the status of picking across all the DCs?" took 49 s, saved 4 metric steps, and answered with every figure verified (acceptance 1). Deviations from the plan:
+
+- **The analyst's tool is not forced.** The analyst model (Sonnet 5.5) answers `tool_choice` "tool" with 400 "not supported for this model", so `report_answer` is the only tool offered, thinking is off, and a reply in text gets one nudge before the run fails. `stream_turn(tool_choice=)` exists and is tested for a model that takes it.
+- **`save_plan` evaluates metric steps** (the metric counterpart of "run the SQL first"): the first live plan saved an hourly bucket on a daily metric, which only failed at run time. A 4xx from the metric engine now refuses the step; an unreachable ClickHouse does not.
+- **Locks are in-process** (`app/ai/insight/locks.py`): one worker, so an asyncio lock per card and a semaphore of two per tenant; the advisory-lock form is noted there for a second worker.
+- **The analyst sees each metric step's binding** (metric, window, filters, grouping, target): without it, it said a step filtered to warehouse 02 was not.
+- **Metric values are rounded to two decimals** before the analyst sees them, so the card does not show 0.09473389583577545 (the figure check works on what was shown).
+- **The tenant rule depends on the catalogue knowing `tenant_id`.** `ct_reporting` rows in `ai_catalog_columns` predate tenancy and do not list it, so `save_plan` cannot yet insist on the filter for `dv_` views; the planner prompt asks for it and the hand-written plans have it. `scripts/ai_catalog_bootstrap.py --only ct_reporting` fixes the catalogue (Phase 2.4).
+- **Show plan is a drawer** beside the evidence drawer; Edit question re-opens the dialog. The ⋯ menu has Edit question, Re-plan, Show plan (Run history is Phase 3.1).
+- **Found in the data, not the card:** `picking_pct_compl` reads 285% and 147% for 15 Oct (picks well above plan), which both runs flagged as a likely plan/measure mismatch; worth a look before the metric gets a time-phased target.
+
 ---
 
 ## Spec review — amendments this plan assumes
@@ -55,7 +66,7 @@
 
 ## Phase 0 — Decisions and set-up
 
-- [ ] **0.1 Plan metrics (A6).** Create `plan_pick_shippers_m` ("Planned picks", formula `plan_pick_shippers`) and `plan_pick_units_m`, 1d, breakdowns facility / warehouse / section / ordertype, through the API.
+- [x] **0.1 Plan metrics (A6).** Created 2026-10-18. Create `plan_pick_shippers_m` ("Planned picks", formula `plan_pick_shippers`) and `plan_pick_units_m`, 1d, breakdowns facility / warehouse / section / ordertype, through the API.
 - [x] **0.2 Thresholds (A7).** Set 2026-10-18 through the API: `scratch_pct` red `> 0.1`, green `<= 0.1`; `arrived_on_time_pct` red `< 95`, green `>= 95` (both red over the last 30 days: 0.14% and 26%). `picking_pct_compl` and `received_pallets_pct_of_plan` have **no threshold yet, on purpose**: where they should be depends on the time of day, so they need a time-phased target (where we should be by now), which is a separate change. Until then the cards judge picking and receiving only by scratches, arrivals and any other step with a RAG, and say so.
 - [x] **0.3 Analyst model (A18).** Sonnet 5.5: `ai_insight_analyst_model` defaults to `claude-sonnet-5-5`; the planner keeps the provider's model.
 - [x] **0.4 Tenant filter on SQL steps (A4).** Confirmed: the `{tenant:UInt16}` rule, for this card only.
@@ -64,26 +75,26 @@
 
 API
 
-- [ ] **1.1 Storage.** `Card.insight_binding` (JSON); `models/insight.py` `InsightRun` (`id`, `card_id` FK cascade, `kind`, `scope_key`, `plan_version`, `started_at`, `finished_at`, `status`, `step_results`, `result`, `trace`, `usage`, `error`); CHECK constraint with `'insight'` in model + startup list; `ADD COLUMN IF NOT EXISTS`; Alembic `018_insight_cards.py`; conftest `wanted`.
-- [ ] **1.2 Schemas.** `InsightBinding`, `InsightPlan`, `InsightStep` (discriminated on `kind`; metric step reuses `MetricBinding` fields and `TargetSource`), `InsightResult`, `Figure`, `Evidence`; `CardResponse.insight_binding`; `CardUpdate.type` + `insight_binding` (a changed question sets `plan_status='none'`); `_check_binding_fits_type`; `BLANK_DATA['insight']`; `LIBRARY` "AI" group (A9).
-- [ ] **1.3 Agent loop (A1, A12).** `_run_loop` with `tool_names`, `behaviour`, `stop_after_tool`, `persist`; `render_hot_catalog(behaviour=)`; resume `pause_turn`; `_label_for` "Saved the plan" / "Wrote the answer". Tests: chat unchanged (existing suite), allowlist enforced, stop after `save_plan`, nothing written to `atlas_chat_*` with `persist=False`, an off-list tool call recorded.
-- [ ] **1.4 Provider (A3).** `tool_choice` and `thinking` on `stream_turn`; Anthropic kwargs; `FakeProvider` records them; test.
-- [ ] **1.5 Tools.** `ToolContext.sql_ok` filled by `run_sql` (A2). `tools/insight.py`: `save_plan` (≤ 8 steps; SQL validated with `max_limit=50`, must be in `sql_ok`, tenant rule A4; metric exists and `group_by` offered; writes the plan, bumps `version`) and `report_answer` (strict, the analyst's shape). Both registered but **not** offered to chat (excluded from the default set by a new `chat=False` flag on `register`). Tests from the spec (unrun SQL, 9th step, unknown metric) plus tenant rule and LIMIT.
-- [ ] **1.6 Prompts.** `PLANNER` and `ANALYST` in `prompt.py` as the spec writes them, plus the tenant sentence (A4); byte-stability tests; `render_board_context` `insight` branch (A9).
-- [ ] **1.7 Runner.** `app/ai/insight/runner.py`: scope (A5), steps concurrently (cap 4, 10 s each, A11), metric steps through `compute_values` (A6), SQL through `validate_sql(max_limit=50)` + `ch_ai` with board params + `tenant`, `_rows_out` truncation, failure classification (A13), `step_results` saved.
-- [ ] **1.8 Analyst.** `app/ai/insight/analyst.py`: compact markdown tables (≤ 50 × 12, nulls `–`, raw numbers), one forced `report_answer` call, 20 s.
-- [ ] **1.9 Verify and clamp.** `verify.py`: `verify_figures` (commas, `%`, units, printed precision, cited rows or whole step) and `clamp_status` (A7). Tests: verified, unverified, `1,234`, `95.2%`, `-0.8pp`; clamp red→unknown with no evidence, keep red with a red RAG.
-- [ ] **1.10 Locks and queue (A10).** `locks.py`: per-card advisory lock, per-tenant semaphore. Tests: second caller gets the cached answer with `stale: true`; one `insight_runs` row for two concurrent opens.
-- [ ] **1.11 Routes.** `app/api/routes/insight.py`: `POST /cards/{id}/insight/plan` (SSE: `step`, `text`, `sql`, `plan`, `result`, `error`, `done`), `POST /cards/{id}/insight/run?force=&as_of=&var=` (SSE; cached `result` when fresh; 409 without a plan), `GET …/runs`, `GET …/runs/{run_id}`. SSE framing and heartbeat copied from `atlas_assistant_stream.py` into a shared helper. Stale rule and 409 tested.
+- [x] **1.1 Storage.** `Card.insight_binding` (JSON); `models/insight.py` `InsightRun` (`id`, `card_id` FK cascade, `kind`, `scope_key`, `plan_version`, `started_at`, `finished_at`, `status`, `step_results`, `result`, `trace`, `usage`, `error`); CHECK constraint with `'insight'` in model + startup list; `ADD COLUMN IF NOT EXISTS`; Alembic `018_insight_cards.py`; conftest `wanted`.
+- [x] **1.2 Schemas.** `InsightBinding`, `InsightPlan`, `InsightStep` (discriminated on `kind`; metric step reuses `MetricBinding` fields and `TargetSource`), `InsightResult`, `Figure`, `Evidence`; `CardResponse.insight_binding`; `CardUpdate.type` + `insight_binding` (a changed question sets `plan_status='none'`); `_check_binding_fits_type`; `BLANK_DATA['insight']`; `LIBRARY` "AI" group (A9).
+- [x] **1.3 Agent loop (A1, A12).** `_run_loop` with `tool_names`, `behaviour`, `stop_after_tool`, `persist`; `render_hot_catalog(behaviour=)`; resume `pause_turn`; `_label_for` "Saved the plan" / "Wrote the answer". Tests: chat unchanged (existing suite), allowlist enforced, stop after `save_plan`, nothing written to `atlas_chat_*` with `persist=False`, an off-list tool call recorded.
+- [x] **1.4 Provider (A3).** `tool_choice` and `thinking` on `stream_turn`; Anthropic kwargs; `FakeProvider` records them; test.
+- [x] **1.5 Tools.** `ToolContext.sql_ok` filled by `run_sql` (A2). `tools/insight.py`: `save_plan` (≤ 8 steps; SQL validated with `max_limit=50`, must be in `sql_ok`, tenant rule A4; metric exists and `group_by` offered; writes the plan, bumps `version`) and `report_answer` (strict, the analyst's shape). Both registered but **not** offered to chat (excluded from the default set by a new `chat=False` flag on `register`). Tests from the spec (unrun SQL, 9th step, unknown metric) plus tenant rule and LIMIT.
+- [x] **1.6 Prompts.** `PLANNER` and `ANALYST` in `prompt.py` as the spec writes them, plus the tenant sentence (A4); byte-stability tests; `render_board_context` `insight` branch (A9).
+- [x] **1.7 Runner.** `app/ai/insight/runner.py`: scope (A5), steps concurrently (cap 4, 10 s each, A11), metric steps through `compute_values` (A6), SQL through `validate_sql(max_limit=50)` + `ch_ai` with board params + `tenant`, `_rows_out` truncation, failure classification (A13), `step_results` saved.
+- [x] **1.8 Analyst.** `app/ai/insight/analyst.py`: compact markdown tables (≤ 50 × 12, nulls `–`, raw numbers), one forced `report_answer` call, 20 s.
+- [x] **1.9 Verify and clamp.** `verify.py`: `verify_figures` (commas, `%`, units, printed precision, cited rows or whole step) and `clamp_status` (A7). Tests: verified, unverified, `1,234`, `95.2%`, `-0.8pp`; clamp red→unknown with no evidence, keep red with a red RAG.
+- [x] **1.10 Locks and queue (A10).** `locks.py`: per-card advisory lock, per-tenant semaphore. Tests: second caller gets the cached answer with `stale: true`; one `insight_runs` row for two concurrent opens.
+- [x] **1.11 Routes.** `app/api/routes/insight.py`: `POST /cards/{id}/insight/plan` (SSE: `step`, `text`, `sql`, `plan`, `result`, `error`, `done`), `POST /cards/{id}/insight/run?force=&as_of=&var=` (SSE; cached `result` when fresh; 409 without a plan), `GET …/runs`, `GET …/runs/{run_id}`. SSE framing and heartbeat copied from `atlas_assistant_stream.py` into a shared helper. Stale rule and 409 tested.
 
 Beacon
 
-- [ ] **1.12 Types and SSE.** `types/card.ts` additions; `TYPE_ICON` entry; `CardData` union; `api/assistant.ts` `streamSse(url, body, onEvent)` shared by chat and the card; `lib/insight.ts` (`isStale`, `scopeKey`, figure chips).
-- [ ] **1.13 Card.** `InsightCard.tsx` (every state in the spec), `InsightCardLive.tsx` (reads `card.data`, calls `/run` when stale for the on-screen scope, keeps the last answer dimmed with "Updating…"), `CardBody.tsx` routing first; ⋯ menu: Re-plan, Show plan.
-- [ ] **1.14 Evidence drawer.** `InsightEvidenceDrawer.tsx` on `ui/Drawer`: purpose, rows with cited rows highlighted, `SqlDisclosure` or the metric binding (from `GET …/runs/{id}`).
-- [ ] **1.15 Dialog.** `AskQuestionDialog.tsx` (+ Container): question (400), title, refresh (5 min / 15 min / 1 hour / manual), the board-variables note, Plan → streamed trace → first answer, Save, Cancel deletes. `Board.tsx` opens it after adding `blank_insight`.
-- [ ] **1.16 Seed board (A15).** `POST /boards/questions` with the three cards and hand-written plans; Beacon "Add question examples" entry next to "Chart examples".
-- [ ] **1.17 Tests.** Vitest: every card state, `isStale`, drawer highlights cited rows, dialog cancel deletes. `npm run typecheck`, `npm test`, `pytest`.
+- [x] **1.12 Types and SSE.** `types/card.ts` additions; `TYPE_ICON` entry; `CardData` union; `api/assistant.ts` `streamSse(url, body, onEvent)` shared by chat and the card; `lib/insight.ts` (`isStale`, `scopeKey`, figure chips).
+- [x] **1.13 Card.** `InsightCard.tsx` (every state in the spec), `InsightCardLive.tsx` (reads `card.data`, calls `/run` when stale for the on-screen scope, keeps the last answer dimmed with "Updating…"), `CardBody.tsx` routing first; ⋯ menu: Re-plan, Show plan.
+- [x] **1.14 Evidence drawer.** `InsightEvidenceDrawer.tsx` on `ui/Drawer`: purpose, rows with cited rows highlighted, `SqlDisclosure` or the metric binding (from `GET …/runs/{id}`).
+- [x] **1.15 Dialog.** `AskQuestionDialog.tsx` (+ Container): question (400), title, refresh (5 min / 15 min / 1 hour / manual), the board-variables note, Plan → streamed trace → first answer, Save, Cancel deletes. `Board.tsx` opens it after adding `blank_insight`.
+- [x] **1.16 Seed board (A15).** `POST /boards/questions` with the three cards and hand-written plans; Beacon "Add question examples" entry next to "Chart examples".
+- [x] **1.17 Tests.** Vitest: every card state, `isStale`, drawer highlights cited rows, dialog cancel deletes. `npm run typecheck`, `npm test`, `pytest`.
 
 ## Phase 2 — The data pack
 

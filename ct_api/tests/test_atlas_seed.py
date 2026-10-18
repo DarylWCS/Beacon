@@ -88,7 +88,7 @@ def test_blank_data_has_chart_types():
     # Every type a card can be switched to (CardUpdate.type) needs one; bullet joined with
     # the chart types of 2026-10-16.
     assert set(seed.BLANK_DATA) == {"kpi", "line", "bar", "donut", "table", "bullet", "heatmap", "stacked_bar",
-                                    "waterfall"}
+                                    "waterfall", "insight"}
     assert seed.BLANK_DATA["table"] == {"cols": [], "rows": []}
     assert seed.BLANK_DATA["bar"] == {"labels": [], "values": []}
     assert seed.BLANK_DATA["donut"] == {"segments": []}

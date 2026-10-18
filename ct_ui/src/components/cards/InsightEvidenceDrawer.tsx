@@ -1,0 +1,106 @@
+import { useQuery } from '@tanstack/react-query'
+import { insightApi } from '../../api/insight'
+import { SqlDisclosure } from '../chat/SqlDisclosure'
+import { Drawer } from '../ui/Drawer'
+import type { InsightPlan, InsightResult, InsightStepResult } from '../../types/card'
+
+/**
+ * The data behind one finding: each step it cites, with the cited rows highlighted, and
+ * the SQL or metric binding that produced it. Read from the run that wrote the answer,
+ * so it shows what the analyst saw, not what the data says now.
+ */
+export function InsightEvidenceDrawer({ cardId, result, finding, onClose }: {
+  cardId: string
+  result: InsightResult
+  finding: number
+  onClose: () => void
+}) {
+  const runQ = useQuery({
+    queryKey: ['insight-run', cardId, result.run_id],
+    queryFn: () => insightApi.runDetail(cardId, result.run_id as string),
+    enabled: !!result.run_id,
+    staleTime: Infinity,
+  })
+  const f = result.findings[finding]
+  const cited = new Map((f?.evidence ?? []).map((e) => [e.step, e.rows ?? []]))
+  const steps = (runQ.data?.step_results ?? []).filter((s) => cited.has(s.id))
+
+  return (
+    <Drawer open onClose={onClose} title="Evidence">
+      {f && <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.45 }}>{f.text}</p>}
+      {!result.run_id && <Muted>This answer has no run to show.</Muted>}
+      {runQ.isLoading && <Muted>Loading…</Muted>}
+      {runQ.isError && <Muted>Could not load the run.</Muted>}
+      {runQ.data && steps.length === 0 && <Muted>The finding cites no step.</Muted>}
+      {steps.map((s) => <StepTable key={s.id} step={s} rows={cited.get(s.id) ?? []} />)}
+    </Drawer>
+  )
+}
+
+export function StepTable({ step, rows }: { step: InsightStepResult; rows: number[] }) {
+  const highlight = new Set(rows)
+  return (
+    <section style={{ marginBottom: 18 }}>
+      <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 2 }}>{step.purpose}</div>
+      <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 6 }} className="tnum">
+        {step.id} · {step.row_count} row{step.row_count === 1 ? '' : 's'} · {step.ms} ms
+      </div>
+      {step.error ? <Muted>{step.error}</Muted> : (
+        <div className="scroll" style={{ overflowX: 'auto' }}>
+          <table className="insight-table tnum">
+            <thead><tr><th>#</th>{step.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+            <tbody>
+              {step.rows.map((r, i) => (
+                <tr key={i} className={highlight.has(i) ? 'is-cited' : ''} data-cited={highlight.has(i) || undefined}>
+                  <td>{i}</td>{step.columns.map((c) => <td key={c}>{r[c] === '' ? '–' : r[c]}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {step.sql
+        ? <SqlDisclosure items={[{ sql: step.sql, rows: step.row_count, ms: step.ms }]} />
+        : step.binding && <pre className="mono" style={{ fontSize: 11, whiteSpace: 'pre-wrap' }}>
+            {JSON.stringify(step.binding, null, 2)}</pre>}
+    </section>
+  )
+}
+
+/** The saved plan, for Show plan in the card menu. */
+export function InsightPlanDrawer({ plan, error, onReplan, onClose }: {
+  plan: InsightPlan | null | undefined
+  error?: string | null
+  onReplan: () => void
+  onClose: () => void
+}) {
+  return (
+    <Drawer open onClose={onClose} title="Plan"
+      footer={<button type="button" className="insight-link" onClick={() => { onReplan(); onClose() }}>Re-plan</button>}>
+      {error && <p className="insight-error" style={{ marginTop: 0 }}>{error}</p>}
+      {!plan ? <Muted>No plan yet.</Muted> : (
+        <>
+          <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 10 }} className="tnum">
+            Version {plan.version} · {plan.steps.length} step{plan.steps.length === 1 ? '' : 's'}
+          </div>
+          {plan.notes && <p style={{ fontSize: 12.5, color: 'var(--text-soft)', marginTop: 0 }}>{plan.notes}</p>}
+          {plan.steps.map((s) => (
+            <section key={s.id} style={{ marginBottom: 14 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 600 }}>{s.purpose}</div>
+              <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{s.id} · {s.kind}</div>
+              {s.kind === 'sql'
+                ? <SqlDisclosure items={[{ sql: s.sql, rows: null, ms: null }]} />
+                : <pre className="mono" style={{ fontSize: 11, whiteSpace: 'pre-wrap', margin: '4px 0 0' }}>
+                    {JSON.stringify({ metric: s.metric_id, window: s.window, bucket: s.bucket,
+                      group_by: s.group_by, filters: s.filters, target: s.target }, null, 2)}</pre>}
+            </section>
+          ))}
+        </>
+      )}
+    </Drawer>
+  )
+}
+
+function Muted({ children }: { children: React.ReactNode }) {
+  return <p style={{ fontSize: 12.5, color: 'var(--text-faint)', margin: '6px 0' }}>{children}</p>
+}

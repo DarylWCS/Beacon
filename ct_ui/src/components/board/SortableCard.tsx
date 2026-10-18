@@ -6,7 +6,7 @@ import type { Card } from '../../types/card'
 
 export function SortableCard({
   card, aiBadge, onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
-  onConnectReport, onDisconnectReport,
+  onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan,
 }: {
   card: Card
   aiBadge?: boolean
@@ -19,6 +19,8 @@ export function SortableCard({
   onResize?: (span: Card['span']) => void
   onConnectReport?: () => void
   onDisconnectReport?: () => void
+  onEditQuestion?: () => void
+  onShowPlan?: () => void
 }) {
   const { setNodeRef, listeners, transform, transition, isDragging, isOver } = useSortable({ id: card.id })
   // dnd-kit `listeners` are pointer/keyboard handlers; we deliberately do NOT spread
@@ -31,6 +33,7 @@ export function SortableCard({
         onExpand={onExpand} onDuplicate={onDuplicate} onRemove={onRemove} onRefresh={onRefresh}
         onConnect={onConnect} onDisconnect={onDisconnect} onResize={onResize}
         onConnectReport={onConnectReport} onDisconnectReport={onDisconnectReport}
+        onEditQuestion={onEditQuestion} onShowPlan={onShowPlan}
       />
     </div>
   )

@@ -166,6 +166,45 @@ async def create_examples_board(db: AsyncSession = Depends(get_db), owner: str =
     return board
 
 
+QUESTIONS_BOARD = "Operations questions"
+
+
+@router.post("/boards/questions", response_model=BoardResponse)
+async def create_questions_board(db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
+    """The "Operations questions" board: the AI question card's three example questions,
+    with hand-written plans (app/ai/insight/seed_cards.py), so it needs no model call to
+    plan. A metric step whose metric does not exist is left out, and a card left with no
+    step is skipped. Made once; asking again returns the board that is there."""
+    from app.ai.insight.seed_cards import QUESTION_CARDS
+    from app.models.metric import Metric
+
+    existing = (await db.execute(select(Board).options(selectinload(Board.cards))
+                                 .where(Board.owner == owner, Board.name == QUESTIONS_BOARD))).scalar_one_or_none()
+    if existing:
+        return existing
+    metrics = set((await db.execute(select(Metric.id))).scalars().all())
+    max_pos = await db.scalar(select(func.max(Board.position)).where(Board.owner == owner))
+    board = Board(name=QUESTIONS_BOARD, icon="sparkles", owner=owner,
+                  position=(max_pos + 1) if max_pos is not None else 0)
+    db.add(board)
+    await db.flush()
+    pos = 0
+    for spec in QUESTION_CARDS:
+        plan = copy.deepcopy(spec["plan"])
+        plan["steps"] = [s for s in plan["steps"]
+                         if s["kind"] == "sql" or s["metric_id"] in metrics]
+        if not plan["steps"]:
+            continue
+        db.add(Card(board_id=board.id, key="ai_question", type="insight", title=spec["title"],
+                    span=2, position=pos, icon="sparkles", data={},
+                    insight_binding={"question": spec["question"], "max_age_s": 900,
+                                     "plan": plan, "plan_status": "ok", "plan_error": None}))
+        pos += 1
+    await db.commit()
+    await db.refresh(board, ["cards"])
+    return board
+
+
 @router.delete("/boards/{board_id}", status_code=204)
 async def delete_board(board_id: str, db: AsyncSession = Depends(get_db), owner: str = Depends(current_user)):
     board = await _load_board(db, board_id, owner)
@@ -255,10 +294,27 @@ async def update_card(card_id: str, data: CardUpdate,
         card.query_binding = data.query_binding.model_dump() if data.query_binding else None
     if "report_binding" in data.model_fields_set:
         card.report_binding = data.report_binding.model_dump() if data.report_binding else None
+    if "insight_binding" in data.model_fields_set:
+        card.insight_binding = _merge_insight(card.insight_binding, data.insight_binding)
     _check_binding_fits_type(card.type, card.metric_binding)
+    if card.insight_binding and card.type != "insight":
+        raise HTTPException(422, "An AI question binding needs an insight card.")
     await db.commit()
     await db.refresh(card)
     return card
+
+
+def _merge_insight(current: dict | None, update) -> dict | None:
+    """A client sets the question and the refresh; the plan stays the server's. A
+    changed question drops the plan: it answered a different question."""
+    if update is None:
+        return None
+    out = dict(current or {})
+    if out.get("question") != update.question:
+        out.update(plan=None, plan_status="none", plan_error=None)
+    out.update(question=update.question, max_age_s=update.max_age_s)
+    out.setdefault("plan_status", "none")
+    return out
 
 
 def _check_binding_fits_type(card_type: str, binding: dict | None) -> None:
@@ -325,7 +381,12 @@ async def run_card_query(card_id: str, as_of: date | None = None,
         today = local_now(await tenant_tz(db)).date()
     except ZoneError as e:
         raise HTTPException(500, f"Tenant time zone: {e}")
-    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today)
+    from app.tenancy import scope_for
+    try:
+        tenant = (await scope_for(db, owner)).tenant_id
+    except HTTPException:
+        tenant = None
+    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today, tenant=tenant)
 
     card_type = card.type
     await db.close()

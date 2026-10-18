@@ -378,15 +378,17 @@ async def run_card_query(card_id: str, as_of: date | None = None,
     from app.metrics.window import local_now
 
     try:
-        today = local_now(await tenant_tz(db)).date()
+        now = local_now(await tenant_tz(db))
     except ZoneError as e:
         raise HTTPException(500, f"Tenant time zone: {e}")
+    today = now.date()
     from app.tenancy import scope_for
     try:
         tenant = (await scope_for(db, owner)).tenant_id
     except HTTPException:
         tenant = None
-    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today, tenant=tenant)
+    params = board_query_params(safe.sql, as_of, parse_filters(var) or {}, today, tenant=tenant,
+                                now=now)
 
     card_type = card.type
     await db.close()

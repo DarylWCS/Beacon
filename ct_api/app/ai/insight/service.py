@@ -141,8 +141,10 @@ async def _run_locked(db, card: Card, *, scope, as_of, variables, today, ch,
     for s in steps:
         yield Event.step(s.get("purpose") or s["id"], "running", s["id"])
 
+    from app.metrics.window import local_now
     rc = RunContext(scope=scope, as_of=as_of, variables=variables, today=today, ch=ch,
-                    known_tables=await known_tables(db), session_factory=session_factory)
+                    known_tables=await known_tables(db), session_factory=session_factory,
+                    now=local_now(scope.tz))
     try:
         results = await asyncio.wait_for(run_steps(steps, rc, db), RUN_BUDGET_S)
     except asyncio.TimeoutError:

@@ -293,3 +293,10 @@ LIMIT 20;
 -- Grants  -- 50_roles_grants.sql creates roles but no user. Test the grant by
 -- creating a real account and confirming it can read ct_reporting and cannot
 -- read ct_master.
+
+-- COUNT: the AI question card status views (plan 2.2) and the parameters they read.
+SELECT count() AS parameters FROM ct_reporting.dv_parameter;
+SELECT count() AS receipts_due, sum(is_arrived) AS arrived, sum(is_late_arrival) AS late FROM ct_reporting.dv_receipt_due;
+SELECT count() AS shipments_due, sum(is_closed) AS closed FROM ct_reporting.dv_shipment_due;
+SELECT count() AS open_putaways FROM ct_reporting.dv_putaway_backlog;
+SELECT count() AS open_assignments FROM ct_reporting.dv_open_assignment;

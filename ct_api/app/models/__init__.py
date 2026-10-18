@@ -19,6 +19,7 @@ from app.models.ai_catalog import (
 from app.models.ai_chat import ChatSession, ChatMessage
 from app.models.ai_provider import AiProvider
 from app.models.insight import InsightRun
+from app.models.parameter import Parameter
 
 __all__ = [
     "Base",
@@ -36,4 +37,5 @@ __all__ = [
     "ChatSession", "ChatMessage",
     "AiProvider",
     "InsightRun",
+    "Parameter",
 ]

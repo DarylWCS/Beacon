@@ -300,3 +300,42 @@ SELECT count() AS receipts_due, sum(is_arrived) AS arrived, sum(is_late_arrival)
 SELECT count() AS shipments_due, sum(is_closed) AS closed FROM ct_reporting.dv_shipment_due;
 SELECT count() AS open_putaways FROM ct_reporting.dv_putaway_backlog;
 SELECT count() AS open_assignments FROM ct_reporting.dv_open_assignment;
+
+
+-- ---------------------------------------------------------------------------
+-- Grain: one row per key in every dv_ view
+-- ---------------------------------------------------------------------------
+
+-- ASSERT: a row here is a view that repeats rows (a fan-out join), which also
+-- inflates every measure built on it. The keys are ct-odata's entity keys
+-- (ct_api/app/odata/seed.py), checked on Cloud 19 Oct 2026. dv_assignment_line
+-- doubled every line until its item_pack join took item_facl / item_whse.
+SELECT view, n, distinct_keys, n - distinct_keys AS extra_rows FROM (
+    SELECT 'dv_calendar' AS view, count() AS n, uniqExact(calendar_date) AS distinct_keys FROM ct_reporting.dv_calendar
+    UNION ALL SELECT 'dv_item' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, item_owner, item_code) AS distinct_keys FROM ct_reporting.dv_item
+    UNION ALL SELECT 'dv_location' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, location_code) AS distinct_keys FROM ct_reporting.dv_location
+    UNION ALL SELECT 'dv_employee' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, employee_code) AS distinct_keys FROM ct_reporting.dv_employee
+    UNION ALL SELECT 'dv_customer' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, customer_code) AS distinct_keys FROM ct_reporting.dv_customer
+    UNION ALL SELECT 'dv_vendor' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, vendor_code) AS distinct_keys FROM ct_reporting.dv_vendor
+    UNION ALL SELECT 'dv_trader' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, trader_type_code, trader_code) AS distinct_keys FROM ct_reporting.dv_trader
+    UNION ALL SELECT 'dv_warehouse' AS view, count() AS n, uniqExact(tenant_id, warehouse_key) AS distinct_keys FROM ct_reporting.dv_warehouse
+    UNION ALL SELECT 'dv_parameter' AS view, count() AS n, uniqExact(tenant_id, facility_code, carrier_code, key, effective_from) AS distinct_keys FROM ct_reporting.dv_parameter
+    UNION ALL SELECT 'dv_receipt_due' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, receipt_no) AS distinct_keys FROM ct_reporting.dv_receipt_due
+    UNION ALL SELECT 'dv_shipment_due' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, plan_shipment) AS distinct_keys FROM ct_reporting.dv_shipment_due
+    UNION ALL SELECT 'dv_putaway_backlog' AS view, count() AS n, uniqExact(tenant_id, task_id) AS distinct_keys FROM ct_reporting.dv_putaway_backlog
+    UNION ALL SELECT 'dv_open_assignment' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, assignment_id) AS distinct_keys FROM ct_reporting.dv_open_assignment
+    UNION ALL SELECT 'dv_task' AS view, count() AS n, uniqExact(tenant_id, task_id) AS distinct_keys FROM ct_reporting.dv_task
+    UNION ALL SELECT 'dv_adjustment' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, adjustment_no, adjustment_line) AS distinct_keys FROM ct_reporting.dv_adjustment
+    UNION ALL SELECT 'dv_movement' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, movement_seq) AS distinct_keys FROM ct_reporting.dv_movement
+    UNION ALL SELECT 'dv_shipment_line' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, shipment_no, shipment_line) AS distinct_keys FROM ct_reporting.dv_shipment_line
+    UNION ALL SELECT 'dv_receipt_line' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, receipt_no, receipt_line) AS distinct_keys FROM ct_reporting.dv_receipt_line
+    UNION ALL SELECT 'dv_booking' AS view, count() AS n, uniqExact(tenant_id, booking_id) AS distinct_keys FROM ct_reporting.dv_booking
+    UNION ALL SELECT 'dv_labour_session' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, session_id) AS distinct_keys FROM ct_reporting.dv_labour_session
+    UNION ALL SELECT 'dv_inventory_position' AS view, count() AS n, uniqExact(snapshot_date, tenant_id, company_code, facility_code, warehouse_code, receipt_no, receipt_line, pallet_seq, pallet_line) AS distinct_keys FROM ct_reporting.dv_inventory_position
+    UNION ALL SELECT 'dv_pallet_position' AS view, count() AS n, uniqExact(snapshot_date, tenant_id, company_code, facility_code, warehouse_code, pallet_seq) AS distinct_keys FROM ct_reporting.dv_pallet_position
+    UNION ALL SELECT 'dv_budget' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, section_code, activity_code, budget_date) AS distinct_keys FROM ct_reporting.dv_budget
+    UNION ALL SELECT 'dv_assignment' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, assignment_id) AS distinct_keys FROM ct_reporting.dv_assignment
+    UNION ALL SELECT 'dv_assignment_line' AS view, count() AS n, uniqExact(tenant_id, company_code, facility_code, warehouse_code, assignment_id, assignment_line) AS distinct_keys FROM ct_reporting.dv_assignment_line
+    UNION ALL SELECT 'dv_planned_shipment_line' AS view, count() AS n, uniqExact(tenant_id, plan_shipment, plan_ship_line) AS distinct_keys FROM ct_reporting.dv_planned_shipment_line
+    UNION ALL SELECT 'dv_cycle_count' AS view, count() AS n, uniqExact(tenant_id, task_id, sequence_id) AS distinct_keys FROM ct_reporting.dv_cycle_count
+) WHERE n != distinct_keys;

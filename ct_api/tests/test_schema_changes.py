@@ -317,3 +317,13 @@ def test_test_section_only_when_someone_needs_it():
     text = migration_file.render("20261019120000", "x", "t", s)
     doc = yaml.safe_load(text)
     assert doc["test"]["down"].strip() == "bt;\na;" and doc["development"]["down"].strip() == "b;\na;"
+
+
+def test_snapshot_passwords_are_per_download():
+    from app.schema import snapshot
+    stored = f"CREATE USER a IDENTIFIED WITH sha256_password BY '{snapshot.PASSWORD_TOKEN}';\n" \
+             f"CREATE USER b IDENTIFIED WITH sha256_password BY '{snapshot.PASSWORD_TOKEN}';"
+    one, two = snapshot.with_passwords(stored), snapshot.with_passwords(stored)
+    assert snapshot.PASSWORD_TOKEN not in one and one != two
+    pw = [line.split("BY ")[1] for line in one.splitlines()]
+    assert pw[0] != pw[1]

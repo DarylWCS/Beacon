@@ -7,8 +7,9 @@ releases with.
 
 Until the generators move into ct-api (Phase 3) a generated object's DDL is the
 reference server's `create_table_query`, made portable: Cloud's Shared engines become
-the plain ones and UUIDs go. Users get a random password generated for this download
-(P9): a snapshot never carries a real one, and a known placeholder would be worse.
+the plain ones and UUIDs go. The stored file holds PASSWORD_TOKEN where a user's password goes
+(P9); every download replaces each with a fresh random password (`with_passwords`), so
+neither the repo nor two downloads share one.
 """
 from __future__ import annotations
 
@@ -28,6 +29,8 @@ from app.schema.sqltext import strip_comments
 _SHARED = re.compile(r"\bShared(\w*MergeTree)\(\s*'[^']*'\s*,\s*'[^']*'\s*(?:,\s*)?")
 _EMPTY_ARGS = re.compile(r"\b(\w*MergeTree)\(\s*\)")
 _UUID = re.compile(r"\s+UUID\s+'[0-9a-fA-F-]{36}'")
+
+PASSWORD_TOKEN = "__SET_PASSWORD__"
 
 # Server objects first, grants included: a view or refreshable MV is checked against its
 # definer's rights when it is created (an agg_ MV owned by ct_metric_builder failed with
@@ -97,7 +100,7 @@ async def build(db: AsyncSession, ref, tag: str, migration_version: str,
                 continue
             sql = _statement(text)
             if o.kind == "user":
-                sql = sql.replace("'{password}'", f"'{secrets.token_urlsafe(24)}'")
+                sql = sql.replace("'{password}'", f"'{PASSWORD_TOKEN}'")
         elif o.kind in ("table", "view", "materialized_view", "dictionary") and q in live:
             sql = portable(live[q]).rstrip(";") + ";"
         elif o.kind == "row_policy":
@@ -123,3 +126,14 @@ async def build(db: AsyncSession, ref, tag: str, migration_version: str,
         header.append(f"-- Not included (no DDL available): {', '.join(missing[:50])}"
                       + (" ..." if len(missing) > 50 else ""))
     return "\n".join(header) + "\n\n" + "\n\n".join(parts) + "\n"
+
+
+def with_passwords(text: str) -> str:
+    """A download: every user password token becomes its own random password."""
+    out, token = [], f"'{PASSWORD_TOKEN}'"
+    parts = text.split(token)
+    for i, part in enumerate(parts):
+        out.append(part)
+        if i < len(parts) - 1:
+            out.append(f"'{secrets.token_urlsafe(24)}'")
+    return "".join(out)

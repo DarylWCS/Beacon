@@ -179,7 +179,9 @@ def summarise(states: list[dict], registered: dict[str, SchemaObject], collected
         return sorted(s["id"] for s in states if s["status"] == status and (
             origin is None or (registered[s["id"]].origin == "hand") == (origin == "hand")))
     ledger = collected.ledger
-    outside = sorted(v for v, active in (ledger or []) if active and v not in known_versions)
+    from app.schema.houseplant import BASELINE_VERSION
+    outside = sorted(v for v, active in (ledger or [])
+                     if active and v not in known_versions and v != BASELINE_VERSION)
     failing = [i for i in collected.invariants if not i["ok"]]
     summary = {
         "ch_version": collected.ch_version,

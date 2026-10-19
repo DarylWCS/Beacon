@@ -730,10 +730,11 @@ async def release_snapshot(tag: str, db: AsyncSession = Depends(get_db)):
     r = await db.get(SchemaRelease, tag)
     if r is None or not r.snapshot_file:
         raise HTTPException(404, "no such release")
+    from app.schema.snapshot import with_passwords
     text = registry.read_hand_file(r.snapshot_file)
     if text is None:
         raise HTTPException(404, f"{r.snapshot_file} is not in the clickhouse/ folder")
-    return PlainTextResponse(text, headers={"Content-Disposition": f'attachment; filename="schema_{tag}.sql"'})
+    return PlainTextResponse(with_passwords(text), headers={"Content-Disposition": f'attachment; filename="schema_{tag}.sql"'})
 
 
 @router.get("/snapshot")
@@ -750,4 +751,4 @@ async def preview_snapshot(db: AsyncSession = Depends(get_db), client_factory=De
         text = await snapshot.build(db, ch, "preview", max(files) if files else "0" * 14, ref.name)
     except ValueError as e:
         raise HTTPException(422, str(e))
-    return PlainTextResponse(text)
+    return PlainTextResponse(snapshot.with_passwords(text))

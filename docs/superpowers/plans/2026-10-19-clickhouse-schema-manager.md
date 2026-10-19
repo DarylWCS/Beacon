@@ -145,52 +145,52 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 **Acceptance (spec):** a change adding `TTL toDateTime(_commit_ts) + INTERVAL 24 MONTH` to one `_raw` table goes draft → applied on the container, then on Cloud; the ledger shows the version on both; rolling back on the container removes it; `GET releases/v1.0/snapshot` returns a file that creates every object on an empty database with no error.
 
 ### Task 2.1 — Image and runner
-- [ ] `ct_api/Dockerfile`: `RUN python -m venv /opt/houseplant && /opt/houseplant/bin/pip install houseplant==0.2.5` (P1). `.gitignore`: `clickhouse/ch/schema.sql`.
-- [ ] `app/schema/houseplant.py`:
+- [x] `ct_api/Dockerfile`: `RUN python -m venv /opt/houseplant && /opt/houseplant/bin/pip install houseplant==0.2.5` (P1). `.gitignore`: `clickhouse/ch/schema.sql`.
+- [x] `app/schema/houseplant.py`:
   - `env_for(target)` (P3), plus `CLICKHOUSE_DB=ct_admin`, `HOUSEPLANT_ENV=target.environment`, `_TYPER_STANDARD_TRACEBACK=1`, `PYTHONIOENCODING=utf-8`, no `CLICKHOUSE_CLUSTER`.
   - `run(target, *args)`: `asyncio.create_subprocess_exec` with `cwd=CT_SCHEMA_ROOT`, streaming lines to the SSE queue, the password scrubbed, and a timeout (`CT_SCHEMA_APPLY_TIMEOUT_S`, default 1800).
   - `ledger(target)`: `SELECT version, active FROM ct_admin.schema_migrations FINAL`.
   - `apply_up(target, version)`: ledger before → `migrate:up <version>` → ledger after. Success only if the version is active after. Otherwise fail with the captured output (covers the exit-0 failures).
   - `apply_down(target, version)`: refuse unless the version is the latest active and its file has a `down` for that environment (P4) → `migrate:down` → success only if the version is inactive after **and** every other version is unchanged.
-- [ ] Container user `ct`: confirm it can `CREATE DATABASE`, DDL on all databases, `OPTIMIZE` on `ct_admin`. Extend `users.d/ct-user.xml` if not.
-- [ ] Tests: the runner against a fake `houseplant` script that mimics the exit-0 paths.
+- [x] Container user `ct`: confirm it can `CREATE DATABASE`, DDL on all databases, `OPTIMIZE` on `ct_admin`. Extend `users.d/ct-user.xml` if not.
+- [x] Tests: the runner against a fake `houseplant` script that mimics the exit-0 paths.
 
 ### Task 2.2 — `init` and the baseline
-- [ ] `POST targets/{id}/init`: `CREATE DATABASE IF NOT EXISTS ct_admin` → `houseplant init` → if the ledger is empty, write the baseline migration `clickhouse/ch/migrations/20261019000000_baseline.yml` once (`up: SELECT 1`, `down: SELECT 1`, `table: ct_admin.schema_migrations`) and mark it with `db:schema:load` (safe only on an empty ledger, so the endpoint refuses otherwise). This is the spec's "existing objects count as version 0".
-- [ ] Run on the container and on Cloud. `schema_targets.schema_version` = the baseline.
+- [x] `POST targets/{id}/init`: `CREATE DATABASE IF NOT EXISTS ct_admin` → `houseplant init` → if the ledger is empty, write the baseline migration `clickhouse/ch/migrations/20261019000000_baseline.yml` once (`up: SELECT 1`, `down: SELECT 1`, `table: ct_admin.schema_migrations`) and mark it with `db:schema:load` (safe only on an empty ledger, so the endpoint refuses otherwise). This is the spec's "existing objects count as version 0".
+- [x] Run on the container and on Cloud. `schema_targets.schema_version` = the baseline.
 
 ### Task 2.3 — YAML writer and validator
-- [ ] `app/schema/migration_file.py`:
+- [x] `app/schema/migration_file.py`:
   - `write(change)` → YAML with `version`, `name`, `table`, `development` (anchor), `test: *development`, `production`, each with `up`/`down`. Escapes `{`→`{{` and `}`→`}}` in SQL. The file name is `<version>_<slug(title)>.yml`, with the version `YYYYMMDDHHMMSS` UTC taken at submit, and it is never reused.
   - `validate(text, targets)` → list of problems: YAML parses; each section's `up`/`down` `.format(table=…)` succeeds and **round-trips** (formatting the escaped text gives back the original SQL); no `;` in quotes, backticks or comments (P13); non-empty `down` (P4); idempotency warnings (see Houseplant facts); `EXPLAIN SYNTAX <stmt>` on the reference target for every statement (DDL that `EXPLAIN` does not accept is reported as "not checked", not as an error, and noted in Deviations); `min_ch_version` ≤ every target's `ch_version`.
-- [ ] Also validate on load any hand-edited file already in `ch/migrations/`, so a broken commit is caught on the Changes page.
-- [ ] Tests: map literal `{'a':1}`, `{name:Type}` parameters, `;` in a string, a missing `down`, round-trip.
+- [x] Also validate on load any hand-edited file already in `ch/migrations/`, so a broken commit is caught on the Changes page.
+- [x] Tests: map literal `{'a':1}`, `{name:Type}` parameters, `;` in a string, a missing `down`, round-trip.
 
 ### Task 2.4 — Propose
-- [ ] `app/schema/propose.py` implements the spec's five rules. "Added columns only" compares `system.columns` on the reference target with the column list of the file's `CREATE TABLE`, parsed by a small tokenizer that handles nested parentheses and quotes (`app/schema/columns.py`). Anything it cannot parse falls under the "needs a rebuild" rule.
-- [ ] Generated-object changes (the acceptance TTL case): the author picks the object(s) and enters an `ALTER` (`ALTER TABLE ct_master.x_raw MODIFY TTL toDateTime(_commit_ts) + INTERVAL 24 MONTH`). The proposed `down` is `ALTER TABLE … REMOVE TTL`, or a `MODIFY TTL` back to the previous value read from `SHOW CREATE`. The change note says that the feed's `retention_months` must also be set, or the next table built from the generator will differ (the spec's "change the generator **and** write a migration" rule; here the generator input is the feed setting).
-- [ ] Production defaults to a copy of development; `test` inherits.
+- [x] `app/schema/propose.py` implements the spec's five rules. "Added columns only" compares `system.columns` on the reference target with the column list of the file's `CREATE TABLE`, parsed by a small tokenizer that handles nested parentheses and quotes (`app/schema/columns.py`). Anything it cannot parse falls under the "needs a rebuild" rule.
+- [x] Generated-object changes (the acceptance TTL case): the author picks the object(s) and enters an `ALTER` (`ALTER TABLE ct_master.x_raw MODIFY TTL toDateTime(_commit_ts) + INTERVAL 24 MONTH`). The proposed `down` is `ALTER TABLE … REMOVE TTL`, or a `MODIFY TTL` back to the previous value read from `SHOW CREATE`. The change note says that the feed's `retention_months` must also be set, or the next table built from the generator will differ (the spec's "change the generator **and** write a migration" rule; here the generator input is the feed setting).
+- [x] Production defaults to a copy of development; `test` inherits.
 
 ### Task 2.5 — Change workflow API
-- [ ] `GET/POST changes`, `GET/PUT changes/{id}` (draft only), `POST changes/{id}/propose`, `/validate`, `/submit` (validate → write the YAML and the changed `clickhouse/schema/` files → status `review`; refuse with the problems list), `/approve` (P5), `/apply?target=` (SSE; status `applied` once applied on at least one target, with per-target state in `schema_apply_runs`; `failed` only for the target that failed), `/rollback?target=`.
-- [ ] After apply: re-read the ledger → `schema_targets.schema_version`; re-hash every object in the change and store it as `expected_ddl_hash` for that target.
-- [ ] Ledger reconciliation in `check.py`: a ledger version with no `schema_changes` row → "applied outside the tool"; a change marked applied on a target whose ledger lacks it → "ledger missing".
-- [ ] Advisory lock per target (P16).
-- [ ] Tests: the full state machine with a fake runner.
+- [x] `GET/POST changes`, `GET/PUT changes/{id}` (draft only), `POST changes/{id}/propose`, `/validate`, `/submit` (validate → write the YAML and the changed `clickhouse/schema/` files → status `review`; refuse with the problems list), `/approve` (P5), `/apply?target=` (SSE; status `applied` once applied on at least one target, with per-target state in `schema_apply_runs`; `failed` only for the target that failed), `/rollback?target=`.
+- [x] After apply: re-read the ledger → `schema_targets.schema_version`; re-hash every object in the change and store it as `expected_ddl_hash` for that target.
+- [x] Ledger reconciliation in `check.py`: a ledger version with no `schema_changes` row → "applied outside the tool"; a change marked applied on a target whose ledger lacks it → "ledger missing".
+- [x] Advisory lock per target (P16).
+- [x] Tests: the full state machine with a fake runner.
 
 ### Task 2.6 — Releases and snapshots
-- [ ] `app/schema/snapshot.py`: header (tag, migration version, migrations included, generated at, reference target); databases; server objects except users (P9 note); hand objects then generated objects in topological order of `depends_on` (a cycle is an error naming the objects); one statement per object, `;` terminated. Generated DDL comes from the generators; until Phase 3 lands, generated objects fall back to the reference target's `SHOW CREATE` with a header note.
-- [ ] `GET/POST releases`, `GET releases/{tag}/snapshot` (the file is written to `clickhouse/schema/snapshots/schema_<tag>.sql` as well).
-- [ ] Acceptance check for the snapshot: `clickhouse-client --multiquery` into a scratch container started for the test (`docker run --rm clickhouse/clickhouse-server:<same tag as compose>`), not into the dev container. No errors.
+- [x] `app/schema/snapshot.py`: header (tag, migration version, migrations included, generated at, reference target); databases; server objects except users (P9 note); hand objects then generated objects in topological order of `depends_on` (a cycle is an error naming the objects); one statement per object, `;` terminated. Generated DDL comes from the generators; until Phase 3 lands, generated objects fall back to the reference target's `SHOW CREATE` with a header note.
+- [x] `GET/POST releases`, `GET releases/{tag}/snapshot` (the file is written to `clickhouse/schema/snapshots/schema_<tag>.sql` as well).
+- [x] Acceptance check for the snapshot: `clickhouse-client --multiquery` into a scratch container started for the test (`docker run --rm clickhouse/clickhouse-server:<same tag as compose>`), not into the dev container. No errors.
 
 ### Task 2.7 — ct-config: Changes and Releases
-- [ ] `SchemaChangesPage` (list), `SchemaChangePage` (objects; editor with file text beside live text; proposed up/down per environment, editable; validation results; diff; Submit, Approve, Apply to target with streamed log, Roll back, shown only when P4 allows it), `SchemaReleasesPage`. Overview gains "pending migrations" per target and "Apply pending" (applies each pending version in order, stopping at the first failure).
-- [ ] Name prompt for `X-CT-User` (P5).
+- [x] `SchemaChangesPage` (list), `SchemaChangePage` (objects; editor with file text beside live text; proposed up/down per environment, editable; validation results; diff; Submit, Approve, Apply to target with streamed log, Roll back, shown only when P4 allows it), `SchemaReleasesPage`. Overview gains "pending migrations" per target and "Apply pending" (applies each pending version in order, stopping at the first failure).
+- [x] Name prompt for `X-CT-User` (P5).
 
 ### Task 2.8 — Live acceptance
-- [ ] TTL change on one `_raw` table: draft → validate → submit → approve → apply on the container (the table exists there only if a feed has been seeded on the container; if not, use a container-only `_raw` built by Seed Now first and record that) → apply on Cloud → ledger on both → roll back on the container → the ledger shows it inactive and the TTL is gone.
-- [ ] Release `v1.0` → snapshot → applies cleanly to an empty scratch server.
-- [ ] Update docs (`CLAUDE.md` note, `clickhouse/ch/README.md` on file format and brace escaping). **Stop for review.**
+- [x] TTL change on one `_raw` table: draft → validate → submit → approve → apply on the container (the table exists there only if a feed has been seeded on the container; if not, use a container-only `_raw` built by Seed Now first and record that) → apply on Cloud → ledger on both → roll back on the container → the ledger shows it inactive and the TTL is gone.
+- [x] Release `v1.0` → snapshot → applies cleanly to an empty scratch server.
+- [x] Update docs (`CLAUDE.md` note, `clickhouse/ch/README.md` on file format and brace escaping). **Stop for review.**
 
 ---
 
@@ -293,3 +293,18 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 - *Cloud (reference, test, 26.8):* 1,201 objects, 1,199 ok; **missing 2** — `ct_events.v_pr_lifecycle`, `ct_master.v_task_cycle_times` (the `clickhouse/views/` lifecycle views were never applied to Cloud); **extra 4** — `ct_master.snapshot_pallet`, `snapshot_pallet_detail` and their policies (the old copies CLAUDE.md says to drop after a month); every invariant passes. **`raw_without_ttl` finds 0**: every `_raw` on Cloud already has a TTL, so the spec's "119 `_raw` without TTL" acceptance item no longer applies.
 - *Container (development, 26.9):* 382 ok, 465 missing, 9 hand objects differ from Cloud, 113 `_raw` without TTL, 237 tenant tables without a policy — an old, partly built server (its replica tables also have a different sorting key from Cloud's). Phase 4's bootstrap is the cure.
 - **Live drift test (19 Oct 2026, Daryl's go-ahead):** `ct_reporting.dv_trader` on Cloud recreated from its file plus `WHERE 1 = 1` -> the check reported it `drifted` (hash `2:58bf1574…` against expected `2:de555d2b…`), `file_match` false, in the alert; recreated from its file -> `ok`, original hash, `file_match` true. Run with Check now; the nightly loop calls the same `run_check`. Also covered by `test_hand_edit_is_drift_the_next_time`.
+
+### Phase 2 (19 Oct 2026)
+
+- **Baseline without `db:schema:load` (Task 2.2).** Initialise creates `ct_admin` and runs `houseplant init`; when the ledger is empty it INSERTs the baseline row itself. `db:schema:load` marks every file applied, which would be wrong for any target initialised after the first real migration exists.
+- **No `native_port` connection field (P3).** The native port is derived: 9440 when the connection is secure (Houseplant forces it; Cloud's port), else 9000 (the compose container). Nothing needed overriding.
+- **Statement check is `formatQuery`, not `EXPLAIN SYNTAX` (Task 2.3).** `EXPLAIN SYNTAX` refuses every ALTER (and GRANT) with a syntax error at `TABLE`, so the acceptance ALTER looked broken. `SELECT formatQuery({q:String})` parses any statement and runs nothing.
+- **`test` may have SQL of its own.** A change entry can carry `test` up/down; the file then gets a real `test:` section, each other entry contributing its development SQL. Needed for the acceptance change: rolling back restores Cloud's 36-month TTL but removes the TTL on the container, which had none.
+- **Lock (P16) is in memory** (`asyncio.Lock` per target), not a Postgres advisory lock: one ct-api process, and the tests run on SQLite.
+- **Identity (P5):** `X-CT-User` from a name typed once in ct-config (`localStorage`); `CT_SCHEMA_ADMINS` defaults to `*` (D5: the author may approve).
+- **A full roll back restores the hand files** (a created object's file is removed, a changed one gets its before text back) so the design matches the servers again; the migration file stays.
+- **`CT_HOUSEPLANT_BIN`** may be a JSON argument list, so the tests run `tests/fake_houseplant.py` (a stand-in with Houseplant's exit-0 failures) on Windows.
+- **Snapshots.** Grants come straight after users, before views and MVs: a refreshable MV owned by `ct_metric_builder` is refused (ACCESS_DENIED) if its definer's grants are not there yet; ClickHouse grants by name, so the objects need not exist. Generated objects come from the reference's `create_table_query` with Shared engines and UUIDs removed. The stored file has `__SET_PASSWORD__` tokens; each download gets fresh random passwords. `GET /schema/snapshot` previews one without saving.
+- **Baseline is not "applied outside the tool"** in the check.
+
+**Acceptance (19 Oct 2026).** Change `TTL 24 months on scwt_cust_profile_raw` (an empty table on both servers): draft -> propose -> validate -> submit (`20261019225555`) -> approve -> applied on the container, then on Cloud (after Initialise, Daryl's go-ahead) -> both ledgers active, Cloud TTL 24 months -> rolled back on the container (ledger inactive, TTL removed). Then, beyond the spec, rolled back on Cloud too (TTL 36 months again, matching the feed's retention); status `rolled_back`; the next Cloud check was identical to before. Release `v1.0` pinned to the baseline: `GET releases/v1.0/snapshot` ran on an empty ClickHouse 26.9 with exit 0, 891 objects in the six databases, 288 row policies, 3 users, 3 roles.

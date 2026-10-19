@@ -199,7 +199,7 @@ A key column that is `Nullable` or missing from the view is a build error for th
 - Functions: `startswith endswith contains tolower toupper trim length substring indexof year month day hour minute second date time now`.
 - Arithmetic: `add sub mul div mod` on numeric columns.
 
-Translation rules: column names are validated against the entity type; every literal is a bind parameter (`%(p1)s`); `contains(c,'x')` becomes `positionCaseSensitive(c, %(p1)s) > 0`; `startswith` becomes `startsWith`; `tolower` becomes `lowerUTF8`; `year(c)` becomes `toYear(c)`; `date(c)` becomes `toDate(c)`; `null` comparisons become `isNull`/`isNotNull`; `in` becomes `IN (…)` with one bind per value; `now()` is tenant-local now for `kv_` buckets and UTC elsewhere. A `DateTimeOffset` literal compared to a `kv_` `bucket` column is compared as wall-clock: the service strips the offset rather than converting it.
+Translation rules: column names are validated against the entity type; every literal is a bind parameter (`%(p1)s`); `contains(c,'x')` becomes `positionUTF8(c, %(p1)s) > 0` (case-sensitive; there is no `positionCaseSensitive`); `startswith` becomes `startsWith`; `tolower` becomes `lowerUTF8`; `year(c)` becomes `toYear(c)`; `date(c)` becomes `toDate(c)`; `null` comparisons become `isNull`/`isNotNull`; `in` becomes `IN (…)` with one bind per value; `now()` is tenant-local now for `kv_` buckets and UTC elsewhere. A `DateTimeOffset` literal compared to a `kv_` `bucket` column is compared as wall-clock: the service strips the offset rather than converting it.
 
 The tenant guard (`tenant_id = %(tenant)s`) is ANDed outside the translated filter, never inside it.
 

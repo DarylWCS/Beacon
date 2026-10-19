@@ -72,11 +72,11 @@ def test_keyset_chain():
     where = plan.sql.split(" WHERE ")[1].split(" ORDER BY ")[0]
     assert where == (
         "`tenant_id` = %(tenant)s AND "
-        "(ifNull(`employee_code` > CAST(%(k0)s AS String), 0) OR isNull(`employee_code`)) OR "
+        "((ifNull(`employee_code` > CAST(%(k0)s AS String), 0) OR isNull(`employee_code`)) OR "
         "((ifNull(`employee_code` = CAST(%(k0)s AS String), 0)) AND "
         "((ifNull(`tenant_id` > CAST(%(k1)s AS UInt16), 0)) OR "
         "((ifNull(`tenant_id` = CAST(%(k1)s AS UInt16), 0)) AND "
-        "((ifNull(`task_id` > CAST(%(k2)s AS Int32), 0))))))")
+        "((ifNull(`task_id` > CAST(%(k2)s AS Int32), 0)))))))")
     assert plan.params == {"tenant": 1, "k0": "DJF", "k1": "1", "k2": "110249212"}
     assert "OFFSET" not in plan.sql                                     # $skip only on page 1
 
@@ -116,3 +116,18 @@ def test_json_values():
     assert json_value(date(2026, 10, 1), "Edm.Date", False) == "2026-10-01"
     assert json_value(None, "Edm.String", False) is None
     assert json_value(1, "Edm.Boolean", False) is True
+
+
+def test_keyset_is_bracketed_beside_a_filter():
+    """The chain is an OR: unbracketed, `tenant AND filter AND a OR (...)` would let every
+    later row through whatever the filter says (found live, 19 Oct 2026)."""
+    plan = build_select(es(), Options(), db="ct_reporting", tenant=1, page=10,
+                        filter_sql="`created_date` >= toDate(%(p1)s)", filter_params={"p1": "2026-09-01"},
+                        after=["1", "5"])
+    where = plan.sql.split(" WHERE ")[1].split(" ORDER BY ")[0]
+    assert where.startswith("`tenant_id` = %(tenant)s AND (`created_date` >= toDate(%(p1)s)) AND ((")
+    assert where.endswith("))")
+    depth = 0
+    for i, ch in enumerate(where):                     # no top-level OR anywhere
+        depth += (ch == "(") - (ch == ")")
+        assert not (depth == 0 and where[i:i + 4] == " OR ")

@@ -38,9 +38,13 @@ def _entity_set(request: Request, segment: str, ctx: ClientContext):
     return es, model.db
 
 
-def _filter_and_window(es, opts: Options, ctx: ClientContext, *, counting: bool):
+def _filter_and_window(request: Request, es, opts: Options, ctx: ClientContext, *, counting: bool):
     """Compile $filter; on a fact or detail set enforce the date window (spec D8)."""
-    compiled = compile_filter(es, opts.filter, wallclock=es.group == "measures") if opts.filter else None
+    compiled = None
+    if opts.filter:
+        settings = request.app.state.settings
+        compiled = compile_filter(es, opts.filter, wallclock=es.group == "measures",
+                                  tenant_tz=settings.tenant_tz if settings else "UTC")
     if es.windowed and (counting or not opts.is_preview):
         if compiled is None or compiled.window_days is None:
             raise ODataError(400, "window_required",
@@ -70,7 +74,7 @@ def read_set(request: Request, segment: str, ctx: ClientContext):
     app = request.app.state
     es, db = _entity_set(request, segment, ctx)
     opts = parse_options(request.query_params.multi_items(), request.headers.get("accept", ""))
-    compiled = _filter_and_window(es, opts, ctx, counting=False)
+    compiled = _filter_and_window(request, es, opts, ctx, counting=False)
 
     page = ctx.odata_page_size
     prefer = _MAXPAGESIZE.search(request.headers.get("prefer", ""))
@@ -129,7 +133,7 @@ def count_set(request: Request, segment: str, ctx: ClientContext):
     app = request.app.state
     es, db = _entity_set(request, segment, ctx)
     opts = parse_options(request.query_params.multi_items())
-    compiled = _filter_and_window(es, opts, ctx, counting=True)
+    compiled = _filter_and_window(request, es, opts, ctx, counting=True)
     sql, params = build_count(es, db=db, tenant=app.settings.tenant_id,
                               filter_sql=compiled.sql if compiled else "",
                               filter_params=compiled.params if compiled else None)

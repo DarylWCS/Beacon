@@ -142,11 +142,11 @@
 
 **Files:** `ct_odata/filter.py`, `ct_odata/window.py`, `ct_odata/tests/{test_filter.py,test_window.py}`.
 
-- [ ] Lexer with positions (for `bad_filter` messages); Pratt parser: `or` < `and` < `not` < comparison < `add/sub` < `mul/div/mod` < unary/call/primary; `in (…)`.
-- [ ] Type check against the entity type: column existence, function arity, literal vs column type (`Edm.Date` vs `Date`, `DateTimeOffset` vs `DateTime`, Guid vs UUID).
-- [ ] Translator per spec rules; every literal a bind `p1…pn`; `kv_` `bucket` vs `DateTimeOffset` strips the offset; `now()` per spec; `eq null` / `ne null` → `isNull` / `isNotNull`.
-- [ ] `window.py`: from the AST, collect top-level AND conjuncts on the date column; require a lower and an upper bound (or `eq`); compute the span in days (DateTime bounds rounded up to whole days); `window_required` / `window_too_wide` naming column and limit.
-- [ ] Tests: the corpus in spec test 1 (operators, functions, precedence, nesting, escaping, every literal, reject list with injection strings); window cases in spec test 6 including a bound under `or`.
+- [x] Lexer with positions (for `bad_filter` messages); Pratt parser: `or` < `and` < `not` < comparison < `add/sub` < `mul/div/mod` < unary/call/primary; `in (…)`.
+- [x] Type check against the entity type: column existence, function arity, literal vs column type (`Edm.Date` vs `Date`, `DateTimeOffset` vs `DateTime`, Guid vs UUID).
+- [x] Translator per spec rules; every literal a bind `p1…pn`; `kv_` `bucket` vs `DateTimeOffset` strips the offset; `now()` per spec; `eq null` / `ne null` → `isNull` / `isNotNull`.
+- [x] `window.py`: from the AST, collect top-level AND conjuncts on the date column; require a lower and an upper bound (or `eq`); compute the span in days (DateTime bounds rounded up to whole days); `window_required` / `window_too_wide` naming column and limit.
+- [x] Tests: the corpus in spec test 1 (operators, functions, precedence, nesting, escaping, every literal, reject list with injection strings); window cases in spec test 6 including a bound under `or`.
 
 ## Task 8 — ct-config
 
@@ -218,3 +218,12 @@
 - `@odata.count` only on the first page; `$batch` answers 501; `/{set}/$count` returns text/plain. `$filter` answers 501 until Task 7 (`odata_filter.py` stub).
 - Request handling is in `read.py` (not `main.py`).
 - **Live (Cloud):** `kv_bookings_arrived` in 7 pages of 1,000 = 6,575 rows = `$count`; `dv_receipt_due` ordered by nullable `minutes_late desc` in 10 pages of 5,000 = 47,041 distinct rows = `$count`, sorted, 28,097 NULLs last (24 s, the view is heavy); `dv_task?$top=100` 100 rows; `dv_task` and an `rv_` set without a filter 400 `window_required` naming the column.
+
+**Task 7 (2026-10-19)**
+
+- `odata_filter.py` (lexer, recursive-descent parser, type checker, translator, window rule) instead of `filter.py` + `window.py`: one module, and no file shadowing the `filter` builtin's name.
+- **Bug found live in Task 6's paging, fixed here:** the keyset `OR` chain was ANDed into the WHERE without brackets, so with a `$filter` every row after the token matched regardless of the filter (a 30-day `dv_task` load returned 478,618 rows against a `$count` of 201,736). The Task 6 live test had no filter and one tenant, so it could not show. Now bracketed, with a regression test that no top-level `OR` exists.
+- `contains`/`indexof` use `positionUTF8` (case-sensitive): ClickHouse has no `positionCaseSensitive` (spec corrected).
+- Date-time literals are cast with `toDateTime64(value, 6[, the column's zone])`; non-`bucket` literals are moved to UTC first, `kv_` `bucket` literals keep their wall-clock digits (D15). A date literal compared with a date-time column means midnight. `time(c)` compares as an `HH:MM:SS` string. `div` on two integers is `intDiv` (OData integer division).
+- Window: inclusive `le`/`eq` on a `Date` column covers the whole day (`ge 1 Oct and le 31 Oct` = 31 days); bounds only count as top-level conjuncts; a filter longer than 8,000 characters, nested deeper than 64 or with more than 1,000 `in` values is refused.
+- **Live (Cloud):** a `kv_` bucket value read back as `bucket eq <value>` finds its rows; `bucket` between two `Z` midnights = `bucket_date eq` that day (118 = 118); Decimal + `contains` on `dv_item`; DateTime window on `dv_cycle_count.created_ts`; `dv_task` September 2026 = 201,736 rows in 21 pages (28 s) = `$count`, all in the window; 6-month window refused `window_too_wide`.

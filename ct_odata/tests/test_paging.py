@@ -181,3 +181,23 @@ def test_audit_state_set():
     TestClient(app).get("/odata/v1/dv_item", headers=AUTH)
     assert rows[0]["dataset"] == "dv_item" and rows[0]["rows_returned"] == 5
     assert rows[0]["query_text"].startswith("SELECT `tenant_id`")
+
+
+def test_window_through_the_app():
+    ch = type("Ch", (PagingCh,), {"ITEMS": []})()
+    c, _ = client(ch=ch)
+    ok = "create_date ge 2026-09-01 and create_date lt 2026-10-01"
+    r = c.get(f"/odata/v1/rv_scwt_task?$filter={ok}", headers=AUTH)
+    assert r.status_code == 200, r.text
+    sql, params = ch.queries[-1]
+    assert "(`create_date` >= toDate(%(p1)s)) AND (`create_date` < toDate(%(p2)s))" in sql
+    assert params["p1"] == "2026-09-01" and params["tenant"] == 1
+    assert c.get(f"/odata/v1/rv_scwt_task/$count?$filter={ok}", headers=AUTH).status_code == 200
+    wide = c.get("/odata/v1/rv_scwt_task?$filter=create_date ge 2026-01-01 and create_date le 2026-04-03",
+                 headers=AUTH)
+    assert wide.status_code == 400 and wide.json()["error"]["code"] == "window_too_wide"
+    assert "93" in wide.json()["error"]["message"] and "92" in wide.json()["error"]["message"]
+    one = c.get("/odata/v1/rv_scwt_task?$filter=create_date ge 2026-01-01", headers=AUTH)
+    assert one.json()["error"]["code"] == "window_required"
+    bad = c.get("/odata/v1/dv_item?$filter=nope eq 1", headers=AUTH)
+    assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_filter"

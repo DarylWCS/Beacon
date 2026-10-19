@@ -185,7 +185,8 @@ def build_select(es: EntitySet, opts: Options, *, db: str, tenant: int | None, p
     if filter_sql:
         where.append(f"({filter_sql})")
     if after is not None:
-        where.append(_keyset(es, order, after, params))
+        # bracketed: the chain is an OR, and AND binds tighter
+        where.append(f"({_keyset(es, order, after, params)})")
     select = [_render(es.prop(n), i) for i, n in enumerate(out)]
     select += [f"toString({_quote(c)}) AS `__k{i}`" for i, (c, _) in enumerate(order)]
     order_by = ", ".join(

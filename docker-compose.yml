@@ -459,6 +459,39 @@ services:
       CLICKHOUSE_SECURE: "false"
     restart: unless-stopped
 
+  # OData v4 read service over ct_reporting for Power BI / Excel's built-in OData
+  # connector (docs/superpowers/specs/2026-10-19-control-tower-odata-api-design.md).
+  # Reads data through the OData connection designated in ct-config (a reader
+  # registered to one tenant; no fallback) and audits through the query connection.
+  ct-odata:
+    build:
+      context: ./ct_odata
+      dockerfile: Dockerfile
+    ports:
+      - "8004:8004"
+    depends_on:
+      ct-api:
+        condition: service_healthy
+    environment:
+      CT_API_URL: http://ct-api:8001/api/v1
+      CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
+      API_PORT: "8004"
+      CLIENT_REFRESH_INTERVAL_S: "30"
+      SETTINGS_REFRESH_INTERVAL_S: "60"
+      CATALOG_REFRESH_INTERVAL_S: "60"
+      ODATA_PUBLIC_URL: ${ODATA_PUBLIC_URL:-}
+      ODATA_TOKEN_SECRET: ${ODATA_TOKEN_SECRET:-}
+      ODATA_TRUST_PROXY: "true"
+      ODATA_CHECK_AT: "02:45"
+      # audit-connection fallback only, as ct-query's
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: "8123"
+      CLICKHOUSE_USER: ct
+      CLICKHOUSE_PASSWORD: ct_local_pw
+      CLICKHOUSE_DATABASE: ct_events
+      CLICKHOUSE_SECURE: "false"
+    restart: unless-stopped
+
 volumes:
   redis-data:
   # ct-csv-feed scratch space (CSV_WORK_DIR). Not a bind mount: container-local disk is

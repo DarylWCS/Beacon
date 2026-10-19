@@ -104,13 +104,13 @@
 
 **Files:** `ct_odata/{Dockerfile,requirements.txt,config.py,main.py,auth.py,registry.py,chclient.py,audit.py,settings.py}`, `ct_odata/tests/{test_auth.py,test_audit.py,test_settings.py,test_healthz.py}`, `docker-compose.yml`.
 
-- [ ] Copy `ct_query`'s Dockerfile/requirements (drop `sqlglot`), `registry.py` unchanged, `audit.py` with the same `COLUMNS`/`AUDIT_DDL`.
-- [ ] `chclient.py`: one class, two instances: `data` (resolves `/connections/for-odata/resolved`, **no env fallback**, settings `max_execution_time`, `readonly`) and `audit` (`/connections/for-query/resolved`, env fallback as `ct_query`).
-- [ ] `auth.py`: `ClientContext` gains `odata_page_size`, `max_window_days`, `tenant_db`; `get_client` accepts `Authorization: Basic` (username must equal the client name for that key) or `X-API-Key`; 401 raises an OData error with `WWW-Authenticate: Basic realm="Control Tower"`; `auth_method` stashed for audit. Scope helpers: `can_see(ctx, view, kind)` for measures / dimensions / detail.
-- [ ] `settings.py`: polls `/odata/resolved` every 60 s, keeps the last good answer, exposes `tenant_id`, `tenant_problem`, `views`, `measures`.
-- [ ] `main.py`: `create_app(cfg, registry, settings, catalog, ch, audit)`; OData error handler (`{"error": {"code","message"}}`, `OData-Version: 4.0` on every response); audit middleware for `/odata/v1/`; `/healthz` per spec; `X-Forwarded-*` handling (P-spec Deployment).
-- [ ] Compose: `ct-odata` service (port 8004, env `CT_API_URL`, `CT_INTERNAL_TOKEN`, `ODATA_TOKEN_SECRET`, `ODATA_PUBLIC_URL`, `ODATA_CHECK_AT`, `CATALOG_REFRESH_INTERVAL_S`, local ClickHouse fallback for audit only).
-- [ ] Tests: Basic good/bad key/wrong user/missing (header present), `X-API-Key`, audit columns equal `ct_query/audit.py`'s (read the file as text and parse the list), settings keeps last good on failure, healthz shape.
+- [x] Copy `ct_query`'s Dockerfile/requirements (drop `sqlglot`), `registry.py` unchanged, `audit.py` with the same `COLUMNS`/`AUDIT_DDL`.
+- [x] `chclient.py`: one class, two instances: `data` (resolves `/connections/for-odata/resolved`, **no env fallback**, settings `max_execution_time`, `readonly`) and `audit` (`/connections/for-query/resolved`, env fallback as `ct_query`).
+- [x] `auth.py`: `ClientContext` gains `odata_page_size`, `max_window_days`, `tenant_db`; `get_client` accepts `Authorization: Basic` (username must equal the client name for that key) or `X-API-Key`; 401 raises an OData error with `WWW-Authenticate: Basic realm="Control Tower"`; `auth_method` stashed for audit. Scope helpers: `can_see(ctx, view, kind)` for measures / dimensions / detail.
+- [x] `settings.py`: polls `/odata/resolved` every 60 s, keeps the last good answer, exposes `tenant_id`, `tenant_problem`, `views`, `measures`.
+- [x] `main.py`: `create_app(cfg, registry, settings, catalog, ch, audit)`; OData error handler (`{"error": {"code","message"}}`, `OData-Version: 4.0` on every response); audit middleware for `/odata/v1/`; `/healthz` per spec; `X-Forwarded-*` handling (P-spec Deployment).
+- [x] Compose: `ct-odata` service (port 8004, env `CT_API_URL`, `CT_INTERNAL_TOKEN`, `ODATA_TOKEN_SECRET`, `ODATA_PUBLIC_URL`, `ODATA_CHECK_AT`, `CATALOG_REFRESH_INTERVAL_S`, local ClickHouse fallback for audit only).
+- [x] Tests: Basic good/bad key/wrong user/missing (header present), `X-API-Key`, audit columns equal `ct_query/audit.py`'s (read the file as text and parse the list), settings keeps last good on failure, healthz shape.
 
 ## Task 5 — `ReportingCatalog`, keys and `$metadata`
 
@@ -194,3 +194,11 @@
 - Applied on Cloud by Daryl; connection `Clickhouse-Cloud-odata` (user `ct_odata_reader`) designated as the OData connection and registered to tenant 1 (`ct_admin.tenant_users` synced). `/odata/resolved`: `ct_odata_reader`, tenant 1, no problem, 147 views, 37 measures.
 - Checked as `ct_odata_reader`: `dv_`, `rv_`, `kv_` and `kv__` views read (tenant 1 only); `ct_master`, `ct_events` data and DDL refused; `system.tables` shows all 120 `ct_master.*_current` sorting keys (so no ct-api fallback is needed); `system.settings` shows `max_result_rows` 50001, `readonly` 2, `max_execution_time` 120; dictionaries resolve inside views. Tenant filtering itself could not be shown with another tenant's rows: Cloud holds tenant 1 data only.
 - `GRANT SHOW TABLES, SHOW COLUMNS ON ct_master.*` was enough for the sorting keys.
+
+**Task 4 (2026-10-19)**
+
+- Extra modules beside the plan's list: `errors.py` (`ODataError`, the OData error body, the `WWW-Authenticate` realm), `urls.py` (service root and client address behind the proxy), `tests/fakes.py`. `registry.py` gained `all()` for the page-size check.
+- `ChClient(cfg, endpoint, env_fallback)`: the data connection is re-resolved on every settings refresh, so designating or changing the OData connection needs no restart; a 404 drops the target, a ct-api outage keeps it.
+- Basic with a good key but another client's user name is refused. Scopes: `odata:measures` alone is also accepted for dimensions, in case a client row predates ct-api's auto-add.
+- Started locally against Cloud: data target `ct_odata_reader`, audit target the query connection (`default`, `ct_master`), tenant 1, `page_size_ok: true`. The OData connection was saved with Secure unticked; it still uses TLS (clickhouse-connect picks https on 8443), but should be ticked.
+- Local env: `ct_odata/.venv` (gitignored), `pip install -r requirements.txt`, `python -m pytest` from `ct_odata/`.

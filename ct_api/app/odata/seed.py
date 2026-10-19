@@ -1,8 +1,10 @@
 """Seed rows for odata_views, insert-only: a row an admin has edited is never touched.
 
 dv_ rows are a fixed list. Their keys were checked on Cloud on 2026-10-19 (count() equal
-to uniqExact of the key, no Nullable key column); dv_assignment_line is seeded disabled
-because the view repeats rows (its item_pack join leaves out item_facl / item_whse).
+to uniqExact of the key, no Nullable key column); reporting step 90 asserts the same keys.
+dv_assignment_line repeated rows until its item_pack join took item_facl / item_whse
+(fixed the same day); a database seeded before then has its row disabled -- enable it on
+ct-config's OData Views page.
 
 rv_ rows need ClickHouse, so they come from seed_detail_views: a view whose only date
 column, apart from the replication and maintenance stamps, is obvious gets an enabled
@@ -54,7 +56,7 @@ DV_SEED: list[tuple[str, str, str | None, list[str], bool]] = [
     ("dv_pallet_position", "fact", "snapshot_date", ["snapshot_date", *_ORG, "pallet_seq"], True),
     ("dv_budget", "fact", "budget_date", [*_ORG, "section_code", "activity_code", "budget_date"], True),
     ("dv_assignment", "fact", "assign_date", [*_ORG, "assignment_id"], True),
-    ("dv_assignment_line", "fact", "ship_date", [*_ORG, "assignment_id", "assignment_line"], False),
+    ("dv_assignment_line", "fact", "ship_date", [*_ORG, "assignment_id", "assignment_line"], True),
     ("dv_planned_shipment_line", "fact", "ship_date", ["tenant_id", "plan_shipment", "plan_ship_line"], True),
     ("dv_cycle_count", "fact", "created_ts", ["tenant_id", "task_id", "sequence_id"], True),
 ]

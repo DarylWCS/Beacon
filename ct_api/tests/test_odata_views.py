@@ -78,7 +78,7 @@ async def test_dimension_seed_is_insert_only(client, db_session):
     assert await seed.seed_dimension_views(db_session) == 0
     assert (await client.get("/api/v1/odata/views/dv_task")).json()["date_column"] == "completed_ts"
     line = (await client.get("/api/v1/odata/views/dv_assignment_line")).json()
-    assert line["enabled"] is False                      # the view repeats rows (plan, Task 2)
+    assert line["enabled"] is True                       # its duplicate rows were fixed 19 Oct
 
 
 def test_seed_rows_follow_the_rules():

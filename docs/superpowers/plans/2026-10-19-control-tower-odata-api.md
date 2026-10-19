@@ -170,12 +170,12 @@
 
 **Files:** `ct_odata/check.py`, `ct_odata/main.py` (scheduler), `ct_odata/README.md`, `ct_odata/powerbi/{measure_table.pq,detail_table.pq,README.md}`, `CLAUDE.md`, `docs/docker-services.md`, `docs/architecture.md`.
 
-- [ ] `check.py`: compares live `kv_` views (`system.tables`) with the catalogue's sets, lists dropped columns, skipped enabled rows and the tenant problem; posts to `/odata/check`; runnable as `python check.py` and scheduled daily at `ODATA_CHECK_AT` (02:45 tenant time; the tenant's zone from `/odata/resolved` — add `tenant_tz` there).
-- [ ] Docs: `ct_odata/README.md` (endpoints, scopes, settings, set-up for Power BI and Excel, troubleshooting), `CLAUDE.md` (service list, directory table, an **OData API** note), `docs/docker-services.md`, `docs/architecture.md`.
-- [ ] Power BI templates: measure table (spec M), detail table with `RangeStart`/`RangeEnd` on the date column.
-- [ ] `docker compose up -d --build --no-deps ct-api ct-config ct-odata ct-api-proxy` from the branch checkout.
-- [ ] Live checks with a test client: service document lists sets by scope; `$metadata` validates (Power BI Desktop navigator, or `pyodata` if Desktop is not to hand); `kv_` page with `nextLink` followed to the end matches `SELECT count()`; an `rv_` set with no filter → 400, with a 30-day filter → rows and the audit row shows the SQL; a nullable ordering column pages without loss (compare ids to a direct query); a client without `odata:detail:*` gets 403.
-- [ ] Manual Power BI and Excel test (spec test 11) — user to run; record results here.
+- [x] `check.py`: compares live `kv_` views (`system.tables`) with the catalogue's sets, lists dropped columns, skipped enabled rows and the tenant problem; posts to `/odata/check`; runnable as `python check.py` and scheduled daily at `ODATA_CHECK_AT` (02:45 tenant time; the tenant's zone from `/odata/resolved` — add `tenant_tz` there).
+- [x] Docs: `ct_odata/README.md` (endpoints, scopes, settings, set-up for Power BI and Excel, troubleshooting), `CLAUDE.md` (service list, directory table, an **OData API** note), `docs/docker-services.md`, `docs/architecture.md`.
+- [x] Power BI templates: measure table (spec M), detail table with `RangeStart`/`RangeEnd` on the date column.
+- [x] `docker compose up -d --build --no-deps ct-api ct-config ct-odata ct-api-proxy` from the branch checkout.
+- [x] Live checks with a test client: service document lists sets by scope; `$metadata` validates (Power BI Desktop navigator, or `pyodata` if Desktop is not to hand); `kv_` page with `nextLink` followed to the end matches `SELECT count()`; an `rv_` set with no filter → 400, with a 30-day filter → rows and the audit row shows the SQL; a nullable ordering column pages without loss (compare ids to a direct query); a client without `odata:detail:*` gets 403.
+- [ ] Manual Power BI and Excel test (spec test 11) — user to run; record results here. (19 Oct: Power BI Desktop connected over http://localhost:8004 and listed the tables before Task 6.)
 
 ---
 
@@ -243,3 +243,10 @@
 - `.env.example` gained `API_PUBLIC_HOST`, `API_TLS`, `ODATA_PUBLIC_URL`, `ODATA_TOKEN_SECRET`; `ct_api_proxy/README.md` has the settings, the three certificate routes, how to trust the local CA on Windows (`certutil -addstore -user Root`) and checks.
 - ct-query is reachable through the proxy (`/v1/*`) but still audits the proxy's address as `source_ip`: it does not read `X-Forwarded-For` (unchanged, as the spec says).
 - **Live (local, `API_TLS=internal`):** `https://localhost/odata/v1/` 401 with the Basic realm, `OData-Version`, HSTS; `/healthz` and `/api/v1/...` 404; `http://` 308 to `https://`; `/v1/datasets` reaches ct-query (401); signed in, 81 sets, `@odata.context` and `nextLink` on `https://localhost/odata/v1`; audit rows (Cloud `ct_master.api_audit_log`) carry client, `basic`, endpoint, status, rows, SQL and the real source address.
+
+**Task 10 (2026-10-19)**
+
+- The nightly check reads the catalogue's own results (`skipped`, `dropped_columns`, `catalog_error`) rather than re-querying `system.tables`: every live `kv_` view is in `system.columns`, so it is either served or in `skipped` with a reason (no measure in ct-api, bad key), which covers "a live `kv_` view missing from `$metadata`". It also fails on an unset tenant or an unloaded catalogue. `tenant_tz` for the schedule comes from `/odata/resolved` (added in Task 2). `tzdata` added to `requirements.txt`, as in ct-api.
+- Power BI templates: `ct_odata/powerbi/measure_table.pq` (bucket to local time), `detail_table.pq` (`RangeStart`/`RangeEnd` filter for incremental refresh) and a how-to `README.md`. `ct_odata/README.md` documents the service; `CLAUDE.md`, `docs/docker-services.md` and `docs/architecture.md` list ct-odata and ct-api-proxy (the last two did not mention ct-query either; it is now in architecture's service table).
+- Live checks were run task by task against Cloud (Tasks 3 and 5–9 above). Final: `check.py` in the container: ok, 81 sets, no problems, result in ct-api (`GET /api/v1/odata/check`); next nightly run 02:45 Africa/Johannesburg. Tests: ct_odata 201 passed; ct_api 1,010 passed, 1 failed (`test_connections_spec.py::test_known_types`, fails on main too).
+- Open: the manual Power BI / Excel run (load a `kv_` table and a date-filtered fact table, publish and refresh in the Service without a gateway), which needs the proxy on a public host and a trusted certificate.

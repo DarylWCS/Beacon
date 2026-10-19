@@ -194,6 +194,8 @@ def run() -> None:
     settings.start()
     audit.start()
     catalog.start()
+    from check import start_nightly
+    start_nightly(cfg, catalog, settings)
 
     app = create_app(cfg, registry=registry, settings=settings, catalog=catalog, ch=data_ch,
                      audit_ch=audit_ch, audit=audit)

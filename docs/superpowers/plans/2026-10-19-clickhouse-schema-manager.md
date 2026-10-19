@@ -135,7 +135,7 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 ### Task 1.8 — Live acceptance on Cloud
 - [x] Add Cloud as the reference target and the container as `development`. Run a check.
 - [x] Record: missing (expect 0; explain any), extra (list them), `_raw` without TTL (count), invariant results.
-- [ ] Edit one `dv_` view on Cloud by hand (add a harmless `-- drift test` comment inside the SELECT, or reorder two columns). The next run, nightly or forced, must flag it `drifted`. Put the view back.
+- [x] Edit one `dv_` view on Cloud by hand (add a harmless `-- drift test` comment inside the SELECT, or reorder two columns). The next run, nightly or forced, must flag it `drifted`. Put the view back.
 - [x] Update `CLAUDE.md` with a short **Schema manager** note (Phase 1 scope). **Stop for review.**
 
 ---
@@ -292,4 +292,4 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 **First checks (19 Oct 2026).**
 - *Cloud (reference, test, 26.8):* 1,201 objects, 1,199 ok; **missing 2** — `ct_events.v_pr_lifecycle`, `ct_master.v_task_cycle_times` (the `clickhouse/views/` lifecycle views were never applied to Cloud); **extra 4** — `ct_master.snapshot_pallet`, `snapshot_pallet_detail` and their policies (the old copies CLAUDE.md says to drop after a month); every invariant passes. **`raw_without_ttl` finds 0**: every `_raw` on Cloud already has a TTL, so the spec's "119 `_raw` without TTL" acceptance item no longer applies.
 - *Container (development, 26.9):* 382 ok, 465 missing, 9 hand objects differ from Cloud, 113 `_raw` without TTL, 237 tenant tables without a policy — an old, partly built server (its replica tables also have a different sorting key from Cloud's). Phase 4's bootstrap is the cure.
-- Spec acceptance "a hand edit to one `dv_` view on the server flagged as drifted the next morning" is proved by `test_hand_edit_is_drift_the_next_time`; the live test on Cloud waits for Daryl's go-ahead to edit a view there.
+- **Live drift test (19 Oct 2026, Daryl's go-ahead):** `ct_reporting.dv_trader` on Cloud recreated from its file plus `WHERE 1 = 1` -> the check reported it `drifted` (hash `2:58bf1574…` against expected `2:de555d2b…`), `file_match` false, in the alert; recreated from its file -> `ok`, original hash, `file_match` true. Run with Check now; the nightly loop calls the same `run_check`. Also covered by `test_hand_edit_is_drift_the_next_time`.

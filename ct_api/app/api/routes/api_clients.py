@@ -11,7 +11,7 @@ from app.db import get_db
 from app.models.api_client import ApiClient
 from app.schemas.api_client import (
     ApiClientCreate, ApiClientCreated, ApiClientResponse, ApiClientUpdate,
-    validate_scopes,
+    normalise_scopes, validate_scopes,
 )
 # Live attribute-chain lookup; see the comment in connections.py for why not
 # `from app.config import settings`.
@@ -32,6 +32,8 @@ def _to_response(c: ApiClient) -> ApiClientResponse:
         id=c.id, name=c.name, description=c.description, enabled=c.enabled,
         key_prefix=c.key_prefix, scopes=c.scopes,
         rate_limit_per_min=c.rate_limit_per_min, max_result_rows=c.max_result_rows,
+        odata_page_size=c.odata_page_size, max_window_days=c.max_window_days,
+        tenant_db=c.tenant_db,
         revoked_at=c.revoked_at, last_used_at=c.last_used_at,
         created_at=c.created_at, updated_at=c.updated_at,
     )
@@ -57,7 +59,7 @@ async def resolved_clients(
     x_internal_token: str | None = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Internal feed for ct-query: every enabled, unrevoked client with its
+    """Internal feed for ct-query and ct-odata: every enabled, unrevoked client with its
     key hash and limits. Token-gated; never exposed in the OpenAPI schema."""
     _check_internal(x_internal_token)
     rows = (await db.execute(
@@ -67,7 +69,9 @@ async def resolved_clients(
     return [
         {"id": c.id, "name": c.name, "key_hash": c.key_hash, "scopes": c.scopes,
          "rate_limit_per_min": c.rate_limit_per_min,
-         "max_result_rows": c.max_result_rows}
+         "max_result_rows": c.max_result_rows,
+         "odata_page_size": c.odata_page_size, "max_window_days": c.max_window_days,
+         "tenant_db": c.tenant_db}
         for c in rows
     ]
 
@@ -107,9 +111,11 @@ async def create_api_client(data: ApiClientCreate, db: AsyncSession = Depends(ge
         raise HTTPException(409, f"client name {data.name!r} already exists")
     key, prefix, key_hash = generate_key()
     c = ApiClient(name=data.name, description=data.description,
-                  key_prefix=prefix, key_hash=key_hash, scopes=data.scopes,
+                  key_prefix=prefix, key_hash=key_hash, scopes=normalise_scopes(data.scopes),
                   rate_limit_per_min=data.rate_limit_per_min,
-                  max_result_rows=data.max_result_rows)
+                  max_result_rows=data.max_result_rows,
+                  odata_page_size=data.odata_page_size,
+                  max_window_days=data.max_window_days, tenant_db=data.tenant_db)
     db.add(c)
     await db.commit()
     await db.refresh(c)
@@ -125,7 +131,7 @@ async def update_api_client(client_id: str, data: ApiClientUpdate,
         raise HTTPException(404, "API client not found")
     if data.scopes is not None:
         _validate_scopes_or_400(data.scopes)
-        c.scopes = data.scopes
+        c.scopes = normalise_scopes(data.scopes)
     if data.description is not None:
         c.description = data.description
     if data.enabled is not None:
@@ -136,6 +142,12 @@ async def update_api_client(client_id: str, data: ApiClientUpdate,
         c.rate_limit_per_min = data.rate_limit_per_min
     if data.max_result_rows is not None:
         c.max_result_rows = data.max_result_rows
+    if data.odata_page_size is not None:
+        c.odata_page_size = data.odata_page_size
+    if data.max_window_days is not None:
+        c.max_window_days = data.max_window_days
+    if data.tenant_db is not None:
+        c.tenant_db = data.tenant_db
     await db.commit()
     await db.refresh(c)
     return _to_response(c)

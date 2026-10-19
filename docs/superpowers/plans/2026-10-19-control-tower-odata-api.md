@@ -71,12 +71,12 @@
 
 **Files:** `ct_api/app/models/api_client.py`, `ct_api/app/schemas/api_client.py`, `ct_api/app/api/routes/api_clients.py`, `ct_api/alembic/versions/019_odata.py`, `ct_api/app/main.py`, `ct_api/tests/test_api_clients_api.py`.
 
-- [ ] Model: `odata_page_size` (int, default 10000), `max_window_days` (int, default 92), `tenant_db` (String(100), default `ct_reporting`).
-- [ ] Alembic `019_odata` (down `018_insight_cards`): the three columns with server defaults, and the `odata_views` table (Task 2). Startup `ADD COLUMN IF NOT EXISTS` for the three columns; `create_all` covers the new table.
-- [ ] `validate_scopes`: also accept `odata:measures`, `odata:dimensions`, `odata:detail:*`, `odata:detail:<view>` where `<view>` matches `^(rv|dv)_[a-z0-9_]+$`. New `normalise_scopes`: adds `odata:dimensions` when `odata:measures` is present; called on create and update.
-- [ ] Schemas: create/update/response gain the three fields with bounds (page size 1–50,000; window 1–3,660; `tenant_db` `^[a-z_][a-z0-9_]*$`).
-- [ ] `/api-clients/resolved` returns the three fields.
-- [ ] Tests: each new scope accepted, a bad one 400, `odata:measures` alone saved with `odata:dimensions`, bounds, `/resolved` payload.
+- [x] Model: `odata_page_size` (int, default 10000), `max_window_days` (int, default 92), `tenant_db` (String(100), default `ct_reporting`).
+- [x] Alembic `019_odata` (down `018_insight_cards`): the three columns with server defaults, and the `odata_views` table (Task 2). Startup `ADD COLUMN IF NOT EXISTS` for the three columns; `create_all` covers the new table.
+- [x] `validate_scopes`: also accept `odata:measures`, `odata:dimensions`, `odata:detail:*`, `odata:detail:<view>` where `<view>` matches `^(rv|dv)_[a-z0-9_]+$`. New `normalise_scopes`: adds `odata:dimensions` when `odata:measures` is present; called on create and update.
+- [x] Schemas: create/update/response gain the three fields with bounds (page size 1–50,000; window 1–3,660; `tenant_db` `^[a-z_][a-z0-9_]*$`).
+- [x] `/api-clients/resolved` returns the three fields.
+- [x] Tests: each new scope accepted, a bad one 400, `odata:measures` alone saved with `odata:dimensions`, bounds, `/resolved` payload.
 
 ## Task 2 — ct-api: `odata_views`, OData connection, resolved and check endpoints
 

@@ -96,9 +96,9 @@
 
 **Files:** `scripts/clickhouse/reporting/reporting_50_roles_grants.sql`, `scripts/clickhouse/reporting/README.md`.
 
-- [ ] Add (commented password placeholder, as `test_analyst`): `CREATE ROLE IF NOT EXISTS ct_odata_reader_role; GRANT SELECT ON ct_reporting.* , dictGet ON ct_reporting.*, SELECT ON system.columns, system.tables, system.settings TO ct_odata_reader_role;` settings profile `ct_odata_profile` (`readonly = 1`, `max_result_rows = 50001`, `result_overflow_mode = 'throw'`, `max_execution_time = 120`); `CREATE USER IF NOT EXISTS ct_odata_reader … SETTINGS PROFILE ct_odata_profile; GRANT ct_odata_reader_role TO ct_odata_reader`.
-- [ ] Apply on Cloud (user approves the statements), set the password, add the ct-config connection, designate it as OData, `PUT /tenants/readers/ct_odata_reader` → 1.
-- [ ] Check as `ct_odata_reader`: `SELECT count() FROM ct_reporting.dv_warehouse` returns tenant 1 rows only; `SELECT 1 FROM ct_master.scwt_task_current LIMIT 1` is refused; `system.tables` shows `ct_master` sorting keys. If `system.tables` hides tables the user cannot read, fall back to reading `rv_` keys from ct-api (`/odata/resolved` adds `sorting_key` per `rv_` view from the event connection) and note it.
+- [x] Add (commented password placeholder, as `test_analyst`): `CREATE ROLE IF NOT EXISTS ct_odata_reader_role; GRANT SELECT ON ct_reporting.* , dictGet ON ct_reporting.*, SELECT ON system.columns, system.tables, system.settings TO ct_odata_reader_role;` settings profile `ct_odata_profile` (`readonly = 1`, `max_result_rows = 50001`, `result_overflow_mode = 'throw'`, `max_execution_time = 120`); `CREATE USER IF NOT EXISTS ct_odata_reader … SETTINGS PROFILE ct_odata_profile; GRANT ct_odata_reader_role TO ct_odata_reader`.
+- [x] Apply on Cloud (user approves the statements), set the password, add the ct-config connection, designate it as OData, `PUT /tenants/readers/ct_odata_reader` → 1.
+- [x] Check as `ct_odata_reader`: `SELECT count() FROM ct_reporting.dv_warehouse` returns tenant 1 rows only; `SELECT 1 FROM ct_master.scwt_task_current LIMIT 1` is refused; `system.tables` shows `ct_master` sorting keys. If `system.tables` hides tables the user cannot read, fall back to reading `rv_` keys from ct-api (`/odata/resolved` adds `sorting_key` per `rv_` view from the event connection) and note it.
 
 ## Task 4 — `ct_odata` skeleton
 
@@ -188,3 +188,9 @@
 - **`rv_` window column**: `maint_date` is also excluded (84 of 118 `rv_` views have no other date column). The seed enables only views with exactly one other date column; the rest are disabled for an admin to finish.
 - **`/odata/resolved`** sends each measure's `key_columns` (from the new `ddl.group_columns`, which `build_select` now uses for its GROUP BY, less `bucket_date`) instead of breakdown flags, and adds `tenant_tz` for ct-odata's check scheduler. `GET /odata/check` returns the last result.
 - A disabled `fact`/`detail` row may have no date column (an enabled one must).
+
+**Task 3 (2026-10-19)**
+
+- Applied on Cloud by Daryl; connection `Clickhouse-Cloud-odata` (user `ct_odata_reader`) designated as the OData connection and registered to tenant 1 (`ct_admin.tenant_users` synced). `/odata/resolved`: `ct_odata_reader`, tenant 1, no problem, 147 views, 37 measures.
+- Checked as `ct_odata_reader`: `dv_`, `rv_`, `kv_` and `kv__` views read (tenant 1 only); `ct_master`, `ct_events` data and DDL refused; `system.tables` shows all 120 `ct_master.*_current` sorting keys (so no ct-api fallback is needed); `system.settings` shows `max_result_rows` 50001, `readonly` 2, `max_execution_time` 120; dictionaries resolve inside views. Tenant filtering itself could not be shown with another tenant's rows: Cloud holds tenant 1 data only.
+- `GRANT SHOW TABLES, SHOW COLUMNS ON ct_master.*` was enough for the sorting keys.

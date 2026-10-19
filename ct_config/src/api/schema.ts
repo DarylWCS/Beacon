@@ -1,7 +1,7 @@
-import { apiClient } from './client';
+import { apiClient, whoHeader } from './client';
 import type {
-  SchemaCheckSummary, SchemaEnvironment, SchemaObject, SchemaObjectDetail, SchemaRun, SchemaTarget,
-  SchemaTargetSuggestion,
+  ChangeEntryIn, SchemaChange, SchemaCheckSummary, SchemaEnvironment, SchemaMigration, SchemaObject,
+  SchemaObjectDetail, SchemaRelease, SchemaRun, SchemaTarget, SchemaTargetSuggestion, ValidationProblem,
 } from '../types/schema';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
@@ -22,14 +22,19 @@ function qs(params: Record<string, string | undefined>): string {
   return s ? `?${s}` : '';
 }
 
-/** Check a target, streaming its log lines (server-sent events) to `onLine`. */
-async function streamCheck(targetId: string, onLine: (line: string) => void): Promise<SchemaCheckSummary> {
-  const res = await fetch(`${BASE_URL}/schema/targets/${targetId}/check?stream=true`, { method: 'POST' });
-  if (!res.ok || !res.body) throw new Error(`Check failed to start (${res.status})`);
+/** POST a streamed run (server-sent events): `log` lines go to `onLine`, `done` carries the
+ *  result (`summary` for a check, `result` for an apply or roll back). */
+async function streamPost<T>(path: string, onLine: (line: string) => void): Promise<T> {
+  const res = await fetch(`${BASE_URL}${path}`, { method: 'POST', headers: { ...whoHeader() } });
+  if (!res.ok || !res.body) {
+    let msg = `Request failed (${res.status})`;
+    try { const b = await res.json(); msg = typeof b.detail === 'string' ? b.detail : JSON.stringify(b.detail); } catch { /* keep */ }
+    throw new Error(msg);
+  }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let summary: SchemaCheckSummary | null = null;
+  let result: T | null = null;
   for (;;) {
     const { value, done } = await reader.read();
     if (done) break;
@@ -43,13 +48,18 @@ async function streamCheck(targetId: string, onLine: (line: string) => void): Pr
       if (!event || !data) continue;
       const payload = JSON.parse(data);
       if (event === 'log') onLine(payload.line);
-      else if (event === 'done') summary = payload.summary;
-      else if (event === 'error') throw new Error(payload.message ?? 'Check failed');
+      else if (event === 'done') result = payload.summary ?? payload.result;
+      else if (event === 'error') throw new Error(payload.message ?? 'The run failed');
     }
   }
-  if (!summary) throw new Error('The check ended without a result');
-  return summary;
+  if (!result) throw new Error('The run ended without a result');
+  return result;
 }
+
+const streamCheck = (targetId: string, onLine: (line: string) => void) =>
+  streamPost<SchemaCheckSummary>(`/schema/targets/${targetId}/check?stream=true`, onLine);
+
+export interface ApplyResult { ok: boolean; error: string | null; output?: string; schema_version: string | null }
 
 export const schemaApi = {
   objects: (f: ObjectFilters) => apiClient.get<SchemaObject[]>(`/schema/objects${qs({ ...f })}`),
@@ -67,4 +77,26 @@ export const schemaApi = {
   deleteTarget: (id: string) => apiClient.delete(`/schema/targets/${id}`),
   runs: (id: string) => apiClient.get<SchemaRun[]>(`/schema/targets/${id}/runs`),
   streamCheck,
+  initTarget: (id: string) => apiClient.post<{ ok: boolean; schema_version: string | null }>(`/schema/targets/${id}/init`),
+  applyPending: (id: string) =>
+    apiClient.post<{ results: { version: string; ok: boolean; error: string | null }[] }>(`/schema/targets/${id}/apply-pending`),
+  migrations: () => apiClient.get<SchemaMigration[]>('/schema/migrations'),
+  changes: () => apiClient.get<SchemaChange[]>('/schema/changes'),
+  change: (id: string) => apiClient.get<SchemaChange>(`/schema/changes/${id}`),
+  createChange: (title: string, description?: string) =>
+    apiClient.post<SchemaChange>('/schema/changes', { title, description }),
+  updateChange: (id: string, data: { title?: string; description?: string; objects?: ChangeEntryIn[] }) =>
+    apiClient.put<SchemaChange>(`/schema/changes/${id}`, data),
+  deleteChange: (id: string) => apiClient.delete(`/schema/changes/${id}`),
+  propose: (id: string) => apiClient.post<SchemaChange>(`/schema/changes/${id}/propose`),
+  validate: (id: string) => apiClient.post<{ ok: boolean; problems: ValidationProblem[] }>(`/schema/changes/${id}/validate`),
+  submit: (id: string) => apiClient.post<SchemaChange>(`/schema/changes/${id}/submit`),
+  approve: (id: string) => apiClient.post<SchemaChange>(`/schema/changes/${id}/approve`),
+  apply: (id: string, target: string, onLine: (l: string) => void) =>
+    streamPost<ApplyResult>(`/schema/changes/${id}/apply?target=${target}&stream=true`, onLine),
+  rollback: (id: string, target: string, onLine: (l: string) => void) =>
+    streamPost<ApplyResult>(`/schema/changes/${id}/rollback?target=${target}&stream=true`, onLine),
+  releases: () => apiClient.get<SchemaRelease[]>('/schema/releases'),
+  createRelease: (tag: string, notes?: string) => apiClient.post<SchemaRelease>('/schema/releases', { tag, notes }),
+  snapshotUrl: (tag: string) => `${BASE_URL}/schema/releases/${encodeURIComponent(tag)}/snapshot`,
 };

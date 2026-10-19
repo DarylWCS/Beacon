@@ -59,6 +59,7 @@ class SchemaTarget(Base, TimestampMixin):
     is_reference: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ch_version: Mapped[str | None] = mapped_column(String(40))
     schema_version: Mapped[str | None] = mapped_column(String(40))       # latest active ledger version
+    ledger: Mapped[list | None] = mapped_column(JSON)                     # [[version, active]] as last read
     last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_check: Mapped[dict | None] = mapped_column(JSON)                # counts, invariants, error
     drift_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

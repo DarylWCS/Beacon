@@ -88,3 +88,49 @@ export function useSchemaCheck() {
   }
   return { run, running, log, result, error };
 }
+
+export function useSchemaChanges() {
+  return useQuery({ queryKey: ['schema', 'changes'], queryFn: schemaApi.changes });
+}
+
+export function useSchemaChange(id: string) {
+  return useQuery({ queryKey: ['schema', 'change', id], queryFn: () => schemaApi.change(id) });
+}
+
+export function useSchemaMigrations() {
+  return useQuery({ queryKey: ['schema', 'migrations'], queryFn: schemaApi.migrations });
+}
+
+export function useSchemaReleases() {
+  return useQuery({ queryKey: ['schema', 'releases'], queryFn: schemaApi.releases });
+}
+
+/** Any schema write: every schema list refreshes afterwards. */
+export function useSchemaMutation<A, R>(fn: (arg: A) => Promise<R>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ['schema'] }) });
+}
+
+/** Apply or roll back with the Houseplant log streamed in. */
+export function useSchemaRun() {
+  const qc = useQueryClient();
+  const [running, setRunning] = useState<string | null>(null);
+  const [log, setLog] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(key: string, fn: (onLine: (l: string) => void) => Promise<{ ok: boolean; error: string | null }>) {
+    setRunning(key);
+    setLog([]);
+    setError(null);
+    try {
+      const r = await fn((line) => setLog((l) => [...l, line]));
+      if (!r.ok) setError(r.error ?? 'failed');
+    } catch (e) {
+      setError(String((e as Error).message ?? e));
+    } finally {
+      setRunning(null);
+      qc.invalidateQueries({ queryKey: ['schema'] });
+    }
+  }
+  return { run, running, log, error };
+}

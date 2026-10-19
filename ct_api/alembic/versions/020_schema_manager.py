@@ -51,6 +51,7 @@ def upgrade() -> None:
         sa.Column("is_reference", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("ch_version", sa.String(40)),
         sa.Column("schema_version", sa.String(40)),
+        sa.Column("ledger", sa.JSON()),
         sa.Column("last_check_at", sa.DateTime(timezone=True)),
         sa.Column("last_check", sa.JSON()),
         sa.Column("drift_count", sa.Integer(), nullable=False, server_default="0"),

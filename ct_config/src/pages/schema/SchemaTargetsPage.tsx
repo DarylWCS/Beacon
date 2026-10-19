@@ -3,8 +3,9 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
+import { schemaApi } from '../../api/schema';
 import {
-  useAddSchemaTarget, useDeleteSchemaTarget, useSchemaCheck, useSchemaRuns, useSchemaTargetSuggestions,
+  useAddSchemaTarget, useSchemaMutation, useDeleteSchemaTarget, useSchemaCheck, useSchemaRuns, useSchemaTargetSuggestions,
   useSchemaTargets, useUpdateSchemaTarget,
 } from '../../hooks/useSchema';
 import type { SchemaEnvironment, SchemaTarget } from '../../types/schema';
@@ -70,6 +71,7 @@ export function SchemaTargetsPage() {
   const update = useUpdateSchemaTarget();
   const del = useDeleteSchemaTarget();
   const check = useSchemaCheck();
+  const init = useSchemaMutation((id: string) => schemaApi.initTarget(id));
   const [open, setOpen] = useState<string | null>(null);
 
   const columns: Column<SchemaTarget>[] = [
@@ -92,13 +94,21 @@ export function SchemaTargetsPage() {
           </button>,
     },
     { key: 'ch', header: 'ClickHouse', render: (t) => t.ch_version ?? '?' },
-    { key: 'ver', header: 'Schema version', render: (t) => t.schema_version ?? '—' },
+    { key: 'ver', header: 'Schema version', render: (t) => t.has_ledger ? (t.schema_version ?? '—') : 'not initialised' },
+    { key: 'pending', header: 'Pending', render: (t) => t.has_ledger ? t.pending.length : '' },
     { key: 'checked', header: 'Last check', render: (t) => when(t.last_check_at) },
     {
       key: 'actions', header: '', render: (t) => (
         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
           <Button size="sm" variant="secondary" loading={check.running === t.id} disabled={!!check.running}
                   onClick={() => check.run(t.id)}>Check</Button>
+          {!t.has_ledger && (
+            <Button size="sm" variant="secondary" loading={init.isPending && init.variables === t.id}
+                    title="Create ct_admin and Houseplant's ledger, and count what is there now as version 0"
+                    onClick={() => { if (confirm(`Initialise the migration ledger on ${t.name}? It creates ct_admin.schema_migrations there.`)) init.mutate(t.id); }}>
+              Initialise
+            </Button>
+          )}
           <Button size="sm" variant="ghost"
                   onClick={() => { if (confirm(`Forget target ${t.name}? Nothing on the server changes.`)) del.mutate(t.id); }}>
             Remove
@@ -117,6 +127,7 @@ export function SchemaTargetsPage() {
                    onRowClick={(t) => setOpen(open === t.id ? null : t.id)}
                    emptyTitle="No targets" emptyDescription="Add the server the event connection points at first; it becomes the reference." />
         <CheckLog lines={check.log} error={check.error} />
+        {init.error && <div style={{ color: '#dc2626', fontSize: 12 }}>{String(init.error.message)}</div>}
         {open && (
           <Card>
             <div style={{ fontSize: 14, fontWeight: 600 }}>Run log — {targets.find((t) => t.id === open)?.name}</div>

@@ -41,6 +41,9 @@ import { SchemaOverviewPage } from './pages/schema/SchemaOverviewPage';
 import { SchemaObjectsPage } from './pages/schema/SchemaObjectsPage';
 import { SchemaObjectPage } from './pages/schema/SchemaObjectPage';
 import { SchemaTargetsPage } from './pages/schema/SchemaTargetsPage';
+import { SchemaChangesPage } from './pages/schema/SchemaChangesPage';
+import { SchemaChangePage } from './pages/schema/SchemaChangePage';
+import { SchemaReleasesPage } from './pages/schema/SchemaReleasesPage';
 
 export default function App() {
   return (
@@ -86,6 +89,9 @@ export default function App() {
           <Route path="schema/objects" element={<SchemaObjectsPage />} />
           <Route path="schema/objects/:id" element={<SchemaObjectPage />} />
           <Route path="schema/targets" element={<SchemaTargetsPage />} />
+          <Route path="schema/changes" element={<SchemaChangesPage />} />
+          <Route path="schema/changes/:id" element={<SchemaChangePage />} />
+          <Route path="schema/releases" element={<SchemaReleasesPage />} />
           <Route path="odata-views" element={<OdataViewsPage />} />
           <Route path="pipeline" element={<PipelineOverviewPage />} />
         </Route>

@@ -1,10 +1,14 @@
+import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { WHO_KEY } from '../../api/client';
 import { Badge } from '../../components/common/Badge';
 import type { SchemaStatus } from '../../types/schema';
 
 const TABS = [
   { to: '/schema', label: 'Overview', end: true },
   { to: '/schema/objects', label: 'Objects', end: false },
+  { to: '/schema/changes', label: 'Changes', end: false },
+  { to: '/schema/releases', label: 'Releases', end: false },
   { to: '/schema/targets', label: 'Targets', end: false },
 ];
 
@@ -74,4 +78,44 @@ export function CheckLog({ lines, error }: { lines: string[]; error?: string | n
       {error && <span style={{ color: '#dc2626' }}>{`\n${error}`}</span>}
     </pre>
   );
+}
+
+function readWho(): string {
+  try { return localStorage.getItem(WHO_KEY) ?? ''; } catch { return ''; }
+}
+
+/** Changes record who wrote and approved them. Until ct-api has sign-in the name typed
+ *  here is sent with every request (X-CT-User). */
+export function WhoBar() {
+  const [who, setWho] = useState(readWho());
+  const [draft, setDraft] = useState('');
+  if (who) {
+    return (
+      <div style={{ fontSize: 12, color: 'var(--c-text-muted)', marginBottom: 12 }}>
+        Working as <strong>{who}</strong>{' '}
+        <button className="text-xs" style={{ color: 'var(--c-accent)' }}
+                onClick={() => { try { localStorage.removeItem(WHO_KEY); } catch { /* ignore */ } setWho(''); }}>
+          change
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 text-sm" style={{ marginBottom: 12 }}>
+      <span>Your name, recorded on the changes you write and approve:</span>
+      <input className="border rounded px-2 py-1" value={draft} onChange={(e) => setDraft(e.target.value)} />
+      <button className="text-sm" style={{ color: 'var(--c-accent)' }} disabled={!draft.trim()}
+              onClick={() => { try { localStorage.setItem(WHO_KEY, draft.trim()); } catch { /* ignore */ } setWho(draft.trim()); }}>
+        Save
+      </button>
+    </div>
+  );
+}
+
+const CHANGE_VARIANT = {
+  draft: 'default', review: 'info', approved: 'purple', applied: 'success', failed: 'danger', rolled_back: 'warning',
+} as const;
+
+export function ChangeStatusBadge({ status }: { status: keyof typeof CHANGE_VARIANT }) {
+  return <Badge variant={CHANGE_VARIANT[status]}>{status.replace('_', ' ')}</Badge>;
 }

@@ -51,6 +51,7 @@ GENERATORS = {
     "tenant": "app.schema.generators.tenant_scope",
 }
 SUPPORT_VIEWS = ("kv__catalog", "kv__status", "kv__thresholds")
+TENANT_DICTIONARY = "dictionary:ct_admin.tenant_of_user"    # every tenant_scope policy calls it
 
 # Tables a service creates for itself on start (`origin = service`): (database, name,
 # where the DDL lives, carries tenant_id). The audit table goes in the query connection's
@@ -177,16 +178,24 @@ def feed_objects(feed: BatchFeed) -> list[Wanted]:
     return out
 
 
+def measure_sources(acc: Accumulator) -> list[str]:
+    """What a measure reads: its dv_/rv_ view, or its event types' _raw tables."""
+    if acc.source_kind == "view" and acc.source_view:
+        return [object_id("view", "ct_reporting", acc.source_view)]
+    return [object_id("table", "ct_events", f"{_slug(s['event_type'])}_raw")
+            for s in (acc.event_sources or []) if s.get("event_type")]
+
+
 def measure_objects(acc: Accumulator) -> list[Wanted]:
-    gen = GENERATORS["measure"]
+    gen, sources = GENERATORS["measure"], measure_sources(acc)
     out = [Wanted("view", "ct_reporting", f"kv_{acc.id}", "measure", acc.id, generator=gen,
-                  min_ch_version="24.4")]
+                  min_ch_version="24.4", depends_on=list(sources))]
     if acc.built_mode == "preagg":
         agg = object_id("table", "ct_metric", f"agg_{acc.id}")
         out += [Wanted("table", "ct_metric", f"agg_{acc.id}", "measure", acc.id, generator=gen),
                 Wanted("materialized_view", "ct_metric", f"agg_{acc.id}_mv", "measure", acc.id,
-                       generator=gen, min_ch_version="24.8", depends_on=[agg])]
-        out[0].depends_on = [agg]
+                       generator=gen, min_ch_version="24.8", depends_on=[agg, *sources])]
+        out[0].depends_on = [agg, *sources]
     return out
 
 
@@ -212,7 +221,8 @@ def tenant_policies(wanted: list[Wanted]) -> list[Wanted]:
     """A tenant_scope policy on every table in a tenant-scoped database (all of them carry
     tenant_id, except the service tables that say otherwise)."""
     return [Wanted("row_policy", w.database, f"{TENANT_POLICY_NAME}@{w.name}", "tenant",
-                   f"{w.database}.{w.name}", generator=GENERATORS["tenant"], depends_on=[w.id])
+                   f"{w.database}.{w.name}", generator=GENERATORS["tenant"],
+                   depends_on=[w.id, TENANT_DICTIONARY])
             for w in wanted if w.kind == "table" and w.database in SCOPED_DATABASES
             and (w.database, w.name) not in _UNTENANTED]
 
@@ -228,7 +238,9 @@ async def generated_objects(db: AsyncSession) -> list[Wanted]:
     for a in measures:
         out += measure_objects(a)
     out += [Wanted("view", "ct_reporting", v, "measure", None, generator=GENERATORS["measure_support"],
-                   min_ch_version="24.4") for v in SUPPORT_VIEWS]
+                   min_ch_version="24.4",
+                   depends_on=[object_id("view", "ct_reporting", "kv__catalog")] if v == "kv__status" else [])
+            for v in SUPPORT_VIEWS]
     for et in (await db.execute(select(EventType))).scalars().all():
         out += event_objects(et)
     return out + service_objects()

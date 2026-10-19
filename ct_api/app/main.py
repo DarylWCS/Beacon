@@ -71,6 +71,8 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE api_clients ADD COLUMN IF NOT EXISTS odata_page_size INTEGER NOT NULL DEFAULT 10000",
             "ALTER TABLE api_clients ADD COLUMN IF NOT EXISTS max_window_days INTEGER NOT NULL DEFAULT 92",
             "ALTER TABLE api_clients ADD COLUMN IF NOT EXISTS tenant_db VARCHAR(100) NOT NULL DEFAULT 'ct_reporting'",
+            # Schema manager Phase 2 (alembic 020): the Houseplant ledger as last read.
+            "ALTER TABLE schema_targets ADD COLUMN IF NOT EXISTS ledger JSON",
             # The chart types of 2026-10-16 (alembic 017) and the AI question card
             # (018); create_all does not change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_type_check",

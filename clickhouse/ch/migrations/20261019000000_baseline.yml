@@ -1,0 +1,14 @@
+version: "20261019000000"
+name: baseline
+table: ct_admin.schema_migrations
+development: &development
+  up: |
+    SELECT 1
+  down: |
+    SELECT 1
+test: *development
+production:
+  up: |
+    SELECT 1
+  down: |
+    SELECT 1

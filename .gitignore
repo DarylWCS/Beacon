@@ -43,3 +43,6 @@ backups/
 
 # Named-connection credentials (Fernet ciphertext) dumped by scripts/pg_dump_cloud.sh -- never commit
 postgres/seed/ct_config_connections.sql
+
+# Houseplant rewrites this after migrate:up VERSION / migrate:down; the schema manager writes its own snapshots.
+clickhouse/ch/schema.sql

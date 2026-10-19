@@ -39,6 +39,8 @@ export interface SchemaTarget {
   last_check: SchemaCheckSummary | null;
   drift_count: number;
   bootstrap_status: unknown;
+  has_ledger: boolean;
+  pending: string[];
 }
 
 export interface SchemaTargetSuggestion {
@@ -97,4 +99,84 @@ export interface SchemaRun {
   ok: boolean | null;
   output: string | null;
   error: string | null;
+}
+
+export type ChangeStatus = 'draft' | 'review' | 'approved' | 'applied' | 'failed' | 'rolled_back';
+export type ChangeAction = 'create' | 'alter' | 'replace' | 'drop';
+export type EnvSql = Partial<Record<SchemaEnvironment, string>>;
+
+export interface ChangeEntry {
+  object_id: string;
+  kind: string;
+  database: string;
+  name: string;
+  origin: string;
+  action: ChangeAction;
+  before_sql: string;
+  after_sql: string;
+  up: EnvSql;
+  down: EnvSql;
+  note: string | null;
+}
+
+export interface ChangeTargetState {
+  target_id: string;
+  target: string;
+  environment: SchemaEnvironment;
+  has_ledger: boolean;
+  applied: boolean;
+  latest: boolean;
+}
+
+export interface SchemaChange {
+  id: string;
+  title: string;
+  description: string | null;
+  status: ChangeStatus;
+  migration_version: string | null;
+  migration_file: string | null;
+  created_by: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  objects: ChangeEntry[];
+  targets?: ChangeTargetState[];
+  diff?: { object_id: string; diff: string }[];
+  migration?: string | null;
+}
+
+export interface ChangeEntryIn {
+  object_id?: string;
+  kind?: string;
+  database?: string;
+  name?: string;
+  action?: ChangeAction;
+  after_sql?: string;
+  up?: EnvSql;
+  down?: EnvSql;
+}
+
+export interface ValidationProblem {
+  level: 'error' | 'warning' | 'info';
+  where: string;
+  message: string;
+}
+
+export interface SchemaRelease {
+  tag: string;
+  migration_version: string;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string | null;
+  snapshot_file: string | null;
+}
+
+export interface SchemaMigration {
+  version: string;
+  file: string;
+  change_id: string | null;
+  title: string | null;
+  status: ChangeStatus | null;
+  applied_on: string[];
 }

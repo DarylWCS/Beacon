@@ -4,7 +4,8 @@ import { Button } from '../../components/common/Button';
 import { Badge } from '../../components/common/Badge';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { EmptyState } from '../../components/common/EmptyState';
-import { useSchemaCheck, useSchemaTargets } from '../../hooks/useSchema';
+import { schemaApi } from '../../api/schema';
+import { useSchemaCheck, useSchemaMutation, useSchemaTargets } from '../../hooks/useSchema';
 import type { SchemaTarget } from '../../types/schema';
 import { Card, CheckLog, SchemaTabs, objectHref, when } from './common';
 
@@ -32,6 +33,7 @@ function IdList({ title, ids }: { title: string; ids?: string[] }) {
 
 function TargetCard({ t, onCheck, running }: { t: SchemaTarget; onCheck: () => void; running: boolean }) {
   const s = t.last_check;
+  const pending = useSchemaMutation(() => schemaApi.applyPending(t.id));
   const failing = (s?.invariants ?? []).filter((i) => !i.ok);
   return (
     <Card>
@@ -44,11 +46,29 @@ function TargetCard({ t, onCheck, running }: { t: SchemaTarget; onCheck: () => v
             {s && <Badge variant={s.ok_overall ? 'success' : 'warning'}>{s.ok_overall ? 'matches the design' : 'differs'}</Badge>}
           </div>
           <div style={{ fontSize: 12, color: 'var(--c-text-muted)', marginTop: 4 }}>
-            {t.host} · ClickHouse {t.ch_version ?? '?'} · schema version {t.schema_version ?? 'none yet (Phase 2)'} · checked {when(t.last_check_at)}
+            {t.host} · ClickHouse {t.ch_version ?? '?'} · schema version {t.has_ledger ? (t.schema_version ?? 'none') : 'not initialised'}
+            {t.has_ledger && <> · <span style={{ color: t.pending.length ? '#ca8a04' : undefined }}>{t.pending.length} migration(s) pending</span></>}
+            {' '}· checked {when(t.last_check_at)}
           </div>
         </div>
-        <Button size="sm" variant="secondary" loading={running} disabled={running} onClick={onCheck}>Check now</Button>
+        <div className="flex gap-2">
+          {t.has_ledger && t.pending.length > 0 && (
+            <Button size="sm" loading={pending.isPending}
+                    onClick={() => { if (confirm(`Apply ${t.pending.length} pending migration(s) to ${t.name}, in order?`)) pending.mutate(undefined); }}>
+              Apply pending
+            </Button>
+          )}
+          <Button size="sm" variant="secondary" loading={running} disabled={running} onClick={onCheck}>Check now</Button>
+        </div>
       </div>
+      {pending.data && (
+        <div style={{ fontSize: 12, marginTop: 8 }}>
+          {pending.data.results.map((r) => (
+            <div key={r.version} style={{ color: r.ok ? '#059669' : '#dc2626' }}>{r.version}: {r.ok ? 'applied' : r.error}</div>
+          ))}
+        </div>
+      )}
+      {pending.error && <div style={{ color: '#dc2626', fontSize: 12, marginTop: 8 }}>{String(pending.error.message)}</div>}
       {s?.error && <div style={{ color: '#dc2626', fontSize: 13, marginTop: 10 }}>{s.error}</div>}
       {s && !s.error && (
         <>

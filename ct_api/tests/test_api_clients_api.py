@@ -60,7 +60,9 @@ async def test_resolved_requires_internal_token_and_filters(client, monkeypatch)
     rows = r.json()
     assert [c["name"] for c in rows] == ["a"]
     assert set(rows[0]) == {"id", "name", "key_hash", "scopes",
-                            "rate_limit_per_min", "max_result_rows"}
+                            "rate_limit_per_min", "max_result_rows",
+                            "odata_page_size", "max_window_days", "tenant_db"}
+    assert (rows[0]["odata_page_size"], rows[0]["max_window_days"], rows[0]["tenant_db"])         == (10_000, 92, "ct_reporting")
 
 
 @pytest.mark.asyncio
@@ -121,3 +123,45 @@ async def test_last_used_endpoint(client, monkeypatch):
         headers=INTERNAL
     )
     assert r_unknown.status_code == 204
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", [
+    "odata:measures", "odata:dimensions", "odata:detail:*",
+    "odata:detail:rv_item_master", "odata:detail:dv_task"])
+async def test_odata_scopes_accepted(client, scope):
+    r = await client.post("/api/v1/api-clients", json={"name": f"c-{scope}", "scopes": [scope]})
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scope", [
+    "odata:everything", "odata:detail:kv_picks", "odata:detail:", "odata:detail:rv_Item",
+    "odata:detail:rv_x;drop"])
+async def test_bad_odata_scopes_rejected(client, scope):
+    r = await client.post("/api/v1/api-clients", json={"name": "bad", "scopes": [scope]})
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_measures_grant_dimensions(client):
+    r = await client.post("/api/v1/api-clients", json={"name": "pbi", "scopes": ["odata:measures"]})
+    assert r.json()["scopes"] == ["odata:measures", "odata:dimensions"]
+    cid = r.json()["id"]
+    r2 = await client.patch(f"/api/v1/api-clients/{cid}",
+                            json={"scopes": ["sql", "odata:measures"]})
+    assert r2.json()["scopes"] == ["sql", "odata:measures", "odata:dimensions"]
+
+
+@pytest.mark.asyncio
+async def test_odata_settings_saved_and_bounded(client):
+    r = await client.post("/api/v1/api-clients", json={
+        "name": "pbi", "odata_page_size": 5000, "max_window_days": 31})
+    body = r.json()
+    assert (body["odata_page_size"], body["max_window_days"], body["tenant_db"])         == (5000, 31, "ct_reporting")
+    cid = body["id"]
+    r2 = await client.patch(f"/api/v1/api-clients/{cid}", json={"tenant_db": "ct_tenant_2"})
+    assert r2.json()["tenant_db"] == "ct_tenant_2"
+    for bad in ({"odata_page_size": 0}, {"odata_page_size": 50_001},
+                {"max_window_days": 0}, {"tenant_db": "ct_reporting; drop"}):
+        assert (await client.patch(f"/api/v1/api-clients/{cid}", json=bad)).status_code == 422

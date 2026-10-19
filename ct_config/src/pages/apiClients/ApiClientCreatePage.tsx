@@ -1,83 +1,39 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { apiClient } from '../../api/client';
-import { useEvents } from '../../hooks/useEvents';
 import { useCreateApiClient } from '../../hooks/useApiClients';
+import { useOdataInfo } from '../../hooks/useOdata';
+import { DatasetScopes } from '../../components/apiClients/DatasetScopes';
+import { OdataScopes } from '../../components/apiClients/OdataScopes';
+import {
+  datasetStateFrom, hasOdata, odataStateFrom, toScopes,
+  type DatasetScopeState, type OdataScopeState,
+} from '../../components/apiClients/scopes';
 import type { ApiClientCreated } from '../../types/apiClient';
 
-interface ApiDatasetSummary {
-  name: string;
-}
-
-// Mirrors ct_writer/schema.py::slug and ct_query/catalog.py::slug exactly:
-// lowercase, runs of non-alphanumerics collapsed to '_', leading/trailing '_' trimmed.
-function slug(name: string): string {
-  return name
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
-
-function useApiDatasets() {
-  return useQuery({
-    queryKey: ['api-datasets'],
-    queryFn: () => apiClient.get<ApiDatasetSummary[]>('/api-datasets'),
-  });
-}
-
 export function ApiClientCreatePage() {
-  const { data: eventsResult } = useEvents();
-  const { data: apiDatasets = [] } = useApiDatasets();
   const create = useCreateApiClient();
+  const { data: odataInfo } = useOdataInfo();
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [rateLimitPerMin, setRateLimitPerMin] = useState(120);
   const [maxResultRows, setMaxResultRows] = useState(100000);
-  const [selectedDatasets, setSelectedDatasets] = useState<Set<string>>(new Set());
-  const [allDatasets, setAllDatasets] = useState(false);
-  const [allowSql, setAllowSql] = useState(false);
+  const [datasets, setDatasets] = useState<DatasetScopeState>(datasetStateFrom([]));
+  const [odata, setOdata] = useState<OdataScopeState>(odataStateFrom([]));
   const [created, setCreated] = useState<ApiClientCreated | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const eventTypes = eventsResult?.data ?? [];
-  const datasetNames: string[] = [];
-  for (const et of eventTypes) {
-    const s = slug(et.name);
-    datasetNames.push(`${s}_raw`);
-    if (et.enable_current_table) datasetNames.push(`${s}_current`);
-  }
-  for (const ds of apiDatasets) {
-    if (!datasetNames.includes(ds.name)) datasetNames.push(ds.name);
-  }
-
-  function toggleDataset(dsName: string) {
-    setSelectedDatasets((prev) => {
-      const next = new Set(prev);
-      if (next.has(dsName)) next.delete(dsName);
-      else next.add(dsName);
-      return next;
-    });
-  }
-
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const scopes: string[] = [];
-    if (allDatasets) {
-      scopes.push('dataset:*');
-    } else {
-      for (const dsName of selectedDatasets) scopes.push(`dataset:${dsName}`);
-    }
-    if (allowSql) scopes.push('sql');
-
     create.mutate(
       {
         name,
         description: description || undefined,
-        scopes,
+        scopes: toScopes(datasets, odata),
         rate_limit_per_min: rateLimitPerMin,
         max_result_rows: maxResultRows,
+        odata_page_size: odata.pageSize,
+        max_window_days: odata.windowDays,
       },
       {
         onSuccess: (result) => setCreated(result),
@@ -118,6 +74,13 @@ export function ApiClientCreatePage() {
           Client <span className="font-medium">{created.name}</span> was created with key prefix{' '}
           <code className="text-xs">{created.key_prefix}</code>.
         </div>
+        {hasOdata(created.scopes) && odataInfo && (
+          <div className="text-sm text-gray-600 p-3 rounded border bg-gray-50">
+            Power BI / Excel: <span className="font-medium">Get Data → OData feed</span>, URL{' '}
+            <code className="text-xs">{odataInfo.public_url}</code>, sign in with <span className="font-medium">Basic</span>:
+            user name <code className="text-xs">{created.name}</code>, password = the key above.
+          </div>
+        )}
         <Link to="/api-clients" className="inline-block px-3 py-2 rounded bg-blue-600 text-white text-sm">
           Done
         </Link>
@@ -136,6 +99,7 @@ export function ApiClientCreatePage() {
           onChange={(e) => setName(e.target.value)}
           required
         />
+        <div className="text-xs text-gray-500 mt-1">Power BI and Excel use this as the user name.</div>
       </div>
       <div>
         <label className="block text-sm font-medium">Description</label>
@@ -155,9 +119,10 @@ export function ApiClientCreatePage() {
           value={rateLimitPerMin}
           onChange={(e) => setRateLimitPerMin(Number(e.target.value))}
         />
+        <div className="text-xs text-gray-500 mt-1">OData counts each page; use 600 or more for Power BI.</div>
       </div>
       <div>
-        <label className="block text-sm font-medium">Max result rows</label>
+        <label className="block text-sm font-medium">Max result rows (query API)</label>
         <input
           className="border rounded px-2 py-1 w-full"
           type="number"
@@ -166,37 +131,8 @@ export function ApiClientCreatePage() {
           onChange={(e) => setMaxResultRows(Number(e.target.value))}
         />
       </div>
-      <div>
-        <label className="block text-sm font-medium mb-1">Scopes</label>
-        <label className="flex items-center gap-2 text-sm mb-2">
-          <input type="checkbox" checked={allDatasets} onChange={(e) => setAllDatasets(e.target.checked)} />
-          All datasets (dataset:*)
-        </label>
-        <div className="border rounded p-2 max-h-64 overflow-y-auto space-y-1">
-          {datasetNames.length === 0 && (
-            <div className="text-sm text-gray-500">No datasets available.</div>
-          )}
-          {datasetNames.map((dsName) => (
-            <label
-              key={dsName}
-              className="flex items-center gap-2 text-sm disabled:opacity-50"
-              style={allDatasets ? { opacity: 0.5 } : undefined}
-            >
-              <input
-                type="checkbox"
-                disabled={allDatasets}
-                checked={allDatasets || selectedDatasets.has(dsName)}
-                onChange={() => toggleDataset(dsName)}
-              />
-              <code className="text-xs">{dsName}</code>
-            </label>
-          ))}
-        </div>
-        <label className="flex items-center gap-2 text-sm mt-2">
-          <input type="checkbox" checked={allowSql} onChange={(e) => setAllowSql(e.target.checked)} />
-          Allow raw SQL queries (sql)
-        </label>
-      </div>
+      <DatasetScopes value={datasets} onChange={setDatasets} />
+      <OdataScopes value={odata} onChange={setOdata} />
       <div className="flex items-center gap-3">
         <button type="submit" disabled={create.isPending} className="px-3 py-2 rounded bg-blue-600 text-white text-sm">
           Create

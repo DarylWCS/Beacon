@@ -20,6 +20,7 @@ from app.models.ai_chat import ChatSession, ChatMessage
 from app.models.ai_provider import AiProvider
 from app.models.insight import InsightRun
 from app.models.parameter import Parameter
+from app.models.odata_view import OdataView
 
 __all__ = [
     "Base",
@@ -38,4 +39,5 @@ __all__ = [
     "AiProvider",
     "InsightRun",
     "Parameter",
+    "OdataView",
 ]

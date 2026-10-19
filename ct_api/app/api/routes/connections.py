@@ -8,7 +8,7 @@ from app.db import get_db
 from app.crypto import encrypt_secrets, decrypt_secrets
 from app.connections_spec import split_fields, secret_field_names, CONN_TYPES
 from app.models.connection import Connection
-from app.models.app_setting import AppSetting, CDC_SOURCE_KEY, EVENT_CH_KEY, QUERY_CH_KEY
+from app.models.app_setting import AppSetting, CDC_SOURCE_KEY, EVENT_CH_KEY, ODATA_CH_KEY, QUERY_CH_KEY
 from app.models.batch_feed import BatchFeed
 from app.schemas.connection import ConnectionCreate, ConnectionUpdate, ConnectionResponse
 # NOTE: intentionally `import app.config` (not `from app.config import settings`).
@@ -170,11 +170,13 @@ async def delete_connection(conn_id: str, db: AsyncSession = Depends(get_db)):
         raise HTTPException(409, "Connection is referenced by a batch feed")
     designated = (await db.execute(
         select(AppSetting).where(
-            AppSetting.key.in_((EVENT_CH_KEY, QUERY_CH_KEY)), AppSetting.value == conn_id
+            AppSetting.key.in_((EVENT_CH_KEY, QUERY_CH_KEY, ODATA_CH_KEY)),
+            AppSetting.value == conn_id
         ).limit(1)
     )).scalar_one_or_none()
     if designated is not None:
-        raise HTTPException(409, "Connection is designated as the event storage or query connection")
+        raise HTTPException(
+            409, "Connection is designated as the event storage, query or OData connection")
     await db.delete(conn)
     await db.commit()
 
@@ -233,6 +235,35 @@ async def resolve_query_connection(
         if conn and conn.enabled and conn.conn_type == "clickhouse":
             return _resolved_payload(conn)
     raise HTTPException(404, "No query or event storage connection designated")
+
+
+@router.get("/for-odata/resolved", include_in_schema=False)
+async def resolve_odata_connection(
+    x_internal_token: str | None = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """The connection ct-odata reads data with. No fallback: the query and event
+    connections may sign in as a service account that reads every tenant."""
+    _check_internal(x_internal_token)
+    conn = await designated_odata_connection(db)
+    if conn is None:
+        raise HTTPException(404, "No OData connection designated")
+    return _resolved_payload(conn)
+
+
+async def designated_odata_connection(db: AsyncSession) -> Connection | None:
+    """The enabled ClickHouse connection designated for OData, or None."""
+    row = (await db.execute(
+        select(AppSetting).where(AppSetting.key == ODATA_CH_KEY)
+    )).scalar_one_or_none()
+    if not row or not row.value:
+        return None
+    conn = (await db.execute(
+        select(Connection).where(Connection.id == row.value)
+    )).scalar_one_or_none()
+    if conn and conn.enabled and conn.conn_type == "clickhouse":
+        return conn
+    return None
 
 
 @router.get("/for-cdc-source/resolved", include_in_schema=False)

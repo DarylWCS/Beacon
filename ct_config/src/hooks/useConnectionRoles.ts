@@ -10,6 +10,7 @@ import { settingsApi } from '../api/settings';
 
 const QUERY_CH_KEY = ['settings', 'query-clickhouse-connection'];
 const CDC_SOURCE_KEY = ['settings', 'cdc-source-connection'];
+const ODATA_CH_KEY = ['settings', 'odata-clickhouse-connection'];
 
 export function useQueryClickhouseConnection() {
   return useQuery({ queryKey: QUERY_CH_KEY, queryFn: settingsApi.getQueryClickhouseConnection });
@@ -34,5 +35,18 @@ export function useSetCdcSourceConnection() {
     mutationFn: (connectionId: string | null) =>
       settingsApi.setCdcSourceConnection(connectionId),
     onSuccess: () => qc.invalidateQueries({ queryKey: CDC_SOURCE_KEY }),
+  });
+}
+
+export function useOdataClickhouseConnection() {
+  return useQuery({ queryKey: ODATA_CH_KEY, queryFn: settingsApi.getOdataClickhouseConnection });
+}
+
+export function useSetOdataClickhouseConnection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (connectionId: string | null) =>
+      settingsApi.setOdataClickhouseConnection(connectionId),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ODATA_CH_KEY }),
   });
 }

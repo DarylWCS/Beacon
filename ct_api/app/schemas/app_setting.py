@@ -21,6 +21,16 @@ class QueryClickhouseConnectionUpdate(BaseModel):
     connection_id: str | None = None
 
 
+class OdataClickhouseConnectionResponse(BaseModel):
+    connection_id: str | None = None
+    connection_name: str | None = None
+    conn_type: str | None = None
+
+
+class OdataClickhouseConnectionUpdate(BaseModel):
+    connection_id: str | None = None
+
+
 class CdcSourceConnectionResponse(BaseModel):
     connection_id: str | None = None
     connection_name: str | None = None

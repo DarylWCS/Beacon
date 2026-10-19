@@ -1,0 +1,53 @@
+# ct-api-proxy: the public HTTPS front door of the external APIs, independent of Beacon
+# (docs/superpowers/specs/2026-10-19-control-tower-odata-api-design.md, decision 11).
+#
+#   https://{API_PUBLIC_HOST}/odata/v1/...  -> ct-odata:8004  (Power BI / Excel OData feed)
+#   https://{API_PUBLIC_HOST}/v1/...        -> ct-query:8003  (JSON / CSV query API)
+#   anything else                           -> 404 (no Beacon, no ct-config, no /healthz)
+#
+# Settings (docker-compose passes them from .env):
+#   API_PUBLIC_HOST  the API's own hostname, e.g. api.example.com. Default: localhost.
+#   API_TLS          internal                         -> Caddy's own CA (local testing)
+#                    an e-mail address                -> Let's Encrypt (public host, port 80 open)
+#                    /certs/cert.pem /certs/key.pem   -> a certificate you mount in ./certs
+# See README.md.
+
+{
+	admin off
+	# Caddy writes certificates and its local CA under /data (the caddy-data volume).
+}
+
+{$API_PUBLIC_HOST:localhost} {
+	tls {$API_TLS:internal}
+
+	# Requests are GETs with a query string; nothing legitimate sends a large body.
+	request_body {
+		max_size 1MB
+	}
+
+	# reverse_proxy sets X-Forwarded-For / -Proto / -Host itself (replacing what a
+	# client sends), which ct-odata uses for nextLink URLs and the audit source_ip.
+	@odata path /odata/v1 /odata/v1/*
+	handle @odata {
+		reverse_proxy ct-odata:8004
+	}
+
+	handle /v1/* {
+		reverse_proxy ct-query:8003
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

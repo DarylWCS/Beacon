@@ -146,6 +146,9 @@ The Control Tower is an event-driven system that ingests data changes from the C
 |---|---|---|---|
 | **redis** | redis:7-alpine | 6379 | Stream broker for business events |
 | **cdc-service** | python:3.12-slim (built from ct_csnx/) | none (internal only) | Polls DB2, maps to business events, publishes to Redis |
+| **ct-query** | python:3.12-slim (built from ct_query/) | 8003 | JSON/CSV read API over ClickHouse event data (API keys, scopes, audit) |
+| **ct-odata** | python:3.12-slim (built from ct_odata/) | 127.0.0.1:8004 | OData v4 read feed over `ct_reporting` for Power BI / Excel (Import mode) |
+| **ct-api-proxy** | caddy:2.8.4-alpine | 443, 80 | HTTPS front door of the external APIs: `/odata/v1` → ct-odata, `/v1` → ct-query |
 
 ## Host Services (Local Development)
 
@@ -154,6 +157,20 @@ The Control Tower is an event-driven system that ingests data changes from the C
 | **Postgres** | 5441 | `docker compose up -d postgres` (compose service; host tools connect to `localhost:5441`) |
 | **Config API** | 8001 | `cd ct_api && .venv/bin/uvicorn app.main:app --port 8001` |
 | **Config UI** | 5178 | `cd ct_config && npm run dev` |
+
+## External APIs
+
+```
+Power BI / Excel (OData connector) ─┐
+BI / simulation clients (JSON, CSV) ─┼─> ct-api-proxy (HTTPS, API_PUBLIC_HOST)
+                                     ├─> /odata/v1 ─> ct-odata ─> ClickHouse ct_reporting (as ct_odata_reader, one tenant)
+                                     └─> /v1       ─> ct-query ─> ClickHouse ct_events
+              both: API keys from ct-api (api_clients), audit rows in api_audit_log
+```
+
+The OData feed is Import mode; live reports stay on the ClickHouseWCS DirectQuery
+connector, which sees the same view and column names. Spec:
+`docs/superpowers/specs/2026-10-19-control-tower-odata-api-design.md`.
 
 ## Data Flow
 

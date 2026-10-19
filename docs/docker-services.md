@@ -250,6 +250,27 @@ Clients (`ct-api`, `ct-batch`) set `PG_HOST: postgres`; with `PG_HOST` unset the
 
 Measures are ClickHouse views (`ct_reporting.kv_<id>`) that `ct-api` builds when a measure is saved, as the `ct_metric_builder` user; measures a metric uses are pre-aggregated into the `ct_metric` database by refreshable materialized views. `ct-api` reads these settings for it: `CLICKHOUSE_BUILDER_USER` / `CLICKHOUSE_BUILDER_PASSWORD`, `CT_REPORTING_DB`, `CT_METRIC_DB`, `CT_TENANT_TZ` (bucket time zone; zones with daylight saving are refused) and `TENANT_ID` (stamped on pre-aggregated rows; must match the replica writers). Create the user and database on a fresh ClickHouse volume with `scripts/ch_apply_access.sh`. After a ClickHouse restart every pre-aggregated measure refreshes at once (no Keeper coordination on the Docker stack), so expect a few minutes of load and stale tiles.
 
+### 5. ct-odata and ct-api-proxy
+
+**Role:** the OData v4 feed Power BI and Excel open with their built-in connector
+(`ct-odata`), and the external APIs' own HTTPS endpoint (`ct-api-proxy`, Caddy), separate
+from Beacon. Design: `docs/superpowers/specs/2026-10-19-control-tower-odata-api-design.md`.
+
+| Setting | Value |
+|---------|-------|
+| ct-odata | built from `ct_odata/`, `127.0.0.1:8004` (outside callers come through the proxy) |
+| ct-api-proxy | `caddy:2.8.4-alpine`, ports 443 / 80; `/odata/v1` → ct-odata, `/v1` → ct-query, else 404 |
+| Data connection | the **OData connection** (ct-config → Connections): `ct_odata_reader`, registered to one tenant; no fallback |
+| Audit | `api_audit_log` through the query connection, like ct-query |
+| `.env` | `API_PUBLIC_HOST`, `API_TLS` (`internal` / an e-mail for Let's Encrypt / `/certs/cert.pem /certs/key.pem`), `ODATA_PUBLIC_URL`, `ODATA_TOKEN_SECRET` |
+| Health | `curl http://localhost:8004/healthz` (tenant, connections, entity sets, skipped tables) |
+| Check now | `docker compose exec ct-odata python check.py` (nightly at 02:45 tenant time; Beacon alert `odata-catalog-check`) |
+
+Which `rv_` / `dv_` views it serves, and on which date column, is set in ct-config → **OData
+Views**; API client scopes (`odata:measures`, `odata:detail:*`, ...) in → **API Clients**.
+Service details: `ct_odata/README.md`; proxy and certificates: `ct_api_proxy/README.md`;
+Power BI templates: `ct_odata/powerbi/`.
+
 ---
 
 ## Host Services (Not Containerized)

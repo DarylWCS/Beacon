@@ -46,7 +46,7 @@ docker compose up -d ct-replica-raw ct-replica-current
 | 20 | `reporting_20_dictionaries.sql` | 9 label dictionaries and `param_dict` (operating parameters) |
 | 30 | `reporting_30_calendar.sql` | `dv_calendar` |
 | 40 | `reporting_40_curated_views.sql` | `dv_` business views (4 FRD measure views added 5 Oct 2026, `dv_budget` 16 Oct, `dv_pallet_position` 17 Oct, `dv_parameter` and the status views `dv_receipt_due` / `dv_shipment_due` / `dv_putaway_backlog` / `dv_open_assignment` 18 Oct) |
-| 50 | `reporting_50_roles_grants.sql` | 2 roles, granted on `ct_reporting` |
+| 50 | `reporting_50_roles_grants.sql` | 3 roles granted on `ct_reporting` (Power BI, app, ct-odata), the `ct_odata_profile` settings profile; the `ct_odata_reader` user is created by hand (password) |
 | 60 | `reporting_60_metrics.py` | every `kv_` measure view and the `kv__` support views, through the Config API |
 | 70 | `reporting_70_tenant_scope.py` | `ct_admin` tenant mapping, a `tenant_scope` row policy on every tenant table (`ct_master`, `ct_metric`, `ct_events`, `ct_plan`), the reader settings profile. Re-run `policies` after a new replica feed; `check` exits non-zero when a table has no policy |
 | 90 | `reporting_90_smoke_tests.sql` | nothing — checks the result |

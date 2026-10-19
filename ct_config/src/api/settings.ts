@@ -2,6 +2,7 @@ import { apiClient } from './client';
 import type {
   CdcSourceConnection,
   EventClickhouseConnection,
+  OdataClickhouseConnection,
   QueryClickhouseConnection,
 } from '../types/appSettings';
 
@@ -15,6 +16,11 @@ export const settingsApi = {
     apiClient.get<QueryClickhouseConnection>('/settings/query-clickhouse-connection'),
   setQueryClickhouseConnection: (connection_id: string | null) =>
     apiClient.put<QueryClickhouseConnection>('/settings/query-clickhouse-connection', { connection_id }),
+
+  getOdataClickhouseConnection: () =>
+    apiClient.get<OdataClickhouseConnection>('/settings/odata-clickhouse-connection'),
+  setOdataClickhouseConnection: (connection_id: string | null) =>
+    apiClient.put<OdataClickhouseConnection>('/settings/odata-clickhouse-connection', { connection_id }),
 
   getCdcSourceConnection: () =>
     apiClient.get<CdcSourceConnection>('/settings/cdc-source-connection'),

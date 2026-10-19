@@ -152,10 +152,10 @@
 
 **Files:** `ct_config/src/api/apiClients.ts`, `src/hooks/useApiClients.ts`, `src/pages/apiClients/ApiClientCreatePage.tsx`, `ApiClientListPage.tsx`, `src/types/*`, `src/api/settings.ts`, `src/hooks/useConnectionRoles.ts`, `src/pages/connections/ConnectionListPage.tsx`, new `src/api/odata.ts`, `src/hooks/useOdataViews.ts`, `src/pages/odata/OdataViewsPage.tsx`, `src/App.tsx`, `src/components/layout/Sidebar.tsx`.
 
-- [ ] API clients: scope checkboxes Measures / Dimensions (locked on with Measures) / Detail (all or multi-select from `GET /odata/views` enabled fact+detail rows); page size and max window days fields; list row shows the OData URL (`VITE_ODATA_PUBLIC_URL`, else `https://<API_PUBLIC_HOST>/odata/v1` text) and "Copy Power BI connection" (the M template with the URL filled in).
-- [ ] Connections page: "OData" role picker beside "Query", with a note that it must be a tenant reader account.
-- [ ] OData views page under Replication (`/odata-views`): table with filter by kind; edit row (kind, date column from `candidates`, key columns, enabled); "Seed detail views" button.
-- [ ] `npm run build` and `npm run lint` clean; follow `docs/ui-style-guide.md`.
+- [x] API clients: scope checkboxes Measures / Dimensions (locked on with Measures) / Detail (all or multi-select from `GET /odata/views` enabled fact+detail rows); page size and max window days fields; list row shows the OData URL (`VITE_ODATA_PUBLIC_URL`, else `https://<API_PUBLIC_HOST>/odata/v1` text) and "Copy Power BI connection" (the M template with the URL filled in).
+- [x] Connections page: "OData" role picker beside "Query", with a note that it must be a tenant reader account.
+- [x] OData views page under Replication (`/odata-views`): table with filter by kind; edit row (kind, date column from `candidates`, key columns, enabled); "Seed detail views" button.
+- [x] `npm run build` and `npm run lint` clean; follow `docs/ui-style-guide.md`.
 
 ## Task 9 — `ct-api-proxy`
 
@@ -227,3 +227,11 @@
 - Date-time literals are cast with `toDateTime64(value, 6[, the column's zone])`; non-`bucket` literals are moved to UTC first, `kv_` `bucket` literals keep their wall-clock digits (D15). A date literal compared with a date-time column means midnight. `time(c)` compares as an `HH:MM:SS` string. `div` on two integers is `intDiv` (OData integer division).
 - Window: inclusive `le`/`eq` on a `Date` column covers the whole day (`ge 1 Oct and le 31 Oct` = 31 days); bounds only count as top-level conjuncts; a filter longer than 8,000 characters, nested deeper than 64 or with more than 1,000 `in` values is refused.
 - **Live (Cloud):** a `kv_` bucket value read back as `bucket eq <value>` finds its rows; `bucket` between two `Z` midnights = `bucket_date eq` that day (118 = 118); Decimal + `contains` on `dv_item`; DateTime window on `dv_cycle_count.created_ts`; `dv_task` September 2026 = 201,736 rows in 21 pages (28 s) = `$count`, all in the window; 6-month window refused `window_too_wide`.
+
+**Task 8 (2026-10-19)**
+
+- **API client edit page** (`/api-clients/:id`): there was none, so a client's scopes could not be changed after creation. Create and edit share `components/apiClients/` (`DatasetScopes` moved out of the create page, `OdataScopes`, `scopes.ts` for scope strings <-> form state, the scope summary and the Power Query template).
+- **The OData address comes from ct-api**, `GET /api/v1/odata/info` (`ODATA_PUBLIC_URL` on ct-api in compose, default `http://localhost:8004/odata/v1`), not a Vite build variable: ct-config has no build-time settings, and this way one `.env` value serves both services.
+- The list shows the address once above the table and a "Copy Power BI connection" link on each live client with an OData scope; the copied M has a `kv_your_measure` placeholder (the measure is the user's choice).
+- The OData views page sits in the sidebar after Replication as "OData Views" (the sidebar is flat). It filters by kind / state / name, edits a row in place (date column picked from the view's date-typed columns, read from ClickHouse only while editing), lists views not set up yet, and "Add new rv_ views" runs the insert-only seed.
+- Checked with `npm run build`, `npm run lint` (no new warnings) and headless-Edge screenshots of API Clients, the edit page, Connections and OData Views against the running stack.

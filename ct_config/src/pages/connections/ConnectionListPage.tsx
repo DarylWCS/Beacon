@@ -6,14 +6,17 @@ import {
 } from '../../hooks/useEventClickhouseConnection';
 import {
   useCdcSourceConnection,
+  useOdataClickhouseConnection,
   useQueryClickhouseConnection,
   useSetCdcSourceConnection,
+  useSetOdataClickhouseConnection,
   useSetQueryClickhouseConnection,
 } from '../../hooks/useConnectionRoles';
 
 /** One "which connection does this job use?" row. */
 function RolePanel({
   title, help, connType, value, onChange, restartHint, saved,
+  unsetLabel = 'Not set — using the value in docker-compose',
 }: {
   title: string;
   help: string;
@@ -22,6 +25,7 @@ function RolePanel({
   onChange: (id: string | null) => void;
   restartHint: string;
   saved: boolean;
+  unsetLabel?: string;
 }) {
   const { data: connections = [] } = useConnections();
   const options = connections.filter((c) => c.conn_type === connType && c.enabled);
@@ -35,7 +39,7 @@ function RolePanel({
         value={value}
         onChange={(e) => onChange(e.target.value || null)}
       >
-        <option value="">Not set — using the value in docker-compose</option>
+        <option value="">{unsetLabel}</option>
         {options.map((c) => (
           <option key={c.id} value={c.id}>{c.name}</option>
         ))}
@@ -62,6 +66,23 @@ function QueryApiPanel() {
       onChange={(id) => set.mutate(id, { onError: (err) => alert(String(err)) })}
       restartHint="Restart the query API for this to take effect (docker compose restart ct-query)."
       saved={set.isSuccess}
+    />
+  );
+}
+
+function OdataPanel() {
+  const { data: current } = useOdataClickhouseConnection();
+  const set = useSetOdataClickhouseConnection();
+  return (
+    <RolePanel
+      title="OData API (ClickHouse)"
+      help="The connection ct-odata reads for Power BI and Excel. It must sign in as a reader registered to one tenant (for example ct_odata_reader, registered with PUT /api/v1/tenants/readers/ct_odata_reader) — never default, which reads every tenant. There is no fallback: when not set, the OData API serves no data."
+      connType="clickhouse"
+      value={current?.connection_id ?? ''}
+      onChange={(id) => set.mutate(id, { onError: (err) => alert(String(err)) })}
+      restartHint="ct-odata picks this up within a minute; no restart needed."
+      saved={set.isSuccess}
+      unsetLabel="Not set — the OData API serves no data"
     />
   );
 }
@@ -134,6 +155,7 @@ export function ConnectionListPage() {
       </div>
       <EventStoragePanel />
       <QueryApiPanel />
+      <OdataPanel />
       <CdcSourcePanel />
       <table className="w-full text-sm border-collapse">
         <thead>

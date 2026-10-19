@@ -3,6 +3,7 @@
 Design: docs/superpowers/specs/2026-10-19-control-tower-odata-api-design.md.
 """
 import logging
+import os
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import select
@@ -38,6 +39,12 @@ def _out(r: OdataView) -> OdataViewOut:
     return OdataViewOut(view=r.view, kind=r.kind, date_column=r.date_column,
                         key_columns=r.key_columns, enabled=r.enabled,
                         created_at=r.created_at, updated_at=r.updated_at)
+
+
+@router.get("/info")
+async def info():
+    """What ct-config shows people: the address Power BI and Excel open."""
+    return {"public_url": os.getenv("ODATA_PUBLIC_URL", "http://localhost:8004/odata/v1").rstrip("/")}
 
 
 # NOTE: static paths must be declared before /views/{view}.

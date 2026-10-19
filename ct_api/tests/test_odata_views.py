@@ -212,3 +212,9 @@ async def test_failing_check_needs_problems(client):
     r = await client.post("/api/v1/odata/check", headers=INTERNAL,
                           json={"ok": False, "checked_at": "2026-10-20T00:45:00+00:00"})
     assert r.status_code == 422
+
+
+async def test_info_gives_the_public_url(client, monkeypatch):
+    assert (await client.get("/api/v1/odata/info")).json() == {"public_url": "http://localhost:8004/odata/v1"}
+    monkeypatch.setenv("ODATA_PUBLIC_URL", "https://api.example.com/odata/v1/")
+    assert (await client.get("/api/v1/odata/info")).json()["public_url"] == "https://api.example.com/odata/v1"

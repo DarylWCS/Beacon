@@ -76,6 +76,8 @@ services:
       GOOGLE_APPLICATION_CREDENTIALS: /app/credentials.json
       CT_SECRET_KEY: ${CT_SECRET_KEY}
       CT_INTERNAL_TOKEN: ${CT_INTERNAL_TOKEN}
+      # The OData address ct-config shows on API Clients and puts in the Power BI template.
+      ODATA_PUBLIC_URL: ${ODATA_PUBLIC_URL:-http://localhost:8004/odata/v1}
       # --- Connection seed inputs -------------------------------------------
       # seed_connections (runs at ct-api startup) creates *-default connections
       # from these env values and repoints existing feeds. Without them the seed

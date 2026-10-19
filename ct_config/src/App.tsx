@@ -34,6 +34,8 @@ import { ConnectionCreatePage } from './pages/connections/ConnectionCreatePage';
 import { ConnectionEditPage } from './pages/connections/ConnectionEditPage';
 import { ApiClientListPage } from './pages/apiClients/ApiClientListPage';
 import { ApiClientCreatePage } from './pages/apiClients/ApiClientCreatePage';
+import { ApiClientEditPage } from './pages/apiClients/ApiClientEditPage';
+import { OdataViewsPage } from './pages/odata/OdataViewsPage';
 import { PipelineOverviewPage } from './pages/PipelineOverviewPage';
 
 export default function App() {
@@ -75,6 +77,8 @@ export default function App() {
           <Route path="connections/:id" element={<ConnectionEditPage />} />
           <Route path="api-clients" element={<ApiClientListPage />} />
           <Route path="api-clients/new" element={<ApiClientCreatePage />} />
+          <Route path="api-clients/:id" element={<ApiClientEditPage />} />
+          <Route path="odata-views" element={<OdataViewsPage />} />
           <Route path="pipeline" element={<PipelineOverviewPage />} />
         </Route>
       </Routes>

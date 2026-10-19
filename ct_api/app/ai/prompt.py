@@ -67,7 +67,8 @@ against a target; bar (drawn across, largest first) for comparing categories; he
 hour of day x day; stacked_bar for composition (3 to 5 parts); a table with a RAG column
 for breaches (only the red and amber rows show); waterfall for a cycle time broken into
 steps (a query card: one row per step, the last the total). Give a card a target whenever there is a
-budget or plan for it. Use stacked_bar for composition, never donut. For a trend in each
+budget or plan for it. For a measure that resets each day or week and is compared to a
+plan, use a kpi card with variant 'value' (a progress card against the plan so far). Use stacked_bar for composition, never donut. For a trend in each
 row of a table, return the points as an array (oldest first) and give that column type
 spark (spark_style bar or line). Never draw a chart out of text characters such as ▁▂▃.
 

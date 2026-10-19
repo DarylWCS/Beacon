@@ -344,3 +344,18 @@ describe('BindMetricDialog heatmap and stacked bar', () => {
     expect(screen.queryByLabelText('Target')).toBeNull()
   })
 })
+
+describe('BindMetricDialog progress style', () => {
+  it('needs a target, then saves the value variant', () => {
+    const { onSubmit } = setup({ metrics: [...metrics, { id: 'plan_m', display_name: 'Plan', unit: '', formula: 'a' }] })
+    fireEvent.change(screen.getByLabelText('Metric'), { target: { value: 'picks_hr' } })
+    fireEvent.change(screen.getByLabelText('Style'), { target: { value: 'value' } })
+    expect(screen.getByRole('button', { name: /connect/i })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('Target'), { target: { value: 'value' } })
+    fireEvent.change(screen.getByLabelText('Target value'), { target: { value: '1500' } })
+    fireEvent.change(screen.getByLabelText('Show as'), { target: { value: 'value' } })
+    fireEvent.click(screen.getByRole('button', { name: /connect/i }))
+    expect(onSubmit.mock.calls[0][0].binding).toMatchObject({ variant: 'value', show: 'value',
+      target: { kind: 'value', value: 1500 } })
+  })
+})

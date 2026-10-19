@@ -125,6 +125,9 @@ EXAMPLE_CARDS = [
                                             "group_by": "section"}),
     ("kpi", "Fill rate vs target", 1, {"metric_id": "fill_rate_qty", "window": "7d", "bucket": "1d",
                                        "target": {"kind": "threshold"}}),
+    ("kpi", "Picks released vs plan", 1, {"metric_id": "picks_released", "window": "1d", "bucket": "1d",
+                                          "target": {"kind": "metric", "metric_id": "plan_pick_shippers_m"},
+                                          "variant": "value", "show": "percent"}),
 ]
 # Types with no live source yet: their sample cards.
 EXAMPLE_SAMPLES = ["ex_waterfall", "ex_exceptions"]

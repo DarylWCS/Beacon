@@ -356,3 +356,108 @@ async def test_a_baseline_week_without_data_is_left_out(client, db_session):
     body = (await _get(client, "/api/v1/values?metric=bm2&window=2h&bucket=1h&compare=same_weekday_4w",
                        rec)).json()
     assert body["baseline"] is None and body["baseline_weeks"] == 0
+
+
+# ------------------------------------------------------------------ KPI value card
+
+THR = {"red": "< 80", "amber": "< 95", "green": ">= 95"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("value,target,rag", [(670, 1000, "red"), (840, 1000, "amber"), (980, 1000, "green"),
+                                              (10050, 15000, "red"), (12600, 15000, "amber")])
+async def test_percent_of_target_rag_works_for_any_plan_size(client, db_session, value, target, rag):
+    db_session.add_all([measure("act"), Metric(id="pr", display_name="P", formula="act", unit="", thresholds=THR)])
+    await db_session.commit()
+    body = (await _get(client, f"/api/v1/values?metric=pr&window=2h&bucket=1h&target=value:{target}"
+                               f"&rag_basis=percent_of_target", Recorder(totals={"kv_act": [value]}))).json()
+    assert body["rag"] == rag
+    assert body["pct_of_target"] == round(value / target * 100, 1)
+
+
+@pytest.mark.asyncio
+async def test_percent_rag_without_a_target_is_none(client, db_session):
+    db_session.add_all([measure("act"), Metric(id="pr0", display_name="P", formula="act", unit="", thresholds=THR)])
+    await db_session.commit()
+    body = (await _get(client, "/api/v1/values?metric=pr0&window=2h&bucket=1h&target=value:0"
+                               "&rag_basis=percent_of_target", Recorder(totals={"kv_act": [5]}))).json()
+    assert body["rag"] is None
+
+
+async def _plan_case(db_session, monkeypatch, hour, shift=True, plan_type="SUM"):
+    from datetime import date as _date, datetime as _dt
+    import app.metrics.service as svc
+    from app.models.parameter import Parameter
+    monkeypatch.setattr(svc, "local_now", lambda tz: _dt(2026, 10, 15, hour, 0))
+    db_session.add_all([
+        measure("act", detail_level="1d"), measure("plan", type=plan_type, detail_level="1d"),
+        Metric(id="released", display_name="Released", formula="act", unit="", thresholds=THR),
+        Metric(id="plan_m", display_name="Plan", formula="plan", unit="")])
+    if shift:
+        db_session.add_all([
+            Parameter(tenant_id=1, key="shift_start", value="06:00", effective_from=_date(2026, 9, 1)),
+            Parameter(tenant_id=1, key="shift_end", value="22:00", effective_from=_date(2026, 9, 1))])
+    await db_session.commit()
+
+
+@pytest.mark.asyncio
+async def test_the_plan_is_cut_to_the_elapsed_shift(client, db_session, monkeypatch):
+    # Acceptance 4: 09:00, plan 1,500 over 06:00-22:00 -> 281.25 due; 300 released is green.
+    await _plan_case(db_session, monkeypatch, 9)
+    rec = Recorder(totals={"kv_act": [300], "kv_plan": [1500]}, series={"kv_plan": [("d", 1500, 1)]})
+    body = (await _get(client, "/api/v1/values?metric=released&window=1d&bucket=1d&target=metric:plan_m"
+                               "&elapsed_target=true&rag_basis=percent_of_target", rec)).json()
+    assert body["target"] == 281.25 and body["target_full"] == 1500.0
+    assert body["elapsed_share"] == 0.1875
+    assert body["rag"] == "green" and body["pct_of_target"] == 106.7
+
+
+@pytest.mark.asyncio
+async def test_a_past_day_is_judged_against_the_whole_plan(client, db_session, monkeypatch):
+    await _plan_case(db_session, monkeypatch, 9)
+    rec = Recorder(totals={"kv_act": [300], "kv_plan": [1500]}, series={"kv_plan": [("d", 1500, 1)]})
+    body = (await _get(client, "/api/v1/values?metric=released&window=1d&bucket=1d&target=metric:plan_m"
+                               "&elapsed_target=true&as_of=2026-10-14", rec)).json()
+    assert body["target"] == 1500.0 and body["elapsed_share"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_without_a_shift_the_plan_spreads_over_the_clock_day(client, db_session, monkeypatch):
+    await _plan_case(db_session, monkeypatch, 12, shift=False)
+    rec = Recorder(totals={"kv_act": [300], "kv_plan": [1500]}, series={"kv_plan": [("d", 1500, 1)]})
+    body = (await _get(client, "/api/v1/values?metric=released&window=1d&bucket=1d&target=metric:plan_m"
+                               "&elapsed_target=true", rec)).json()
+    assert body["target"] == 750.0 and "No shift set" in body["target_note"]
+
+
+@pytest.mark.asyncio
+async def test_a_ratio_target_is_not_cut(client, db_session, monkeypatch):
+    await _plan_case(db_session, monkeypatch, 9, plan_type="AVG")
+    rec = Recorder(totals={"kv_act": [300], "kv_plan": [1500]}, series={"kv_plan": [("d", 1500, 1)]})
+    body = (await _get(client, "/api/v1/values?metric=released&window=1d&bucket=1d&target=metric:plan_m"
+                               "&elapsed_target=true", rec)).json()
+    assert body["target"] == 1500.0 and "not a sum" in body["target_note"]
+
+
+@pytest.mark.asyncio
+async def test_a_trend_card_is_unchanged(client, db_session, monkeypatch):
+    await _plan_case(db_session, monkeypatch, 9)
+    rec = Recorder(totals={"kv_act": [300], "kv_plan": [1500]}, series={"kv_plan": [("d", 1500, 1)]})
+    body = (await _get(client, "/api/v1/values?metric=released&window=1d&bucket=1d&target=metric:plan_m", rec)).json()
+    assert body["target"] == 1500.0 and "elapsed_share" not in body and "pct_of_target" not in body
+
+
+def test_a_value_binding_needs_a_target():
+    from pydantic import ValidationError
+    from app.schemas.atlas import MetricBinding
+    with pytest.raises(ValidationError):
+        MetricBinding(metric_id="m", window="1d", bucket="1d", variant="value")
+    MetricBinding(metric_id="m", window="1d", bucket="1d", variant="value", target={"kind": "value", "value": 5})
+
+
+def test_a_query_kpi_passes_the_value_variant_through():
+    from app.atlas.query_shapes import shape_result
+    out = shape_result("kpi", ["released", "plan", "rag"], [{"released": 1260, "plan": 1500, "rag": "amber"}],
+                       {"values": ["released"], "target": "plan", "rag": "rag", "variant": "value"}, None)
+    assert out["variant"] == "value" and out["show"] == "percent"
+    assert out["target"] == 1500 and out["rag"] == "amber" and out["spark"] == []

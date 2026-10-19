@@ -53,6 +53,17 @@ class MetricBinding(BaseModel):
     sort: Literal["desc", "asc", "none"] | None = None
     # A line also draws the same window a year earlier (GET /values compare=last_year).
     compare_last_year: bool | None = None
+    # A kpi card: 'trend' (sparkline + badge, the default) or 'value', the progress card --
+    # the number against its target, judged as a percentage of the plan so far
+    # (KPI value card spec 2026-10-18). `show`: the big number as the value or the percent.
+    variant: Literal["trend", "value"] | None = None
+    show: Literal["value", "percent"] | None = None
+
+    @model_validator(mode="after")
+    def _value_needs_a_target(self):
+        if self.variant == "value" and self.target is None:
+            raise ValueError("a progress card (variant 'value') needs a target to measure against")
+        return self
 
 
 class ReportBinding(BaseModel):
@@ -100,7 +111,9 @@ class QueryShape(BaseModel):
     horizontal: bool | None = None                    # bar
     bands: list[float] | None = None                  # bullet: up to two band boundaries
     column: str | None = None                         # heatmap: the column-axis column
-    rag: str | None = None                            # table: a column holding red/amber/green
+    rag: str | None = None                            # table / kpi: a column holding red/amber/green
+    variant: Literal["trend", "value"] | None = None  # kpi: the progress card
+    show: Literal["value", "percent"] | None = None   # kpi value: big number as value or percent
     total_rows: list[str] | None = None               # waterfall: labels drawn as totals
 
 

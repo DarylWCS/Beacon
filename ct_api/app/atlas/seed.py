@@ -185,6 +185,13 @@ CARD_BUILDERS.update({
             {"label": "05", "value": 12300, "target": 14000, "bands": [10000, 13000], "rag": "amber"},
             {"label": "07", "value": 10600, "target": 10000, "bands": [7500, 9500]},
             {"label": "13", "value": 6100, "target": 9500, "bands": [7000, 9000], "rag": "red"}]}},
+    # The KPI value card (progress against a plan, spec 2026-10-18): 84% amber.
+    "ex_kpi_value": lambda: {
+        "type": "kpi", "title": "Picks released vs plan", "subtitle": "Sample · today", "icon": "kpi",
+        "span": 1, "data": {"variant": "value", "show": "percent", "value": "1,260", "raw": 1260,
+                            "unit": "shippers", "target": 1500, "targetLabel": "Planned picks",
+                            "rag": "amber", "delta": 0, "deltaLabel": "", "spark": [], "good": "up",
+                            "foot": "Picks released", "asOf": "15:42"}},
     "ex_hbar": lambda: {
         "type": "bar", "title": "Receipts by supplier", "subtitle": "Sample · 30 days", "icon": "bar", "span": 2,
         "data": {"horizontal": True, "sort": "desc", "target": 900,
@@ -235,6 +242,7 @@ LIBRARY = [
         {"key": "throughput", "label": "Warehouse throughput", "icon": "line", "desc": "Area · 30 days"},
         {"key": "invregion", "label": "Inventory by region", "icon": "bar", "desc": "Bar · on-hand"},
         {"key": "fulfilchan", "label": "Fulfillment by channel", "icon": "bar", "desc": "Bar · orders"},
+        {"key": "ex_kpi_value", "label": "Progress against plan", "icon": "kpi", "desc": "KPI · % of the plan so far"},
         {"key": "ex_bullet", "label": "Actual vs target", "icon": "feed", "desc": "Bullet · rows on one scale"},
         {"key": "ex_hbar", "label": "Compare categories", "icon": "bar", "desc": "Bar · across, sorted"},
         {"key": "ex_heatmap", "label": "Hour of day × day", "icon": "grid", "desc": "Heatmap · when work happens"},

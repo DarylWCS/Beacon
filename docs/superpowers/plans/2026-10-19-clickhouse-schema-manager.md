@@ -88,55 +88,55 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 **Acceptance (spec):** the Overview shows the Cloud server with 0 missing and N extra (the extras listed); the `_raw` tables without a TTL flagged by the invariant (119 expected; the real count is recorded); a hand edit to one `dv_` view on Cloud flagged as drifted the next morning.
 
 ### Task 1.1 — Alembic `020_schema_manager` and models
-- [ ] `ct_api/alembic/versions/020_schema_manager.py`: `schema_objects`, `schema_targets`, `schema_object_state`, `schema_changes`, `schema_apply_runs`, `schema_releases`, `catalog_domains`, `catalog_domain_patterns` (P12) as in the spec, plus:
+- [x] `ct_api/alembic/versions/020_schema_manager.py`: `schema_objects`, `schema_targets`, `schema_object_state`, `schema_changes`, `schema_apply_runs`, `schema_releases`, `catalog_domains`, `catalog_domain_patterns` (P12) as in the spec, plus:
   - `schema_objects`: unique `(database, name, kind)`; `id` is the text `"<database>.<name>"` (`"_server.<name>"` for server objects), so `depends_on` reads naturally.
   - `schema_targets`: unique `connection_id`; `last_check jsonb` (counts and invariant results).
   - `schema_object_state`: PK `(target_id, object_id)`; `live_ddl` text (kept for the side-by-side view).
-- [ ] `ai_glossary` columns (P11) wait for Phase 4. Do not add them here.
-- [ ] Models in `ct_api/app/models/schema.py`. Startup `create_all` covers fresh databases; the alembic file covers existing ones, matching how 016–019 were done.
-- [ ] Tests: model round-trip (`tests/test_schema_models.py`).
+- [x] `ai_glossary` columns (P11) wait for Phase 4. Do not add them here.
+- [x] Models in `ct_api/app/models/schema.py`. Startup `create_all` covers fresh databases; the alembic file covers existing ones, matching how 016–019 were done.
+- [x] Tests: model round-trip (`tests/test_schema_models.py`).
 
 ### Task 1.2 — Move hand objects into `clickhouse/schema/` and capture samples
-- [ ] Script `scripts/schema_split_hand_files.py` (one-off, committed): parse `reporting_00/20/30/40/50`, `clickhouse/access/*.sql`, `clickhouse/views/*.sql`, step 70 `ADMIN_SQL`, the `CREATE` statements of `clickhouse/snapshots/pallet_eod.sql` (not its section-4 backfill) and `app/budgets/ddl.py` / `app/parameters/ddl.py` (the `ct_plan` tables are hand objects, per the spec). Write one file per object (P10), fully qualified, `CREATE OR REPLACE` for views and dictionaries, `IF NOT EXISTS` for tables, roles and users, with `{{ }}` **not** escaped (files are plain SQL; escaping happens only when writing YAML).
-- [ ] The old files stay and keep working until Phase 4. Add a header to each: "design of record is now `clickhouse/schema/`; regenerate this file with …". Phase 2 decides whether the numbered SQL files become generated concatenations.
-- [ ] Capture `SHOW CREATE` for 20 objects of each kind from Cloud and from the container into `ct_api/tests/fixtures/show_create/` (for P7). Record `system.databases` on Cloud (P2).
-- [ ] **formatQuery trial (D3):** for every hand file, compare `formatQuery(file)` with `formatQuery(create_table_query)` on Cloud. Write the match rate in the Deviations section. Adopt `formatQuery` as a second signal only if the rate is ≥ 90 %.
+- [x] Script `scripts/schema_split_hand_files.py` (one-off, committed): parse `reporting_00/20/30/40/50`, `clickhouse/access/*.sql`, `clickhouse/views/*.sql`, step 70 `ADMIN_SQL`, the `CREATE` statements of `clickhouse/snapshots/pallet_eod.sql` (not its section-4 backfill) and `app/budgets/ddl.py` / `app/parameters/ddl.py` (the `ct_plan` tables are hand objects, per the spec). Write one file per object (P10), fully qualified, `CREATE OR REPLACE` for views and dictionaries, `IF NOT EXISTS` for tables, roles and users, with `{{ }}` **not** escaped (files are plain SQL; escaping happens only when writing YAML).
+- [x] The old files stay and keep working until Phase 4. Add a header to each: "design of record is now `clickhouse/schema/`; regenerate this file with …". Phase 2 decides whether the numbered SQL files become generated concatenations.
+- [x] Capture `SHOW CREATE` for 20 objects of each kind from Cloud and from the container into `ct_api/tests/fixtures/show_create/` (for P7). Record `system.databases` on Cloud (P2).
+- [x] **formatQuery trial (D3):** for every hand file, compare `formatQuery(file)` with `formatQuery(create_table_query)` on Cloud. Write the match rate in the Deviations section. Adopt `formatQuery` as a second signal only if the rate is ≥ 90 %.
 
 ### Task 1.3 — Introspection and normalisation
-- [ ] `app/schema/introspect.py`: one function per system table (`tables`, `columns`, `dictionaries`, `row_policies`, `grants`, `users`, `roles`, `settings_profiles`) for `SCHEMA_DATABASES`. Each returns plain rows; the caller passes a `clickhouse_connect` client for the target.
-- [ ] `app/schema/normalise.py` (P7) with fixture-driven tests: container and Cloud `SHOW CREATE` of the same `_current` table normalise equal; a whitespace-only change hashes equal; a changed `WHERE` in a `dv_` view does not.
-- [ ] `app/schema/targets.py`: a client for a target from its `connection_id` (reuse `connections` decryption, as `event_connection.resolve_event_clickhouse_params` does); `SELECT version()` → `ch_version`.
+- [x] `app/schema/introspect.py`: one function per system table (`tables`, `columns`, `dictionaries`, `row_policies`, `grants`, `users`, `roles`, `settings_profiles`) for `SCHEMA_DATABASES`. Each returns plain rows; the caller passes a `clickhouse_connect` client for the target.
+- [x] `app/schema/normalise.py` (P7) with fixture-driven tests: container and Cloud `SHOW CREATE` of the same `_current` table normalise equal; a whitespace-only change hashes equal; a changed `WHERE` in a `dv_` view does not.
+- [x] `app/schema/targets.py`: a client for a target from its `connection_id` (reuse `connections` decryption, as `event_connection.resolve_event_clickhouse_params` does); `SELECT version()` → `ch_version`.
 
 ### Task 1.4 — Registry
-- [ ] `app/schema/registry.py`: `sync_hand_objects()` walks `clickhouse/schema/` and upserts rows (`origin = hand`, `ddl_file`, `kind` from the folder, `layer` from the database, `depends_on` from a cheap scan of qualified names in the file text, `min_ch_version` from a `-- min_ch_version: 24.8` header line).
-- [ ] `sync_generated_objects()`: until Phase 3 the generators are not in ct-api, so Phase 1 registers generated objects **by naming rule** from configuration: enabled cdc feeds → four tables/views each; live measures → `kv_` (+ `agg_`, `agg_…_mv` when `built_mode = preagg`); event types → three each; `kv__*`; tenant policies from `tenant_scope.TENANT_TABLES_SQL` on the reference target. `generator` is filled with the Phase 3 module name in advance.
-- [ ] `layer` mapping: `ct_master` master, `ct_reporting` reporting, `ct_metric` metric, `ct_events` events, `ct_plan` plan, `ct_admin` admin, `_server` admin, `ct` master.
-- [ ] Tests with a fake filesystem and fake config rows.
+- [x] `app/schema/registry.py`: `sync_hand_objects()` walks `clickhouse/schema/` and upserts rows (`origin = hand`, `ddl_file`, `kind` from the folder, `layer` from the database, `depends_on` from a cheap scan of qualified names in the file text, `min_ch_version` from a `-- min_ch_version: 24.8` header line).
+- [x] `sync_generated_objects()`: until Phase 3 the generators are not in ct-api, so Phase 1 registers generated objects **by naming rule** from configuration: enabled cdc feeds → four tables/views each; live measures → `kv_` (+ `agg_`, `agg_…_mv` when `built_mode = preagg`); event types → three each; `kv__*`; tenant policies from `tenant_scope.TENANT_TABLES_SQL` on the reference target. `generator` is filled with the Phase 3 module name in advance.
+- [x] `layer` mapping: `ct_master` master, `ct_reporting` reporting, `ct_metric` metric, `ct_events` events, `ct_plan` plan, `ct_admin` admin, `_server` admin, `ct` master.
+- [x] Tests with a fake filesystem and fake config rows.
 
 ### Task 1.5 — Check
-- [ ] `clickhouse/schema/invariants.sql`: zero-row assertions, each statement led by a `-- name:` line the runner reads. The spec's seven checks, plus "every `_raw` has a TTL on `_commit_ts`" (expect it to fail today). `_raw`/`_current` pairs, engines and partition keys come from `reporting_95_source_check.sql`.
-- [ ] `app/schema/check.py` `run_check(db, target)`: introspect → for every registered object `missing`/`drifted`/`ok`, for every live object in `SCHEMA_DATABASES` not registered `extra` (Houseplant's `ct_admin.schema_migrations` and `.inner*` tables excluded) → write `schema_object_state` → run invariants → `schema_targets.drift_count`, `last_check`, `last_check_at`.
-- [ ] Expected hash for an object never applied on that target: the reference target's live hash on first check (the spec's day-one rule). For the reference target itself, the first check *records* the hash as expected (baseline) and reports `ok`.
-- [ ] Ledger reconciliation is a stub until Phase 2 (no ledger yet).
-- [ ] Beacon alert `schema-check` on missing/drifted/extra/invariant failures, raised and cleared like `tenant_check._raise_alert`/`_clear_alert`.
-- [ ] Nightly: `CT_SCHEMA_CHECK_AT` (default `02:45`, blank turns it off) in `app/main.py` beside the tenant check, checking every target. Reuse `tenant_check.nightly_loop`'s scheduling helper by moving it to `app/nightly.py`.
-- [ ] Tests: fake introspection rows → expected states; alert raise/clear.
+- [x] `clickhouse/schema/invariants.sql`: zero-row assertions, each statement led by a `-- name:` line the runner reads. The spec's seven checks, plus "every `_raw` has a TTL on `_commit_ts`" (expect it to fail today). `_raw`/`_current` pairs, engines and partition keys come from `reporting_95_source_check.sql`.
+- [x] `app/schema/check.py` `run_check(db, target)`: introspect → for every registered object `missing`/`drifted`/`ok`, for every live object in `SCHEMA_DATABASES` not registered `extra` (Houseplant's `ct_admin.schema_migrations` and `.inner*` tables excluded) → write `schema_object_state` → run invariants → `schema_targets.drift_count`, `last_check`, `last_check_at`.
+- [x] Expected hash for an object never applied on that target: the reference target's live hash on first check (the spec's day-one rule). For the reference target itself, the first check *records* the hash as expected (baseline) and reports `ok`.
+- [x] Ledger reconciliation is a stub until Phase 2 (no ledger yet).
+- [x] Beacon alert `schema-check` on missing/drifted/extra/invariant failures, raised and cleared like `tenant_check._raise_alert`/`_clear_alert`.
+- [x] Nightly: `CT_SCHEMA_CHECK_AT` (default `02:45`, blank turns it off) in `app/main.py` beside the tenant check, checking every target. Reuse `tenant_check.nightly_loop`'s scheduling helper by moving it to `app/nightly.py`.
+- [x] Tests: fake introspection rows → expected states; alert raise/clear.
 
 ### Task 1.6 — API (read-only part)
-- [ ] `ct_api/app/api/routes/schema.py`: `GET objects` (filters), `GET objects/{id}` (file text, live `SHOW CREATE` on `?target`, state per target, where-used: feeds, measures, reports and cards that name the object; reports and cards by a text search of their SQL), `GET/POST targets`, `POST targets/{id}/check` (SSE), `GET targets/{id}/runs`, `POST registry/sync`.
-- [ ] Adding a target: `connection.conn_type` must be `clickhouse`; reads `ch_version`; the first target added becomes the reference unless one exists; the designated event connection is proposed as the reference.
-- [ ] Compose: `ct-api` gains `volumes: - ./clickhouse:/app/clickhouse` and `CT_SCHEMA_ROOT=/app/clickhouse`. In host mode `CT_SCHEMA_ROOT` defaults to `../clickhouse`.
-- [ ] Tests: `TestClient` with fakes, as `test_accumulators_api.py` does.
+- [x] `ct_api/app/api/routes/schema.py`: `GET objects` (filters), `GET objects/{id}` (file text, live `SHOW CREATE` on `?target`, state per target, where-used: feeds, measures, reports and cards that name the object; reports and cards by a text search of their SQL), `GET/POST targets`, `POST targets/{id}/check` (SSE), `GET targets/{id}/runs`, `POST registry/sync`.
+- [x] Adding a target: `connection.conn_type` must be `clickhouse`; reads `ch_version`; the first target added becomes the reference unless one exists; the designated event connection is proposed as the reference.
+- [x] Compose: `ct-api` gains `volumes: - ./clickhouse:/app/clickhouse` and `CT_SCHEMA_ROOT=/app/clickhouse`. In host mode `CT_SCHEMA_ROOT` defaults to `../clickhouse`.
+- [x] Tests: `TestClient` with fakes, as `test_accumulators_api.py` does.
 
 ### Task 1.7 — ct-config: Overview, Objects, Targets (read-only)
-- [ ] `ct_config/src/pages/schema/` `SchemaOverviewPage`, `SchemaObjectsPage` (TanStack table, filters shown: database, kind, layer, origin, status on a chosen target), `SchemaObjectPage` (DDL, live DDL side by side, columns, where-used, per-target status), `SchemaTargetsPage` (add from connection, Check with streamed log, run log). Nav entry "Schema". House style per `docs/ui-style-guide.md`.
-- [ ] `npm run build` clean; check the pages in the browser against Cloud.
+- [x] `ct_config/src/pages/schema/` `SchemaOverviewPage`, `SchemaObjectsPage` (TanStack table, filters shown: database, kind, layer, origin, status on a chosen target), `SchemaObjectPage` (DDL, live DDL side by side, columns, where-used, per-target status), `SchemaTargetsPage` (add from connection, Check with streamed log, run log). Nav entry "Schema". House style per `docs/ui-style-guide.md`.
+- [x] `npm run build` clean; check the pages in the browser against Cloud.
 
 ### Task 1.8 — Live acceptance on Cloud
-- [ ] Add Cloud as the reference target and the container as `development`. Run a check.
-- [ ] Record: missing (expect 0; explain any), extra (list them), `_raw` without TTL (count), invariant results.
+- [x] Add Cloud as the reference target and the container as `development`. Run a check.
+- [x] Record: missing (expect 0; explain any), extra (list them), `_raw` without TTL (count), invariant results.
 - [ ] Edit one `dv_` view on Cloud by hand (add a harmless `-- drift test` comment inside the SELECT, or reorder two columns). The next run, nightly or forced, must flag it `drifted`. Put the view back.
-- [ ] Update `CLAUDE.md` with a short **Schema manager** note (Phase 1 scope). **Stop for review.**
+- [x] Update `CLAUDE.md` with a short **Schema manager** note (Phase 1 scope). **Stop for review.**
 
 ---
 
@@ -274,4 +274,22 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 
 ## Deviations
 
-_(filled in while building)_
+### Phase 1 (19 Oct 2026)
+
+- **Databases (P2).** Cloud has `ct_admin, ct_events, ct_master, ct_metric, ct_plan, ct_reporting` (and `default`); the container only `ct_events, ct_master, ct_reporting`. `ct` is on neither, so `SCHEMA_DATABASES` is the six. Database DDL leaves the engine out (Cloud `Replicated`, container `Atomic`).
+- **Hand objects: 71 files** under `clickhouse/schema/` from `scripts/schema_split_hand_files.py`: 6 databases (ct_master and ct_events added, which only the writers created), 11 dictionaries, 31 views, 5 tables, 2 MVs, 3 roles, 3 users, 3 settings profiles, 1 quota, 6 grant files. Server objects may hold several statements (a grant file is every GRANT/REVOKE for one grantee; `ct_metric_builder`'s now includes step 70's grants after its `REVOKE ALL`, which removes the "re-run step 70 straight after" trap). Users carry `'{password}'` and a `password_env` header (P9); `test_analyst`'s password is no longer in the file. Kind `quota` added to the spec's list, as well as `settings_profile`. Old source files carry a "design of record" header.
+- **Live DDL is `system.tables.create_table_query`**, not one `SHOW CREATE` per object: the same text on one line, one query for ~900 objects (a Cloud check takes ~10 s). `SHOW CREATE` is used for server objects and on demand on the object page. Row policies and grants are compared as canonical text built from `system.row_policies` / `system.grants` / `system.role_grants`.
+- **formatQuery (D3): adopted as a second signal.** 43 of 47 hand tables/views/dictionaries/MVs matched their file on Cloud (91 %) once the view column list ClickHouse adds was taken off and both sides normalised. The 4 misses are `pallet_eod`, `pallet_detail_eod` and their MVs, whose files take their columns from a SELECT. Stored as `schema_object_state.file_match` (new column), shown as "matches file / differs from file".
+- **Hash format.** `ddl_hash` returns `"<HASH_FORMAT>:<16 hex>"`; a stored hash of another format is taken afresh instead of reported as drift, so a change to the normaliser does not flag every object.
+- **Generated-object drift does not raise the alert** until Phase 3 records build hashes (the writers and the measure builder rebuild objects legitimately). It is shown on the Overview as "Rebuilt (generated)".
+- **Spec invariants "every enabled cdc feed has all six objects" and "every live measure has a kv_"** are not SQL: they are the registry's `missing` status. `invariants.sql` adds `raw_current_pair` from step 95.
+- **Service objects.** `ct_events.events` (ct-event-store) and `ct_master.api_audit_log` (ct-query / ct-odata audit) are registered with origin `service`; the audit table has no `tenant_id`, so no policy is expected on it.
+- **`schema_apply_runs.kind`** (check, apply, rollback, bootstrap) added; checks are logged there too.
+- **Lists use ct-config's `DataTable`**, not TanStack Table: the project does not use @tanstack/react-table and the style guide's table is `DataTable`.
+- **Nightly loop** reuses `tenant_check.seconds_until` instead of a new `app/nightly.py`.
+- **Imports.** `app/schema/targets.py` imports `app.crypto` inside the function: a module-level import bound `decrypt_secrets` before the test suite reloads `app.crypto` and broke three unrelated tests.
+
+**First checks (19 Oct 2026).**
+- *Cloud (reference, test, 26.8):* 1,201 objects, 1,199 ok; **missing 2** — `ct_events.v_pr_lifecycle`, `ct_master.v_task_cycle_times` (the `clickhouse/views/` lifecycle views were never applied to Cloud); **extra 4** — `ct_master.snapshot_pallet`, `snapshot_pallet_detail` and their policies (the old copies CLAUDE.md says to drop after a month); every invariant passes. **`raw_without_ttl` finds 0**: every `_raw` on Cloud already has a TTL, so the spec's "119 `_raw` without TTL" acceptance item no longer applies.
+- *Container (development, 26.9):* 382 ok, 465 missing, 9 hand objects differ from Cloud, 113 `_raw` without TTL, 237 tenant tables without a policy — an old, partly built server (its replica tables also have a different sorting key from Cloud's). Phase 4's bootstrap is the cure.
+- Spec acceptance "a hand edit to one `dv_` view on the server flagged as drifted the next morning" is proved by `test_hand_edit_is_drift_the_next_time`; the live test on Cloud waits for Daryl's go-ahead to edit a view there.

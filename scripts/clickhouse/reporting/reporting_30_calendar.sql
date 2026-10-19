@@ -1,3 +1,7 @@
+-- DESIGN OF RECORD (2026-10-19): the objects in this file are also in clickhouse/schema/,
+-- one file per object, which the schema manager (ct-config -> Schema) checks every server
+-- against. Change both until the numbered steps become wrappers (schema manager plan, Phase 4).
+
 -- ============================================================================
 -- Control Tower for Clicks -- reporting build, step 30
 -- dv_calendar -- the one date dimension for the estate

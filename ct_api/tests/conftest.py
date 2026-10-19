@@ -36,6 +36,7 @@ async def db_session():
             or name in ("budget_activities", "budgets")
             or name in ("insight_runs", "parameters")
             or name == "odata_views"
+            or name.startswith("schema_") or name.startswith("catalog_")
         ]
         await conn.run_sync(lambda c: Base.metadata.create_all(c, tables=wanted))
     SessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)

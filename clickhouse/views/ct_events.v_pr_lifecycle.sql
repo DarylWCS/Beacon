@@ -1,3 +1,7 @@
+-- DESIGN OF RECORD (2026-10-19): the objects in this file are also in clickhouse/schema/,
+-- one file per object, which the schema manager (ct-config -> Schema) checks every server
+-- against. Change both until the numbered steps become wrappers (schema manager plan, Phase 4).
+
 -- Planned-receipt lifecycle: a composite entity stitched from three event types.
 -- Keyed by (company, warehouse, PR). Field names are the event types' fields as
 -- ct-writer slugs them (PR Booked: cpy_cd/warehouse/pr; PR Arrived and Pallet

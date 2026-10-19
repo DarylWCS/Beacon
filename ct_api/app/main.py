@@ -12,7 +12,7 @@ from app.api.routes import (
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups, insight,
     values, connections, settings, api_clients, api_datasets, reports, tenants, budgets,
-    parameters, odata,
+    parameters, odata, schema,
 )
 
 
@@ -301,9 +301,24 @@ async def lifespan(app: FastAPI):
     from app.tenant_check import RUN_AT, nightly_loop
     from app.clickhouse import ch_query
     nightly = asyncio.create_task(nightly_loop(async_session, ch_query)) if RUN_AT else None
+
+    # The schema manager's registry (app/schema/registry.py), from clickhouse/schema/ and
+    # the configuration, then its nightly check of every target at CT_SCHEMA_CHECK_AT
+    # ("" turns it off). Postgres only here; the check itself talks to ClickHouse.
+    from app.schema import check as schema_check, registry as schema_registry
+    from app.schema.targets import client_for as schema_client_for
+
+    async def _schema_registry():
+        async with async_session() as session:
+            await schema_registry.sync(session)
+    await _bounded_startup_step("schema registry sync", _schema_registry())
+    schema_nightly = (asyncio.create_task(schema_check.nightly_loop(async_session, schema_client_for))
+                      if schema_check.RUN_AT else None)
     yield
     if nightly:
         nightly.cancel()
+    if schema_nightly:
+        schema_nightly.cancel()
     await engine.dispose()
     await close_connector()
 
@@ -346,6 +361,7 @@ app.include_router(budgets.router, prefix="/api/v1")
 app.include_router(budgets.activities_router, prefix="/api/v1")
 app.include_router(parameters.router, prefix="/api/v1")
 app.include_router(odata.router, prefix="/api/v1")
+app.include_router(schema.router, prefix="/api/v1")
 
 
 @app.get("/health")

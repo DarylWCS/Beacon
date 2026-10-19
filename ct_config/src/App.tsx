@@ -37,6 +37,10 @@ import { ApiClientCreatePage } from './pages/apiClients/ApiClientCreatePage';
 import { ApiClientEditPage } from './pages/apiClients/ApiClientEditPage';
 import { OdataViewsPage } from './pages/odata/OdataViewsPage';
 import { PipelineOverviewPage } from './pages/PipelineOverviewPage';
+import { SchemaOverviewPage } from './pages/schema/SchemaOverviewPage';
+import { SchemaObjectsPage } from './pages/schema/SchemaObjectsPage';
+import { SchemaObjectPage } from './pages/schema/SchemaObjectPage';
+import { SchemaTargetsPage } from './pages/schema/SchemaTargetsPage';
 
 export default function App() {
   return (
@@ -78,6 +82,10 @@ export default function App() {
           <Route path="api-clients" element={<ApiClientListPage />} />
           <Route path="api-clients/new" element={<ApiClientCreatePage />} />
           <Route path="api-clients/:id" element={<ApiClientEditPage />} />
+          <Route path="schema" element={<SchemaOverviewPage />} />
+          <Route path="schema/objects" element={<SchemaObjectsPage />} />
+          <Route path="schema/objects/:id" element={<SchemaObjectPage />} />
+          <Route path="schema/targets" element={<SchemaTargetsPage />} />
           <Route path="odata-views" element={<OdataViewsPage />} />
           <Route path="pipeline" element={<PipelineOverviewPage />} />
         </Route>

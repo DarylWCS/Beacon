@@ -470,7 +470,9 @@ services:
       context: ./ct_odata
       dockerfile: Dockerfile
     ports:
-      - "8004:8004"
+      # localhost only: outside callers come through ct-api-proxy, which sets the
+      # X-Forwarded-* headers ct-odata trusts (ODATA_TRUST_PROXY)
+      - "127.0.0.1:8004:8004"
     depends_on:
       ct-api:
         condition: service_healthy
@@ -494,8 +496,30 @@ services:
       CLICKHOUSE_SECURE: "false"
     restart: unless-stopped
 
+  # Public HTTPS front door of the external APIs, independent of Beacon (OData spec
+  # D11): /odata/v1 -> ct-odata, /v1 -> ct-query, nothing else. See ct_api_proxy/README.md.
+  ct-api-proxy:
+    image: caddy:2.8.4-alpine
+    ports:
+      - "${API_PROXY_HTTPS_PORT:-443}:443"
+      - "${API_PROXY_HTTP_PORT:-80}:80"
+    depends_on:
+      - ct-odata
+      - ct-query
+    environment:
+      API_PUBLIC_HOST: ${API_PUBLIC_HOST:-localhost}
+      API_TLS: ${API_TLS:-internal}
+    volumes:
+      - ./ct_api_proxy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./ct_api_proxy/certs:/certs:ro
+      - caddy-data:/data
+    restart: unless-stopped
+
 volumes:
   redis-data:
+  # ct-api-proxy: Let's Encrypt certificates and Caddy's local CA. Keep it: losing it
+  # means new certificates (and, locally, re-trusting a new CA).
+  caddy-data:
   # ct-csv-feed scratch space (CSV_WORK_DIR). Not a bind mount: container-local disk is
   # many times faster than the Windows bind mount. Safe to delete; rebuilt from the CSVs.
   ct-csv-work:

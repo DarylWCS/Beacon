@@ -161,10 +161,10 @@
 
 **Files:** `ct_api_proxy/{Caddyfile,README.md}`, `docker-compose.yml`, `.env.example` if present.
 
-- [ ] Caddyfile: site `{$API_PUBLIC_HOST}`; `handle /odata/v1*` → `reverse_proxy ct-odata:8004`; `handle /v1/*` → `reverse_proxy ct-query:8003`; `handle` → 404; `header_up X-Forwarded-*` (Caddy sets them by default — confirm); TLS: automatic when public, `tls /certs/cert.pem /certs/key.pem` when `API_TLS_MODE=files` (README shows both).
-- [ ] Compose `ct-api-proxy` (`caddy:2.8-alpine`, ports `443:443`, `80:80`, volume `caddy-data`, `./ct_api_proxy/Caddyfile` mounted read-only, optional `./ct_api_proxy/certs`); local default `API_PUBLIC_HOST=localhost` (Caddy's internal CA).
-- [ ] ct-odata trusts `X-Forwarded-For` only from the proxy's network address (compose network) — simplest: trust when `ODATA_TRUST_PROXY=true`.
-- [ ] Check locally: `curl -k https://localhost/odata/v1/` → 401 with `WWW-Authenticate`; `/healthz` → 404 through the proxy.
+- [x] Caddyfile: site `{$API_PUBLIC_HOST}`; `handle /odata/v1*` → `reverse_proxy ct-odata:8004`; `handle /v1/*` → `reverse_proxy ct-query:8003`; `handle` → 404; `header_up X-Forwarded-*` (Caddy sets them by default — confirm); TLS: automatic when public, `tls /certs/cert.pem /certs/key.pem` when `API_TLS_MODE=files` (README shows both).
+- [x] Compose `ct-api-proxy` (`caddy:2.8-alpine`, ports `443:443`, `80:80`, volume `caddy-data`, `./ct_api_proxy/Caddyfile` mounted read-only, optional `./ct_api_proxy/certs`); local default `API_PUBLIC_HOST=localhost` (Caddy's internal CA).
+- [x] ct-odata trusts `X-Forwarded-For` only from the proxy's network address (compose network) — simplest: trust when `ODATA_TRUST_PROXY=true`.
+- [x] Check locally: `curl -k https://localhost/odata/v1/` → 401 with `WWW-Authenticate`; `/healthz` → 404 through the proxy.
 
 ## Task 10 — nightly check, docs, Power BI template, live checks
 
@@ -235,3 +235,11 @@
 - The list shows the address once above the table and a "Copy Power BI connection" link on each live client with an OData scope; the copied M has a `kv_your_measure` placeholder (the measure is the user's choice).
 - The OData views page sits in the sidebar after Replication as "OData Views" (the sidebar is flat). It filters by kind / state / name, edits a row in place (date column picked from the view's date-typed columns, read from ClickHouse only while editing), lists views not set up yet, and "Add new rv_ views" runs the insert-only seed.
 - Checked with `npm run build`, `npm run lint` (no new warnings) and headless-Edge screenshots of API Clients, the edit page, Connections and OData Views against the running stack.
+
+**Task 9 (2026-10-19)**
+
+- One setting picks the certificate: `API_TLS` = `internal` (Caddy's local CA, default), an e-mail (Let's Encrypt) or `/certs/cert.pem /certs/key.pem` (mounted from `ct_api_proxy/certs/`, contents gitignored). Host ports default to 443/80, overridable (`API_PROXY_HTTPS_PORT` / `API_PROXY_HTTP_PORT`). Image pinned to `caddy:2.8.4-alpine`; `admin off`; `Server` header removed; HSTS and `nosniff` added; 1 MB request-body cap.
+- **ct-odata is published on `127.0.0.1:8004` only** (was `0.0.0.0`): it trusts `X-Forwarded-*`, so outside callers must come through the proxy. Caddy replaces a client's own `X-Forwarded-For` (client not a trusted proxy): a forged `6.6.6.6` was recorded as the real address.
+- `.env.example` gained `API_PUBLIC_HOST`, `API_TLS`, `ODATA_PUBLIC_URL`, `ODATA_TOKEN_SECRET`; `ct_api_proxy/README.md` has the settings, the three certificate routes, how to trust the local CA on Windows (`certutil -addstore -user Root`) and checks.
+- ct-query is reachable through the proxy (`/v1/*`) but still audits the proxy's address as `source_ip`: it does not read `X-Forwarded-For` (unchanged, as the spec says).
+- **Live (local, `API_TLS=internal`):** `https://localhost/odata/v1/` 401 with the Basic realm, `OData-Version`, HSTS; `/healthz` and `/api/v1/...` 404; `http://` 308 to `https://`; `/v1/datasets` reaches ct-query (401); signed in, 81 sets, `@odata.context` and `nextLink` on `https://localhost/odata/v1`; audit rows (Cloud `ct_master.api_audit_log`) carry client, `basic`, endpoint, status, rows, SQL and the real source address.

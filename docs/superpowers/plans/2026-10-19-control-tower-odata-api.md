@@ -116,13 +116,13 @@
 
 **Files:** `ct_odata/catalog.py`, `ct_odata/edm.py`, `ct_odata/tests/{test_catalog.py,test_edm.py,fixtures/columns.json,fixtures/expected_metadata.xml}`.
 
-- [ ] Read `system.columns` (spec query, `tenant_db`), `kv__catalog` (`measure_id, display_name, definition`), `system.tables.sorting_key` for `ct_master.%_current`; join with settings. Refresh every `CATALOG_REFRESH_INTERVAL_S`; failures keep the last good catalogue.
-- [ ] Type mapping per spec table (including `LowCardinality(Nullable(T))`, `DateTime64(n, 'tz')`, `Decimal(p,s)` / `Decimal32(s)` forms); unsupported columns dropped and logged once per refresh.
-- [ ] Groups and kinds: `kv_*` and `kv__*` → measures; `dv_`/`rv_` only with an enabled `odata_views` row, kind from the row.
-- [ ] Keys per spec; key column missing, nullable or dropped → set skipped with a reason (`skipped` list).
-- [ ] `edm.py`: service document JSON and CSDL XML filtered by scopes; annotations (Core.Description, FilterFunctions, Sort/Top/Skip/Count, FilterRestrictions.RequiredProperties on fact/detail sets). Description of `kv_` `bucket`: "local wall-clock, not UTC".
-- [ ] Routes `GET /odata/v1/` and `GET /odata/v1/$metadata`.
-- [ ] Tests: snapshot of the fixture to `expected_metadata.xml`; one test per type-map row; dropped column; nullable key; missing `odata_views` row hides a `dv_`; `kv_` key with and without `warehouse_key`/`distinct_key`; scope filtering of both documents.
+- [x] Read `system.columns` (spec query, `tenant_db`), `kv__catalog` (`measure_id, display_name, definition`), `system.tables.sorting_key` for `ct_master.%_current`; join with settings. Refresh every `CATALOG_REFRESH_INTERVAL_S`; failures keep the last good catalogue.
+- [x] Type mapping per spec table (including `LowCardinality(Nullable(T))`, `DateTime64(n, 'tz')`, `Decimal(p,s)` / `Decimal32(s)` forms); unsupported columns dropped and logged once per refresh.
+- [x] Groups and kinds: `kv_*` and `kv__*` → measures; `dv_`/`rv_` only with an enabled `odata_views` row, kind from the row.
+- [x] Keys per spec; key column missing, nullable or dropped → set skipped with a reason (`skipped` list).
+- [x] `edm.py`: service document JSON and CSDL XML filtered by scopes; annotations (Core.Description, FilterFunctions, Sort/Top/Skip/Count, FilterRestrictions.RequiredProperties on fact/detail sets). Description of `kv_` `bucket`: "local wall-clock, not UTC".
+- [x] Routes `GET /odata/v1/` and `GET /odata/v1/$metadata`.
+- [x] Tests: snapshot of the fixture to `expected_metadata.xml`; one test per type-map row; dropped column; nullable key; missing `odata_views` row hides a `dv_`; `kv_` key with and without `warehouse_key`/`distinct_key`; scope filtering of both documents.
 
 ## Task 6 — reading entity sets, paging, `$count`, tenant guard
 
@@ -202,3 +202,10 @@
 - Basic with a good key but another client's user name is refused. Scopes: `odata:measures` alone is also accepted for dimensions, in case a client row predates ct-api's auto-add.
 - Started locally against Cloud: data target `ct_odata_reader`, audit target the query connection (`default`, `ct_master`), tenant 1, `page_size_ok: true`. The OData connection was saved with Secure unticked; it still uses TLS (clickhouse-connect picks https on 8443), but should be ticked.
 - Local env: `ct_odata/.venv` (gitignored), `pip install -r requirements.txt`, `python -m pytest` from `ct_odata/`.
+
+**Task 5 (2026-10-19)**
+
+- Checked on Cloud first: all 120 `rv_` views carry their `_current` sorting-key columns under the same names, none nullable, no expressions; every column type in `ct_reporting` (String, Int/UInt, Date, Decimal, Float, DateTime, DateTime64(3,'UTC'), LowCardinality, Nullable) is in the mapping, so nothing is dropped today.
+- The metadata test parses the XML and asserts structure, keys, facets and annotations, instead of comparing with a stored `expected_metadata.xml` (a whole-file snapshot would break on every harmless reordering).
+- `/healthz` `odata` also reports `dropped_columns` and `catalog_error`. Before the first catalogue load the service document and `$metadata` answer 503 `unavailable`.
+- Live (local ct-odata against Cloud, test client `odata-dev` with measures + detail:*): 81 sets (40 `kv_` incl. the 3 support views, 26 `dv_`, 15 `rv_`), none skipped; `$metadata` 217 KB.

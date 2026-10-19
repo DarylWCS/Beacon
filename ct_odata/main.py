@@ -10,14 +10,14 @@ import json
 import logging
 import time
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from config import Config
 from errors import STATUS_CODES, ODataError
-from urls import SERVICE_PATH, client_ip
+from urls import SERVICE_PATH, client_ip, service_root
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +131,27 @@ def create_app(cfg: Config, registry=None, settings=None, catalog=None, ch=None,
             },
         }
 
+    from auth import can_see, get_client
+    from edm import metadata_xml, service_document
+
+    def visible_sets(ctx):
+        """The sets this client may see, in name order (spec "Scopes")."""
+        model = catalog.model(ctx.tenant_db) if catalog else None
+        if model is None:
+            raise ODataError(503, "unavailable",
+                             "the catalogue has not loaded yet; try again in a minute")
+        return [s for _, s in sorted(model.sets.items()) if can_see(ctx, s.name, s.group)]
+
+    @app.get(SERVICE_PATH)
+    @app.get(SERVICE_PATH + "/")
+    def service_doc(request: Request, ctx=Depends(get_client)):
+        return JSONResponse(service_document(service_root(request, cfg), visible_sets(ctx)),
+                            headers={"Content-Type": "application/json;odata.metadata=minimal"})
+
+    @app.get(SERVICE_PATH + "/$metadata")
+    def metadata(ctx=Depends(get_client)):
+        return Response(metadata_xml(visible_sets(ctx)), media_type="application/xml")
+
     return app
 
 
@@ -139,6 +160,7 @@ def run() -> None:
                         format="%(asctime)s %(levelname)s %(name)s %(message)s")
     cfg = Config()
     from audit import AuditBuffer
+    from catalog import ReportingCatalog
     from chclient import ChClient
     from registry import ClientRegistry
     from settings import Settings
@@ -149,11 +171,13 @@ def run() -> None:
     registry = ClientRegistry(cfg)
     settings = Settings(cfg, data_ch)
     audit = AuditBuffer(cfg, audit_ch)
+    catalog = ReportingCatalog(cfg, data_ch, settings, registry)
     registry.start()
     settings.start()
     audit.start()
+    catalog.start()
 
-    app = create_app(cfg, registry=registry, settings=settings, ch=data_ch,
+    app = create_app(cfg, registry=registry, settings=settings, catalog=catalog, ch=data_ch,
                      audit_ch=audit_ch, audit=audit)
 
     import uvicorn

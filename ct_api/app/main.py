@@ -12,7 +12,7 @@ from app.api.routes import (
     atlas_boards, atlas_alerts, atlas_prefs, atlas_assistant, atlas_assistant_stream,
     atlas_groups, insight,
     values, connections, settings, api_clients, api_datasets, reports, tenants, budgets,
-    parameters,
+    parameters, odata,
 )
 
 
@@ -218,6 +218,14 @@ async def lifespan(app: FastAPI):
         logging.getLogger("ct_api").exception("report seed failed (non-fatal)")
 
     try:
+        from app.odata.seed import seed_dimension_views
+        async with async_session() as session:
+            await seed_dimension_views(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("OData view seed failed (non-fatal)")
+
+    try:
         from app.budgets.seed import seed_budget_activities
         async with async_session() as session:
             await seed_budget_activities(session)
@@ -279,6 +287,16 @@ async def lifespan(app: FastAPI):
             await sync_tenant_readers(session, ch_admin)
     await _bounded_startup_step("tenant reader sync", _sync_readers())
 
+    # rv_ rows for ct-odata need ClickHouse, so they are seeded once it is resolved;
+    # insert-only, so this only adds views that are new since the last start.
+    from app.odata.seed import seed_detail_views
+
+    async def _odata_detail():
+        from app.clickhouse import ch_query as _ch_query
+        async with async_session() as session:
+            await seed_detail_views(session, _ch_query)
+    await _bounded_startup_step("OData detail view seed", _odata_detail())
+
     # Nightly tenant isolation check (app/tenant_check.py); CT_TENANT_CHECK_AT="" turns it off.
     from app.tenant_check import RUN_AT, nightly_loop
     from app.clickhouse import ch_query
@@ -327,6 +345,7 @@ app.include_router(tenants.router, prefix="/api/v1")
 app.include_router(budgets.router, prefix="/api/v1")
 app.include_router(budgets.activities_router, prefix="/api/v1")
 app.include_router(parameters.router, prefix="/api/v1")
+app.include_router(odata.router, prefix="/api/v1")
 
 
 @app.get("/health")

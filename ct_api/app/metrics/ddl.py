@@ -217,6 +217,18 @@ def _has_warehouse_key(spec: MeasureSpec) -> bool:
     return all(p in names for p in WAREHOUSE_PARTS)
 
 
+def group_columns(breakdowns, acc_type: str) -> list[str]:
+    """The kv_ view's GROUP BY: one row per these columns. ct-odata takes its entity key
+    from here (less bucket_date, which bucket determines), so the two cannot drift."""
+    names = [b.as_ for b in breakdowns]
+    group = ["tenant_id", "company_code", "bucket", "bucket_date", *names]
+    if all(p in names for p in WAREHOUSE_PARTS):
+        group.append("warehouse_key")
+    if acc_type == "DISTINCT":
+        group.append("distinct_key")
+    return group
+
+
 def _check(spec: MeasureSpec, sources: list[tuple[str, dict[str, str]]]) -> None:
     for name in [spec.time_column, spec.value_column or "", *(b.field for b in spec.breakdowns)]:
         if name and not _IDENT_RE.match(name):
@@ -295,15 +307,12 @@ def build_select(spec: MeasureSpec, columns: dict[str, dict[str, str]]) -> str:
 
     outer = ["_tn AS tenant_id", "_co AS company_code", "_b AS bucket", "toDate(_b) AS bucket_date"]
     outer += [f"_k{i} AS {b.as_}" for i, b in enumerate(spec.breakdowns)]
-    group = ["tenant_id", "company_code", "bucket", "bucket_date"] + [b.as_ for b in spec.breakdowns]
     if _has_warehouse_key(spec):
         idx = {b.as_: i for i, b in enumerate(spec.breakdowns)}
         f, w = (idx[p] for p in WAREHOUSE_PARTS)
         outer.append(f"concat(_co, '|', toString(_k{f}), '|', toString(_k{w})) AS warehouse_key")
-        group.append("warehouse_key")
     outer += _value_columns(spec.type)
-    if spec.type == "DISTINCT":
-        group.append("distinct_key")
+    group = group_columns(spec.breakdowns, spec.type)
 
     return ("SELECT\n    " + ",\n    ".join(outer) +
             f"\nFROM (\n        {inner}\n)\nGROUP BY " + ", ".join(group))

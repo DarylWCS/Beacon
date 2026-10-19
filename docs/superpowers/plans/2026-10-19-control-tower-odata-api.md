@@ -33,7 +33,7 @@
 | P6 | Skiptoken secret `ODATA_TOKEN_SECRET` from `.env`; if unset, ct-odata generates one at start and logs a warning (tokens then die on restart, which only costs a client one refresh). |
 | P7 | Audit `auth_method` is `basic` or `api_key`; ct-odata's middleware audits every path under `/odata/v1/`. |
 
-### Seed: `dv_` rows (P3, keys verified in Task 2)
+### Seed: `dv_` rows (P3; keys as proposed — Task 2 corrected nine, see Deviations; `app/odata/seed.py` is the source of truth)
 
 | View | Kind | Date column | Key columns (proposed) |
 |---|---|---|---|
@@ -82,15 +82,15 @@
 
 **Files:** `ct_api/app/models/odata_view.py`, `ct_api/app/models/app_setting.py`, `ct_api/app/api/routes/settings.py`, `ct_api/app/api/routes/connections.py`, new `ct_api/app/odata/{__init__,seed,tenant,check}.py`, new `ct_api/app/api/routes/odata.py`, `ct_api/app/main.py`, `ct_api/app/schemas/odata.py`, tests `test_odata_views_api.py`, `test_odata_resolved.py`, `test_odata_check.py`, `test_connections_resolved.py`.
 
-- [ ] Model `OdataView`: `view` (PK, String(200)), `kind` (`dimension|fact|detail`), `date_column` (nullable), `key_columns` (JSON, nullable), `enabled` (bool), timestamps. Schema rule: `fact`/`detail` need `date_column`; `dimension` must not have one; `dv_` (other than `dv_calendar`) needs `key_columns`; `rv_` must be `detail`.
-- [ ] `ODATA_CH_KEY = "odata_clickhouse_connection_id"`; `GET`/`PUT /api/v1/settings/odata-clickhouse-connection` as the query one; the delete-in-use check in `connections.py:173` includes it; `GET /api/v1/connections/for-odata/resolved` (internal, 404 when unset, no fallback).
-- [ ] Routes `/api/v1/odata/views`: list, get, put (upsert), delete; `GET /views/candidates` (rv_/dv_ views in `ct_reporting` with their date-typed columns, read with the designated event connection as other reporting reads do); `POST /views/seed-detail` (P3).
-- [ ] `app/odata/seed.py`: the `dv_` table above, insert-only at startup (non-fatal, like `seed_reports`), then `seed-detail` best-effort.
-- [ ] **Verify the `dv_` keys on Cloud** (P4) with the ClickHouse MCP or `scripts/` one-off: for each row `SELECT count(), uniqExact(tuple(<keys>)) FROM ct_reporting.<view>` plus `system.columns` for nullability. Fix the seed; record changes in "Deviations".
-- [ ] `app/odata/tenant.py`: `tenant_of(db, clickhouse_user) -> (tenant_id | None, problem | None)` — service users and unregistered users give a problem string.
-- [ ] `GET /api/v1/odata/resolved` (internal): `clickhouse_user`, `tenant_id`, `tenant_problem`, `views` (all rows), `measures` (each enabled measure: id, breakdowns as the `kv_` view names them, `warehouse_key`, `distinct_key` flags — taken from the same function `ddl.py` uses to build the view, so they cannot drift).
-- [ ] `POST /api/v1/odata/check` (internal): body `{ok, problems: [...], checked_at}`; raises or clears Beacon alert `odata-catalog-check` with the `tenant_check.py` pattern (seed starter alerts first; sev `med`, `high` when the tenant is unset).
-- [ ] Tests: CRUD validation rules, candidates with a fake ClickHouse, seed idempotent (a second run changes nothing, an edited row is kept), resolved (tenant found / no connection / `default` / unregistered), measures' breakdowns match `ddl` for a fixture measure, check raises then clears.
+- [x] Model `OdataView`: `view` (PK, String(200)), `kind` (`dimension|fact|detail`), `date_column` (nullable), `key_columns` (JSON, nullable), `enabled` (bool), timestamps. Schema rule: `fact`/`detail` need `date_column`; `dimension` must not have one; `dv_` (other than `dv_calendar`) needs `key_columns`; `rv_` must be `detail`.
+- [x] `ODATA_CH_KEY = "odata_clickhouse_connection_id"`; `GET`/`PUT /api/v1/settings/odata-clickhouse-connection` as the query one; the delete-in-use check in `connections.py:173` includes it; `GET /api/v1/connections/for-odata/resolved` (internal, 404 when unset, no fallback).
+- [x] Routes `/api/v1/odata/views`: list, get, put (upsert), delete; `GET /views/candidates` (rv_/dv_ views in `ct_reporting` with their date-typed columns, read with the designated event connection as other reporting reads do); `POST /views/seed-detail` (P3).
+- [x] `app/odata/seed.py`: the `dv_` table above, insert-only at startup (non-fatal, like `seed_reports`), then `seed-detail` best-effort.
+- [x] **Verify the `dv_` keys on Cloud** (P4) with the ClickHouse MCP or `scripts/` one-off: for each row `SELECT count(), uniqExact(tuple(<keys>)) FROM ct_reporting.<view>` plus `system.columns` for nullability. Fix the seed; record changes in "Deviations".
+- [x] `app/odata/tenant.py`: `tenant_of(db, clickhouse_user) -> (tenant_id | None, problem | None)` — service users and unregistered users give a problem string.
+- [x] `GET /api/v1/odata/resolved` (internal): `clickhouse_user`, `tenant_id`, `tenant_problem`, `views` (all rows), `measures` (each enabled measure: id, breakdowns as the `kv_` view names them, `warehouse_key`, `distinct_key` flags — taken from the same function `ddl.py` uses to build the view, so they cannot drift).
+- [x] `POST /api/v1/odata/check` (internal): body `{ok, problems: [...], checked_at}`; raises or clears Beacon alert `odata-catalog-check` with the `tenant_check.py` pattern (seed starter alerts first; sev `med`, `high` when the tenant is unset).
+- [x] Tests: CRUD validation rules, candidates with a fake ClickHouse, seed idempotent (a second run changes nothing, an edited row is kept), resolved (tenant found / no connection / `default` / unregistered), measures' breakdowns match `ddl` for a fixture measure, check raises then clears.
 
 ## Task 3 — ClickHouse user and grants
 
@@ -181,4 +181,10 @@
 
 ## Deviations
 
-(Filled in while building.)
+**Task 2 (2026-10-19)**
+
+- **Keys checked on Cloud** (`count()` against `uniqExact(key)`, nullability from `system.columns`). Corrected: `dv_customer`, `dv_vendor`, `dv_trader`, `dv_open_assignment`, `dv_assignment`, `dv_receipt_due`, `dv_labour_session`, `dv_movement`, `dv_receipt_line` now carry `warehouse_code` (and `company_code`, `facility_code`) in the key; `dv_pallet_position` and `dv_inventory_position` add `company_code, facility_code, warehouse_code`; `dv_shipment_due` keys on `plan_shipment`, not `shipment_no`. Every seeded key is now unique on Cloud.
+- **`dv_assignment_line` repeats rows** (13.5 M rows, 6.9 M distinct). Its `LEFT JOIN ct_master.v_item_pack` joins on company, owner, item and pack but not `item_facl` / `item_whse`, and `item_pack_current` is keyed per warehouse, so each line appears once per warehouse. Seeded **disabled**. This also inflates any measure on `dv_assignment_line`; it is a step-40 fix outside this PR, raised with the user.
+- **`rv_` window column**: `maint_date` is also excluded (84 of 118 `rv_` views have no other date column). The seed enables only views with exactly one other date column; the rest are disabled for an admin to finish.
+- **`/odata/resolved`** sends each measure's `key_columns` (from the new `ddl.group_columns`, which `build_select` now uses for its GROUP BY, less `bucket_date`) instead of breakdown flags, and adds `tenant_tz` for ct-odata's check scheduler. `GET /odata/check` returns the last result.
+- A disabled `fact`/`detail` row may have no date column (an enabled one must).

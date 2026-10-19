@@ -5,13 +5,17 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
-from app.models.app_setting import AppSetting, CDC_SOURCE_KEY, EVENT_CH_KEY, QUERY_CH_KEY
+from app.models.app_setting import (
+    AppSetting, CDC_SOURCE_KEY, EVENT_CH_KEY, ODATA_CH_KEY, QUERY_CH_KEY,
+)
 from app.models.connection import Connection
 from app.schemas.app_setting import (
     CdcSourceConnectionResponse,
     CdcSourceConnectionUpdate,
     EventClickhouseConnectionResponse,
     EventClickhouseConnectionUpdate,
+    OdataClickhouseConnectionResponse,
+    OdataClickhouseConnectionUpdate,
     QueryClickhouseConnectionResponse,
     QueryClickhouseConnectionUpdate,
     TenantTimezoneResponse,
@@ -112,6 +116,44 @@ async def set_query_clickhouse_connection(
     # No refresh push here: ct-query resolves its connection at its own startup.
     current = await _current(db, QUERY_CH_KEY)
     return QueryClickhouseConnectionResponse(**current.model_dump())
+
+
+@router.get("/odata-clickhouse-connection", response_model=OdataClickhouseConnectionResponse)
+async def get_odata_clickhouse_connection(db: AsyncSession = Depends(get_db)):
+    current = await _current(db, ODATA_CH_KEY)
+    return OdataClickhouseConnectionResponse(**current.model_dump())
+
+
+@router.put("/odata-clickhouse-connection", response_model=OdataClickhouseConnectionResponse)
+async def set_odata_clickhouse_connection(
+    data: OdataClickhouseConnectionUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    """The connection ct-odata reads data with: a reader account registered to one
+    tenant (PUT /tenants/readers/{user}). ct-odata reports the tenant problem if not."""
+    if data.connection_id:
+        conn = (await db.execute(
+            select(Connection).where(Connection.id == data.connection_id)
+        )).scalar_one_or_none()
+        if not conn:
+            raise HTTPException(422, "connection_id does not exist")
+        if not conn.enabled:
+            raise HTTPException(422, "connection is disabled")
+        if conn.conn_type != "clickhouse":
+            raise HTTPException(422, "connection is not a clickhouse connection")
+
+    row = (await db.execute(
+        select(AppSetting).where(AppSetting.key == ODATA_CH_KEY)
+    )).scalar_one_or_none()
+    if row is None:
+        db.add(AppSetting(key=ODATA_CH_KEY, value=(data.connection_id or None)))
+    else:
+        row.value = data.connection_id or None
+    await db.commit()
+
+    # No refresh push: ct-odata re-reads its settings on its own refresh loop.
+    current = await _current(db, ODATA_CH_KEY)
+    return OdataClickhouseConnectionResponse(**current.model_dump())
 
 
 @router.get("/cdc-source-connection", response_model=CdcSourceConnectionResponse)

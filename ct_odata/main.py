@@ -152,6 +152,24 @@ def create_app(cfg: Config, registry=None, settings=None, catalog=None, ch=None,
     def metadata(ctx=Depends(get_client)):
         return Response(metadata_xml(visible_sets(ctx)), media_type="application/xml")
 
+    from read import count_set, read_set
+    from tokens import TokenSigner
+    if not cfg.token_secret:
+        logger.warning("ODATA_TOKEN_SECRET is not set: $skiptoken values will not survive a restart")
+    app.state.signer = TokenSigner(cfg.token_secret)
+
+    @app.api_route(SERVICE_PATH + "/$batch", methods=["GET", "POST"])
+    def batch():
+        raise ODataError(501, "not_implemented", "$batch is not supported by this service")
+
+    @app.get(SERVICE_PATH + "/{segment}")
+    def entity_set(segment: str, request: Request, ctx=Depends(get_client)):
+        return read_set(request, segment, ctx)
+
+    @app.get(SERVICE_PATH + "/{segment}/$count")
+    def entity_count(segment: str, request: Request, ctx=Depends(get_client)):
+        return count_set(request, segment, ctx)
+
     return app
 
 

@@ -13,21 +13,21 @@ from tests.fakes import KEY, FakeRegistry, basic, client_row
 def app_with_probe(*rows):
     app = create_app(Config(), registry=FakeRegistry(*rows))
 
-    @app.get("/odata/v1/_probe")
+    @app.get("/odata/v1/_probe/me")
     def probe(ctx=Depends(get_client)):
         return {"name": ctx.name, "auth": ctx.auth_method, "page": ctx.odata_page_size}
     return TestClient(app)
 
 
 def test_basic_good_key():
-    r = app_with_probe(client_row()).get("/odata/v1/_probe", headers=basic("powerbi", KEY))
+    r = app_with_probe(client_row()).get("/odata/v1/_probe/me", headers=basic("powerbi", KEY))
     assert r.status_code == 200
     assert r.json() == {"name": "powerbi", "auth": "basic", "page": 10_000}
     assert r.headers["OData-Version"] == "4.0"
 
 
 def test_x_api_key_still_works():
-    r = app_with_probe(client_row()).get("/odata/v1/_probe", headers={"X-API-Key": KEY})
+    r = app_with_probe(client_row()).get("/odata/v1/_probe/me", headers={"X-API-Key": KEY})
     assert r.status_code == 200 and r.json()["auth"] == "api_key"
 
 
@@ -39,7 +39,7 @@ def test_x_api_key_still_works():
     basic("powerbi", ""),                                   # no password
 ])
 def test_unauthenticated_asks_for_basic(headers):
-    r = app_with_probe(client_row()).get("/odata/v1/_probe", headers=headers)
+    r = app_with_probe(client_row()).get("/odata/v1/_probe/me", headers=headers)
     assert r.status_code == 401
     assert r.headers["WWW-Authenticate"].startswith('Basic realm="Control Tower"')
     assert r.headers["OData-Version"] == "4.0"
@@ -48,7 +48,7 @@ def test_unauthenticated_asks_for_basic(headers):
 
 def test_rate_limit_is_an_odata_429():
     c = app_with_probe(client_row(rate_limit_per_min=2))
-    codes = [c.get("/odata/v1/_probe", headers=basic("powerbi", KEY)).status_code for _ in range(3)]
+    codes = [c.get("/odata/v1/_probe/me", headers=basic("powerbi", KEY)).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
 
 

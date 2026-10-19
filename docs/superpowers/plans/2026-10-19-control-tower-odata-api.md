@@ -128,15 +128,15 @@
 
 **Files:** `ct_odata/query.py`, `ct_odata/tokens.py`, `ct_odata/main.py`, `ct_odata/tests/{test_query.py,test_paging.py,test_tenant.py}`.
 
-- [ ] Parse system query options; reject `$expand`, `$search`, `$apply`, `$batch`, non-JSON `$format`, key segments (`/set(…)`) with 501; POST/PUT/PATCH/DELETE 405; unknown set 404; out-of-scope 403.
-- [ ] Build SQL: `SELECT <cols> FROM <tenant_db>.<view> WHERE <tenant guard> AND (<filter>) [AND <keyset>] ORDER BY <ordering> LIMIT n+1 [OFFSET skip]`. Ordering = `$orderby` + remaining key columns; nullable columns as `isNull(c), c` with `NULLS LAST`. Keyset as the expanded OR chain with null-safe equality (`isNotDistinctFrom`).
-- [ ] Page size = min(`Prefer: odata.maxpagesize`, client `odata_page_size`); `$top` above it continues through `nextLink` with the remaining count in the token.
-- [ ] `tokens.py`: HMAC-SHA256 over `{set, normalised options, last values, remaining top}`; base64url; tamper or option mismatch → 400 `bad_token`.
-- [ ] Row encoding: `Edm.DateTimeOffset` as `YYYY-MM-DDTHH:MM:SS[.fff]Z`, `Edm.Date` ISO, decimals as JSON numbers with `IEEE754Compatible=true` honoured (strings) when the client asks, `Int64`/`Decimal(20,0)` likewise; `@odata.context`, `@odata.nextLink`, `@odata.count`.
-- [ ] `/{set}/$count` and `$count=true`: `SELECT count()` with the same WHERE.
-- [ ] `tenant_problem` set → 503 `tenant_unset` on every data call (service document and `$metadata` still answer).
-- [ ] `request.state.audit_query` / `audit_rows` set.
-- [ ] Tests: SQL and binds for a matrix of options; nextLink issued/consumed/absent on last page; tamper and replay rejected; a fixture with NULLs in an ordered column pages without loss or repeats (in-memory fake that evaluates the generated ORDER/keyset is too much — instead assert the generated chain and run one integration check in Task 10); `$count` equals rows; guard present on `tenant_id` sets and absent on `dv_calendar`; 503 path.
+- [x] Parse system query options; reject `$expand`, `$search`, `$apply`, `$batch`, non-JSON `$format`, key segments (`/set(…)`) with 501; POST/PUT/PATCH/DELETE 405; unknown set 404; out-of-scope 403.
+- [x] Build SQL: `SELECT <cols> FROM <tenant_db>.<view> WHERE <tenant guard> AND (<filter>) [AND <keyset>] ORDER BY <ordering> LIMIT n+1 [OFFSET skip]`. Ordering = `$orderby` + remaining key columns; nullable columns as `isNull(c), c` with `NULLS LAST`. Keyset as the expanded OR chain with null-safe equality (`isNotDistinctFrom`).
+- [x] Page size = min(`Prefer: odata.maxpagesize`, client `odata_page_size`); `$top` above it continues through `nextLink` with the remaining count in the token.
+- [x] `tokens.py`: HMAC-SHA256 over `{set, normalised options, last values, remaining top}`; base64url; tamper or option mismatch → 400 `bad_token`.
+- [x] Row encoding: `Edm.DateTimeOffset` as `YYYY-MM-DDTHH:MM:SS[.fff]Z`, `Edm.Date` ISO, decimals as JSON numbers with `IEEE754Compatible=true` honoured (strings) when the client asks, `Int64`/`Decimal(20,0)` likewise; `@odata.context`, `@odata.nextLink`, `@odata.count`.
+- [x] `/{set}/$count` and `$count=true`: `SELECT count()` with the same WHERE.
+- [x] `tenant_problem` set → 503 `tenant_unset` on every data call (service document and `$metadata` still answer).
+- [x] `request.state.audit_query` / `audit_rows` set.
+- [x] Tests: SQL and binds for a matrix of options; nextLink issued/consumed/absent on last page; tamper and replay rejected; a fixture with NULLs in an ordered column pages without loss or repeats (in-memory fake that evaluates the generated ORDER/keyset is too much — instead assert the generated chain and run one integration check in Task 10); `$count` equals rows; guard present on `tenant_id` sets and absent on `dv_calendar`; 503 path.
 
 ## Task 7 — `$filter` parser, translator and window rule
 
@@ -209,3 +209,12 @@
 - The metadata test parses the XML and asserts structure, keys, facets and annotations, instead of comparing with a stored `expected_metadata.xml` (a whole-file snapshot would break on every harmless reordering).
 - `/healthz` `odata` also reports `dropped_columns` and `catalog_error`. Before the first catalogue load the service document and `$metadata` answer 503 `unavailable`.
 - Live (local ct-odata against Cloud, test client `odata-dev` with measures + detail:*): 81 sets (40 `kv_` incl. the 3 support views, 26 `dv_`, 15 `rv_`), none skipped; `$metadata` 217 KB.
+
+**Task 6 (2026-10-19)**
+
+- **Preview exception to the window rule (spec D8 amended).** The first Power BI test showed the navigator previews every table with `$top=100` and no filter. A request with `$top` <= 1,000 and no `$skip` needs no window (its next pages stay bounded by the `$top`); `$count` and full reads still need one.
+- **Token values are ClickHouse's own `toString(col)`** of each ordering column, selected as hidden `__k<i>` columns, and the next page compares with `CAST(value AS <column type>)`. That round-trips DateTime64, Decimal and nullable values exactly, with no Python time-zone or float handling. Computed output columns get private aliases (`__o<i>`), because an alias under the column's own name would shadow it in WHERE / ORDER BY.
+- **`Edm.DateTimeOffset` values** are rendered in SQL as `toString(col)` with `T` and `Z`: what ClickHouse shows (the column's zone, else the server's), so `kv_` buckets come out as the tenant's wall-clock (D15). Zone-less `dv_`/`rv_` DateTime columns get the same treatment.
+- `@odata.count` only on the first page; `$batch` answers 501; `/{set}/$count` returns text/plain. `$filter` answers 501 until Task 7 (`odata_filter.py` stub).
+- Request handling is in `read.py` (not `main.py`).
+- **Live (Cloud):** `kv_bookings_arrived` in 7 pages of 1,000 = 6,575 rows = `$count`; `dv_receipt_due` ordered by nullable `minutes_late desc` in 10 pages of 5,000 = 47,041 distinct rows = `$count`, sorted, 28,097 NULLs last (24 s, the view is heavy); `dv_task?$top=100` 100 rows; `dv_task` and an `rv_` set without a filter 400 `window_required` naming the column.

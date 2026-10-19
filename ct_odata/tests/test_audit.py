@@ -44,18 +44,18 @@ def test_every_odata_call_is_audited():
     cfg.trust_proxy = True
     app = create_app(cfg, registry=FakeRegistry(client_row()), audit=rec)
 
-    @app.get("/odata/v1/_probe")
+    @app.get("/odata/v1/_probe/me")
     def probe(ctx=Depends(get_client)):
         return {}
     c = TestClient(app)
-    c.get("/odata/v1/_probe?$top=5", headers={**basic("powerbi", KEY), "X-Forwarded-For": "203.0.113.9"})
-    c.get("/odata/v1/_probe")                       # unauthenticated: audited too
+    c.get("/odata/v1/_probe/me?$top=5", headers={**basic("powerbi", KEY), "X-Forwarded-For": "203.0.113.9"})
+    c.get("/odata/v1/_probe/me")                       # unauthenticated: audited too
     c.get("/healthz")                               # not under /odata/v1: not audited
     assert len(rec.rows) == 2
     ok, denied = rec.rows
     assert (ok["client_name"], ok["auth_method"], ok["status"], ok["source_ip"]) \
         == ("powerbi", "basic", 200, "203.0.113.9")
-    assert ok["endpoint"] == "/odata/v1/_probe" and '"$top": "5"' in ok["params"]
+    assert ok["endpoint"] == "/odata/v1/_probe/me" and '"$top": "5"' in ok["params"]
     assert (denied["client_name"], denied["status"]) == ("", 401)
 
 

@@ -272,10 +272,20 @@ async def build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,
     """Build or rebuild one measure and record the outcome on the row (committed).
     Then refresh the kv__ support views, unless the caller will do it once for a batch."""
     await _build_measure(db, acc, builder, ch_query, referenced)
+    if acc.build_status == "live":
+        await _record_for_schema_check(db, acc)
     if regenerate:
         from app.metrics.catalog import regenerate as regenerate_catalog
         await regenerate_catalog(db, builder)
     return acc
+
+
+async def _record_for_schema_check(db: AsyncSession, acc: Accumulator) -> None:
+    """The schema manager expects what was just built (app/schema/record.py); best effort."""
+    from app.schema import record
+    from app.schema.build import event_connection_id
+    from app.schema.registry import measure_objects
+    await record.record_quietly(db, await event_connection_id(db), [w.id for w in measure_objects(acc)])
 
 
 async def _build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,

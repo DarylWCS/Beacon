@@ -135,3 +135,42 @@ def read_all(ch, wanted_server: dict[str, set[str]]) -> list[LiveObject]:
     grantees = wanted_server.get("grant", set())
     return (read_tables(ch) + read_policies(ch) + read_grants(ch, grantees)
             + read_server_objects(ch, {k: v for k, v in wanted_server.items() if k != "grant"}))
+
+
+def read_some(ch, ids: list[str]) -> dict[str, LiveObject]:
+    """Only the named objects (registry ids), for recording a build without reading the
+    whole server."""
+    tables, policies, server = set(), set(), {}
+    for oid in ids:
+        kind, _, rest = oid.partition(":")
+        database, _, name = rest.partition(".")
+        if kind == "row_policy":
+            policies.add((database, name))
+        elif kind in ("table", "view", "materialized_view", "dictionary"):
+            tables.add((database, name))
+        elif kind == "database":
+            tables.add((database, None))
+        else:
+            server.setdefault(kind, set()).add(name)
+    out: dict[str, LiveObject] = {}
+    pairs = sorted((d, n) for d, n in tables if n)
+    if pairs:
+        rows = ch.query(
+            "SELECT database, name, engine, create_table_query FROM system.tables "
+            "WHERE (database, name) IN {p:Array(Tuple(String, String))}", {"p": pairs})
+        for database, name, engine, ddl in rows:
+            lo = LiveObject(kind_of_engine(engine), database, name, ddl)
+            out[lo.id] = lo
+    if any(n is None for _, n in tables):
+        for lo in read_tables(ch):
+            if lo.kind == "database" and (lo.database, None) in tables:
+                out[lo.id] = lo
+    if policies:
+        for lo in read_policies(ch):
+            if (lo.database, lo.name) in policies:
+                out[lo.id] = lo
+    if server:
+        grantees = server.pop("grant", set())
+        for lo in read_grants(ch, grantees) + read_server_objects(ch, server):
+            out[lo.id] = lo
+    return out

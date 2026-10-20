@@ -116,6 +116,8 @@ services:
       # and its nightly check of every target, after the tenant check; "" turns it off.
       CT_SCHEMA_ROOT: /app/clickhouse
       CT_SCHEMA_CHECK_AT: "02:45"
+      # The numbered reporting SQL files, read by bootstrap's smoke tests (app/schema/smoke.py).
+      CT_REPORTING_SCRIPTS: /app/reporting
       # Stamped on pre-aggregated rows; must match the replica writers and ct-batch.
       TENANT_ID: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
@@ -125,6 +127,7 @@ services:
       # Read-write: from Phase 2 the schema manager writes migration and object files
       # here for the developer to commit (spec decision D4).
       - ./clickhouse:/app/clickhouse
+      - ./scripts/clickhouse/reporting:/app/reporting:ro
     depends_on:
       postgres:
         condition: service_healthy

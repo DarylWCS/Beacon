@@ -85,6 +85,7 @@ export interface SchemaObjectTargetState {
 
 export interface SchemaObjectDetail extends SchemaObject {
   ddl: string | null;
+  catalogue?: ObjectCatalogue;
   targets: SchemaObjectTargetState[];
   where_used: { type: string; id: string; name: string; role: string }[];
 }
@@ -179,4 +180,45 @@ export interface SchemaMigration {
   title: string | null;
   status: ChangeStatus | null;
   applied_on: string[];
+}
+
+export interface GlossaryTerm {
+  term: string;
+  expansion: string | null;
+  definition: string;
+  see_also: string[];
+  aliases: string[];
+  verified: boolean;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+export interface CatalogDomain {
+  name: string;
+  description: string | null;
+  verified: boolean;
+  updated_by?: string | null;
+}
+
+export interface CatalogDomains {
+  domains: CatalogDomain[];
+  patterns: { pattern: string; domain: string }[];
+  hidden: string[];
+}
+
+export interface ObjectCatalogue {
+  catalogued: boolean;
+  description: string | null;
+  grain: string | null;
+  domain: string | null;
+  verified?: boolean;
+  columns: { name: string; type: string; description: string | null; verified: boolean }[];
+}
+
+export interface BootstrapResult {
+  ok: boolean;
+  steps: Record<string, { ok: boolean; detail: string; at: string }>;
+  errors: string[];
+  notes: string[];
+  smoke: { name: string; ok: boolean; kind: string; detail: string }[];
 }

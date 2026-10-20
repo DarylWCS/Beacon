@@ -9,6 +9,7 @@ const TABS = [
   { to: '/schema/objects', label: 'Objects', end: false },
   { to: '/schema/changes', label: 'Changes', end: false },
   { to: '/schema/releases', label: 'Releases', end: false },
+  { to: '/schema/catalogue', label: 'Catalogue', end: false },
   { to: '/schema/targets', label: 'Targets', end: false },
 ];
 

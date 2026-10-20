@@ -144,7 +144,9 @@ def render_glossary(terms) -> str:
         expansion = f" ({g.expansion})" if g.expansion else ""
         definition = " ".join((g.definition or "").split())
         caveat = "" if g.verified else " [unverified]"
-        out.append(f"- **{g.term}**{expansion}{caveat}: {definition}")
+        aliases = getattr(g, "aliases", None) or []
+        also = f" Also called: {', '.join(aliases)}." if aliases else ""
+        out.append(f"- **{g.term}**{expansion}{caveat}: {definition}{also}")
     return "\n".join(out)
 
 

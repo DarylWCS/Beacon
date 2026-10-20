@@ -37,8 +37,11 @@ USAGE (each prints the SQL; add --apply to run it)
                                                    # (ct-api runs the same check nightly and
                                                    # raises a Beacon alert on a gap)
 
-Run `admin`, register the reader accounts in ct-api, then `policies`. A table created
-later (a new replica feed) has no policy until `policies` runs again; `check` lists it.
+Run `admin`, register the reader accounts in ct-api, then `policies`. Since the schema
+manager's Phase 3 (2026-10-20) `policies --apply` asks ct-api to apply them
+(POST /api/v1/schema/generated/tenant-policies/apply) and needs no ClickHouse password,
+and saving a cdc feed applies its own tables' policies, so a new replica feed no longer
+waits for this step. `check` lists any table still without one.
 
 Design: docs/superpowers/specs/2026-10-11-tenant-and-company-in-measure-views-design.md
 """
@@ -59,8 +62,7 @@ CH = dict(
     host=os.getenv("CLICKHOUSE_HOST", "eel0w2zdr2.eu-west-2.aws.clickhouse.cloud"),
     port=int(os.getenv("CLICKHOUSE_PORT", "8443")),
     username=os.getenv("CLICKHOUSE_USER", "default"),
-    password=os.environ["CLICKHOUSE_PASSWORD"] if "CLICKHOUSE_PASSWORD" in os.environ
-        else sys.exit("CLICKHOUSE_PASSWORD is not set. Set it to the Clickhouse-Cloud password before running."),
+    password=os.getenv("CLICKHOUSE_PASSWORD"),
     secure=os.getenv("CLICKHOUSE_SECURE", "true").lower() == "true",
 )
 
@@ -100,7 +102,20 @@ ADMIN_SQL = [
 
 
 def client():
+    if not CH["password"]:
+        sys.exit("CLICKHOUSE_PASSWORD is not set. Set it to the Clickhouse-Cloud password before running.")
     return clickhouse_connect.get_client(**CH)
+
+
+def policies_through_api() -> int:
+    import json
+    import urllib.request
+    api = os.getenv("CT_API_URL", "http://localhost:8001/api/v1")
+    req = urllib.request.Request(f"{api}/schema/generated/tenant-policies/apply", method="POST")
+    with urllib.request.urlopen(req, timeout=900) as r:
+        result = json.load(r)
+    print(f"applied {result['policies']} tenant_scope policies through ct-api (recorded for the schema check)")
+    return 0
 
 
 def tenant_tables(ch) -> list[str]:
@@ -138,6 +153,8 @@ def main() -> int:
     ap.add_argument("what", choices=("admin", "policies", "rollback", "check"))
     ap.add_argument("--apply", action="store_true", help="run the SQL instead of printing it")
     args = ap.parse_args()
+    if args.what == "policies" and args.apply:
+        return policies_through_api()
     ch = client()
     if args.what == "check":
         return check(ch)

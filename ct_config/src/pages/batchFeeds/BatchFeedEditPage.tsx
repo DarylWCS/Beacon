@@ -5,6 +5,8 @@ import { PageHeader } from '../../components/common/PageHeader';
 import { Button } from '../../components/common/Button';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { BatchFeedForm } from '../../components/batchFeeds/BatchFeedForm';
+import { ClickHouseObjectsPanel } from '../../components/common/ClickHouseObjectsPanel';
+import { schemaApi } from '../../api/schema';
 import { RunHistoryPanel } from '../../components/batchFeeds/RunHistoryPanel';
 import {
   useBatchFeed,
@@ -119,6 +121,11 @@ export function BatchFeedEditPage() {
           onSubmit={handleSubmit}
           loading={updateMutation.isPending}
         />
+        {feed.load_mode === 'cdc' && (
+          <div style={{ marginTop: 16 }}>
+            <ClickHouseObjectsPanel origin="feed" originRef={feed.id} rebuild={() => schemaApi.buildFeed(feed.id)} />
+          </div>
+        )}
         <div style={{ marginTop: 16 }}>
           <RunHistoryPanel feedId={feed.id} currentTarget={`${feed.target_type}: ${feed.target_schema}.${feed.target_table}`} />
         </div>

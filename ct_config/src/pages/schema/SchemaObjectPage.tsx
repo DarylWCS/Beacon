@@ -5,6 +5,7 @@ import { Badge } from '../../components/common/Badge';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { useSchemaObject, useShowCreate } from '../../hooks/useSchema';
 import { Card, FileMatch, SchemaTabs, StatusBadge, objectHref, when } from './common';
+import { DescriptionEditor } from './DescriptionEditor';
 
 const WHERE_USED_HREF: Record<string, (id: string) => string> = {
   feed: (id) => `/batch-feeds/${id}`,
@@ -75,6 +76,10 @@ export function SchemaObjectPage() {
             </div>
           )}
         </Card>
+
+        {['table', 'view', 'materialized_view', 'dictionary'].includes(o.kind) && (
+          <DescriptionEditor key={o.id} objectId={o.id} catalogue={o.catalogue} />
+        )}
 
         <Card>
           <Label>Status per target</Label>

@@ -72,6 +72,32 @@ def topo(objects: list[SchemaObject]) -> list[SchemaObject]:
     return out
 
 
+def ordered_objects(objects: list[SchemaObject]) -> list[SchemaObject]:
+    """Server objects first in FIRST's order, then the rest by dependency."""
+    def rank(o: SchemaObject) -> int:
+        return FIRST.index(o.kind) if o.kind in FIRST else (len(FIRST) + 1 if o.kind in LAST else len(FIRST))
+
+    out: list[SchemaObject] = []
+    for r in sorted({rank(o) for o in objects}):
+        out += topo([o for o in objects if rank(o) == r])
+    return out
+
+
+_IDEMPOTENT = [
+    (re.compile(r"^\s*CREATE\s+TABLE\s+(?!IF\s+NOT\s+EXISTS)", re.I), "CREATE TABLE IF NOT EXISTS "),
+    (re.compile(r"^\s*CREATE\s+VIEW\s+", re.I), "CREATE OR REPLACE VIEW "),
+    (re.compile(r"^\s*CREATE\s+MATERIALIZED\s+VIEW\s+(?!IF\s+NOT\s+EXISTS)", re.I), "CREATE MATERIALIZED VIEW IF NOT EXISTS "),
+    (re.compile(r"^\s*CREATE\s+DICTIONARY\s+", re.I), "CREATE OR REPLACE DICTIONARY "),
+]
+
+
+def idempotent(sql: str) -> str:
+    """A live CREATE that can run again (bootstrap can be pressed twice)."""
+    for rx, repl in _IDEMPOTENT:
+        sql = rx.sub(repl, sql, count=1)
+    return sql
+
+
 def _statement(text: str) -> str:
     body = strip_comments(registry.statements_of(text)).strip()
     return body if body.endswith(";") else body + ";"
@@ -83,12 +109,7 @@ async def build(db: AsyncSession, ref, tag: str, migration_version: str,
     live = {f"{d}.{n}": ddl for d, n, _e, ddl in ref.query(TABLES_SQL)} if ref is not None else {}
     included = [v for v in migration_file.list_files() if v <= migration_version]
 
-    def rank(o: SchemaObject) -> int:
-        return FIRST.index(o.kind) if o.kind in FIRST else (len(FIRST) + 1 if o.kind in LAST else len(FIRST))
-
-    ordered = []
-    for r in sorted({rank(o) for o in objects}):
-        ordered += topo([o for o in objects if rank(o) == r])
+    ordered = ordered_objects(list(objects))
 
     parts, missing = [], []
     for o in ordered:

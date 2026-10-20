@@ -13,8 +13,11 @@ export function useSchemaTargetSuggestions(enabled = true) {
   return useQuery({ queryKey: ['schema', 'suggestions'], queryFn: schemaApi.suggestions, enabled });
 }
 
-export function useSchemaObjects(filters: ObjectFilters) {
-  return useQuery({ queryKey: ['schema', 'objects', filters], queryFn: () => schemaApi.objects(filters) });
+export function useSchemaObjects(filters: ObjectFilters, refetchMs?: number) {
+  return useQuery({
+    queryKey: ['schema', 'objects', filters], queryFn: () => schemaApi.objects(filters),
+    refetchInterval: refetchMs,
+  });
 }
 
 export function useSchemaObject(id: string) {

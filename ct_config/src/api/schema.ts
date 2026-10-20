@@ -1,6 +1,6 @@
 import { apiClient, whoHeader } from './client';
 import type {
-  ChangeEntryIn, SchemaChange, SchemaCheckSummary, SchemaEnvironment, SchemaMigration, SchemaObject,
+  BootstrapResult, CatalogDomains, ChangeEntryIn, GlossaryTerm, ObjectCatalogue, SchemaChange, SchemaCheckSummary, SchemaEnvironment, SchemaMigration, SchemaObject,
   SchemaObjectDetail, SchemaRelease, SchemaRun, SchemaTarget, SchemaTargetSuggestion, ValidationProblem,
 } from '../types/schema';
 
@@ -13,6 +13,7 @@ export interface ObjectFilters {
   origin?: string;
   target?: string;
   status?: string;
+  origin_ref?: string;
 }
 
 function qs(params: Record<string, string | undefined>): string {
@@ -98,5 +99,20 @@ export const schemaApi = {
     streamPost<ApplyResult>(`/schema/changes/${id}/rollback?target=${target}&stream=true`, onLine),
   releases: () => apiClient.get<SchemaRelease[]>('/schema/releases'),
   createRelease: (tag: string, notes?: string) => apiClient.post<SchemaRelease>('/schema/releases', { tag, notes }),
+  rebuildObject: (id: string) => apiClient.post<unknown>(`/schema/objects/${encodeURIComponent(id)}/rebuild`),
+  buildFeed: (feedId: string) => apiClient.post<{ built: string[]; missing_sources: string[] }>(`/schema/feeds/${feedId}/build`),
+  bootstrap: (id: string, onLine: (l: string) => void) =>
+    streamPost<BootstrapResult>(`/schema/targets/${id}/bootstrap?stream=true`, onLine),
+  glossary: () => apiClient.get<GlossaryTerm[]>('/schema/catalog/glossary'),
+  putTerm: (term: string, data: Omit<GlossaryTerm, 'term' | 'updated_by' | 'updated_at'>) =>
+    apiClient.put<GlossaryTerm>(`/schema/catalog/glossary/${encodeURIComponent(term)}`, data),
+  deleteTerm: (term: string) => apiClient.delete(`/schema/catalog/glossary/${encodeURIComponent(term)}`),
+  domains: () => apiClient.get<CatalogDomains>('/schema/catalog/domains'),
+  putDomains: (data: CatalogDomains) => apiClient.put<CatalogDomains>('/schema/catalog/domains', data),
+  putDescription: (id: string, data: { description?: string | null; grain?: string | null; domain?: string | null;
+                                        columns?: { name: string; description: string | null }[] }) =>
+    apiClient.put<ObjectCatalogue & { comment: { applied: number; error: string | null } }>(
+      `/schema/objects/${encodeURIComponent(id)}/description`, data),
+  exportUrl: (format: 'json' | 'markdown') => `${BASE_URL}/schema/catalog/export?format=${format}`,
   snapshotUrl: (tag: string) => `${BASE_URL}/schema/releases/${encodeURIComponent(tag)}/snapshot`,
 };

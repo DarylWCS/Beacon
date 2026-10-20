@@ -69,6 +69,7 @@ def _object_out(o: SchemaObject, state: SchemaObjectState | None = None) -> dict
 async def list_objects(database: str | None = None, kind: str | None = None,
                        layer: str | None = None, origin: str | None = None,
                        target: str | None = None, status: str | None = None,
+                       origin_ref: str | None = None,
                        retired: bool = False, db: AsyncSession = Depends(get_db)):
     """Registered objects, with their status on `target` when given. `status=extra` lists
     the live objects on that target the registry does not know."""
@@ -76,7 +77,8 @@ async def list_objects(database: str | None = None, kind: str | None = None,
     if not retired:
         stmt = stmt.where(SchemaObject.retired_at.is_(None))
     for col, value in ((SchemaObject.database, database), (SchemaObject.kind, kind),
-                       (SchemaObject.layer, layer), (SchemaObject.origin, origin)):
+                       (SchemaObject.layer, layer), (SchemaObject.origin, origin),
+                       (SchemaObject.origin_ref, origin_ref)):
         if value:
             stmt = stmt.where(col == value)
     objects = (await db.execute(stmt.order_by(SchemaObject.database, SchemaObject.kind,
@@ -135,6 +137,10 @@ async def get_object(object_id: str, db: AsyncSession = Depends(get_db)):
                        "live_ddl_hash": s.live_ddl_hash, "expected_ddl_hash": s.expected_ddl_hash,
                        "checked_at": s.checked_at} for s, t in states]
     out["where_used"] = await _where_used(db, o)
+    # The assistant catalogue's descriptions (edited with PUT objects/{id}/description; a
+    # GET of that path would be taken by this route, whose id matches any path).
+    from app.schema import catalogue
+    out["catalogue"] = await catalogue.descriptions(db, o.database, o.name)
     return out
 
 
@@ -752,3 +758,235 @@ async def preview_snapshot(db: AsyncSession = Depends(get_db), client_factory=De
     except ValueError as e:
         raise HTTPException(422, str(e))
     return PlainTextResponse(snapshot.with_passwords(text))
+
+
+# ------------------------------------------------------------------ generated objects (Phase 3)
+
+def get_build_client_factory():
+    """FastAPI dependency: `async (db, connection_id) -> client` for builds; tests override it."""
+    from app.schema.build import client_for_connection
+    return client_for_connection
+
+
+@router.post("/objects/{object_id:path}/rebuild")
+async def rebuild_object(object_id: str, db: AsyncSession = Depends(get_db)):
+    """Build a generated object again, with everything its origin owns (a feed's six
+    objects, an event type's tables, a measure), and record the result."""
+    from app.schema import build
+    o = await db.get(SchemaObject, object_id)
+    if o is None:
+        raise HTTPException(404, f"no object {object_id!r} in the registry")
+    if o.origin == "hand":
+        raise HTTPException(422, "a hand object changes through a schema change, not a rebuild")
+    try:
+        return await build.rebuild(db, o)
+    except build.BuildError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.post("/feeds/{feed_id}/build")
+async def build_feed(feed_id: str, db: AsyncSession = Depends(get_db),
+                     client_factory=Depends(get_build_client_factory)):
+    """Build a cdc feed's ClickHouse objects now (what saving the feed does in the background)."""
+    from app.schema import build
+    feed = await build._feed(db, feed_id)
+    if feed is None:
+        raise HTTPException(404, "no such feed")
+    if not build.feed_is_built_here(feed):
+        raise HTTPException(422, "only an enabled cdc feed with columns and a primary key has ClickHouse objects")
+    try:
+        ch = await client_factory(db, feed.target_connection_id or await build.event_connection_id(db))
+        return await build.build_feed(db, feed, ch=ch)
+    except build.BuildError as e:
+        raise HTTPException(422, str(e))
+
+
+async def _event_client(db: AsyncSession, client_factory):
+    from app.schema import build
+    try:
+        return await client_factory(db, await build.event_connection_id(db))
+    except build.BuildError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.get("/generated/reporting-views.sql")
+async def reporting_views_file(db: AsyncSession = Depends(get_db),
+                               client_factory=Depends(get_build_client_factory)):
+    """generated/ct_reporting_views.sql as reporting step 10 writes it: every enabled cdc
+    feed's rv_/rh_ view from the live source columns. `X-Missing-Sources` counts the feeds
+    whose ct_master view does not exist yet; the body lists none of them."""
+    from fastapi.responses import PlainTextResponse
+
+    from app.schema import build
+    from app.schema.generators import reporting_views
+    ch = await _event_client(db, client_factory)
+    stmts, missing, n_feeds = await build.reporting_views_all(db, ch)
+    return PlainTextResponse(reporting_views.render_file(stmts, n_feeds),
+                             headers={"X-Missing-Sources": ",".join(missing)[:8000],
+                                      "X-Views": str(len(stmts))})
+
+
+@router.post("/generated/reporting-views/apply")
+async def apply_reporting_views(db: AsyncSession = Depends(get_db),
+                                client_factory=Depends(get_build_client_factory)):
+    """Run every rv_/rh_ statement on the event connection's server and record them."""
+    from app.schema import build, record
+    from app.schema.generators import reporting_views
+    ch = await _event_client(db, client_factory)
+    stmts, missing, n_feeds = await build.reporting_views_all(db, ch)
+
+    def run():
+        ch.command(f"CREATE DATABASE IF NOT EXISTS {reporting_views.q(reporting_views.REPORTING_DB)}")
+        for s in stmts:
+            ch.command(s.sql.rstrip(";"))
+    await asyncio.to_thread(run)
+    await record.record_quietly(db, await build.event_connection_id(db), [s.id for s in stmts])
+    return {"views": len(stmts), "feeds": n_feeds, "missing_sources": missing}
+
+
+@router.post("/generated/tenant-policies/apply")
+async def apply_tenant_policies(db: AsyncSession = Depends(get_db),
+                                client_factory=Depends(get_build_client_factory)):
+    """A tenant_scope policy on every table with tenant_id in the scoped databases (what
+    reporting step 70 `policies --apply` did), recorded for the check."""
+    from app.schema import build, record
+    from app.schema.generators import tenant_scope
+    ch = await _event_client(db, client_factory)
+    built = await asyncio.to_thread(tenant_scope.build, ch)
+    await record.record_quietly(db, await build.event_connection_id(db), [s.id for s in built])
+    return {"policies": len(built), "tables": [f"{s.database}.{s.name.split('@', 1)[1]}" for s in built]}
+
+
+# ------------------------------------------------------------------ bootstrap (Phase 4)
+
+@router.post("/targets/{target_id}/bootstrap")
+async def bootstrap_target(target_id: str, stream: bool = False, force: bool = False,
+                           db: AsyncSession = Depends(get_db), client_factory=Depends(get_client_factory),
+                           params_factory=Depends(get_params_factory),
+                           session_factory=Depends(get_session_factory)):
+    """Build the whole design on a target (app/schema/bootstrap.py). For a new, empty
+    server; the reference is refused unless `force` (it is the design's source)."""
+    from app.schema import bootstrap as bs
+    t = await _target(db, target_id)
+    if t.is_reference and not force:
+        raise HTTPException(409, "this is the reference target; bootstrap is for a new server (force=true to run it anyway)")
+    objects = (await db.execute(select(SchemaObject).where(SchemaObject.retired_at.is_(None)))).scalars().all()
+    if t.ch_version:
+        need = [(o.id, o.min_ch_version) for o in objects if o.min_ch_version
+                and changes.version_tuple(o.min_ch_version) > changes.version_tuple(t.ch_version)]
+        if need:
+            raise HTTPException(422, f"{t.name} runs ClickHouse {t.ch_version}; "
+                                     + ", ".join(f"{i} needs {v}" for i, v in need[:5]))
+
+    async def work(say):
+        async with session_factory() as s:
+            tt = await s.get(SchemaTarget, target_id)
+            ch = await client_factory(s, tt)
+            _ref, ref_ch = await _reference(s, client_factory)
+            if _ref is not None and _ref.id == tt.id:
+                ref_ch = ch
+            return await bs.bootstrap(s, tt, ch, await params_factory(s, tt), ref_ch, say)
+    streamed = _maybe_stream(stream, work)
+    if streamed is not None:
+        return streamed
+    return await work(lambda _: None)
+
+
+# ------------------------------------------------------------------ catalogue (Phase 4)
+
+class DomainsIn(BaseModel):
+    domains: list[dict]
+    patterns: list[dict]
+    hidden: list[str] = []
+
+
+class TermIn(BaseModel):
+    expansion: str | None = None
+    definition: str = ""
+    see_also: list[str] = []
+    aliases: list[str] = []
+    verified: bool = False
+
+
+class DescriptionsIn(BaseModel):
+    description: str | None = None
+    grain: str | None = None
+    domain: str | None = None
+    columns: list[dict] = []
+
+
+@router.get("/catalog/domains")
+async def get_domains(db: AsyncSession = Depends(get_db)):
+    """Business domains, the ordered table-name patterns that assign them (first match
+    wins) and the hidden patterns. scripts/ai_catalog_bootstrap.py reads this."""
+    from app.schema import catalogue
+    return await catalogue.domains(db)
+
+
+@router.put("/catalog/domains")
+async def put_domains(body: DomainsIn, db: AsyncSession = Depends(get_db), who: str = Depends(actor)):
+    from app.schema import catalogue
+    try:
+        return await catalogue.replace_domains(db, body.model_dump(), who)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.get("/catalog/glossary")
+async def get_glossary(db: AsyncSession = Depends(get_db)):
+    from app.schema import catalogue
+    return await catalogue.glossary(db)
+
+
+@router.put("/catalog/glossary/{term}")
+async def put_glossary_term(term: str, body: TermIn, db: AsyncSession = Depends(get_db),
+                            who: str = Depends(actor)):
+    from app.schema import catalogue
+    if not term.strip() or len(term) > 60:
+        raise HTTPException(422, "a term is 1 to 60 characters")
+    return await catalogue.put_term(db, term.strip(), body.model_dump(), who)
+
+
+@router.delete("/catalog/glossary/{term}", status_code=204)
+async def delete_glossary_term(term: str, db: AsyncSession = Depends(get_db)):
+    from app.schema import catalogue
+    if not await catalogue.delete_term(db, term):
+        raise HTTPException(404, "no such term")
+
+
+@router.get("/catalog/export")
+async def export_catalogue(format: str = "json", db: AsyncSession = Depends(get_db)):
+    """Objects, columns, descriptions, glossary and domains: JSON for the Beacon planner's
+    catalogue step, Markdown for people."""
+    from fastapi.responses import PlainTextResponse
+
+    from app.schema import catalogue
+    data = await catalogue.export(db, "markdown" if format == "markdown" else "json")
+    return PlainTextResponse(data, media_type="text/markdown") if format == "markdown" else data
+
+
+@router.put("/objects/{object_id:path}/description")
+async def put_description(object_id: str, body: DescriptionsIn, db: AsyncSession = Depends(get_db),
+                          client_factory=Depends(get_client_factory)):
+    """Write the descriptions to the assistant catalogue (verified), then put them on the
+    object as ClickHouse COMMENTs on the reference server, best effort."""
+    from app.schema import catalogue, record
+    o = await db.get(SchemaObject, object_id)
+    if o is None:
+        raise HTTPException(404, f"no object {object_id!r} in the registry")
+    try:
+        desc = await catalogue.put_descriptions(db, o.database, o.name, body.model_dump(exclude_unset=True))
+    except LookupError as e:
+        raise HTTPException(422, str(e))
+    comment = {"applied": 0, "error": None}
+    ref, ch = await _reference(db, client_factory)
+    if ch is not None:
+        try:
+            stmts = catalogue.comment_statements(o.database, o.name, o.kind, desc)
+            for s in stmts:
+                await asyncio.to_thread(ch.command, s)
+            comment["applied"] = len(stmts)
+            await record.record(db, ref, ch, [o.id])
+        except Exception as e:  # noqa: BLE001 -- the catalogue row stands; the COMMENT can follow
+            comment["error"] = str(e).splitlines()[0][:300]
+    return {**desc, "comment": comment}

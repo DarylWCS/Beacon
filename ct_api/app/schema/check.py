@@ -10,7 +10,8 @@ built an object on a target it records the hash it saw then. Until then -- every
 on day one -- the reference target's live hash is expected, and on the reference target
 itself the first check takes what is there as the baseline. Generated objects are rebuilt
 by the writers and builders, which do not record their hash until Phase 3, so their drift
-is shown but does not raise the alert yet.
+was shown without raising the alert until Phase 3; now every
+build records its hash (app/schema/record.py) and generated drift alerts too.
 
 Hand objects also get `file_match`: the file and the live object compared through
 ClickHouse's formatQuery (D3; 43 of 47 matched on Cloud on 19 Oct 2026, the four misses
@@ -195,8 +196,10 @@ def summarise(states: list[dict], registered: dict[str, SchemaObject], collected
         "invariants": collected.invariants,
         "ledger": None if ledger is None else {"versions": len(ledger), "outside_tool": outside},
     }
-    summary["ok_overall"] = not (summary["missing"] or summary["drifted_hand"] or summary["extra"]
-                                 or failing or outside)
+    # Generated drift counts since Phase 3: everything ct-api builds records its hash
+    # (app/schema/record.py), so a generated object that changed was changed by something else.
+    summary["ok_overall"] = not (summary["missing"] or summary["drifted_hand"] or summary["drifted_generated"]
+                                 or summary["extra"] or failing or outside)
     return summary
 
 
@@ -276,6 +279,7 @@ async def _raise_alert(db: AsyncSession, target: SchemaTarget, summary: dict) ->
         failing = [i for i in summary["invariants"] if not i["ok"]]
         parts = []
         for key, label in (("missing", "missing"), ("drifted_hand", "changed by hand"),
+                           ("drifted_generated", "generated, changed since ct-api built them"),
                            ("extra", "not in the design")):
             if summary[key]:
                 parts.append(f"{len(summary[key])} object(s) {label}: {', '.join(summary[key][:5])}"
@@ -287,7 +291,7 @@ async def _raise_alert(db: AsyncSession, target: SchemaTarget, summary: dict) ->
         title = f"Schema differs from the design on {target.name}"
         text = " ".join(parts)
         stats = [["Missing", str(len(summary["missing"]))],
-                 ["Drifted", str(len(summary["drifted_hand"]))],
+                 ["Drifted", str(len(summary["drifted_hand"]) + len(summary["drifted_generated"]))],
                  ["Extra", str(len(summary["extra"]))],
                  ["Invariants failing", str(len(failing))]]
     detail = {"summary": text[:4000], "stats": stats, "series": [0, 0],

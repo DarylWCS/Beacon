@@ -25,7 +25,7 @@ from app.models.batch_feed import BatchFeed
 from app.models.connection import Connection
 from app.models.event_type import EventType
 from app.models.schema import SchemaObject
-from app.schema import record
+from app.schema import record, registry
 from app.schema.generators import events as ev_gen
 from app.schema.generators import replica, reporting_views, tenant_scope
 from app.schema.targets import TargetClient, TargetError, connection_params
@@ -77,6 +77,9 @@ async def build_feed(db: AsyncSession, feed: BatchFeed, say=lambda _: None, ch=N
         policies = tenant_scope.build(ch, tables, say)
         return built + views + policies, missing
     built, missing = await asyncio.to_thread(run)
+    # A new feed's objects are not in the registry until it is synced, and the objects
+    # panel lists registered objects only (found in the live test, 20 Oct 2026).
+    await registry.sync(db)
     await record.record_quietly(db, connection_id, [s.id for s in built])
     return {"feed": feed.id, "built": [s.id for s in built], "missing_sources": missing}
 
@@ -132,6 +135,7 @@ async def build_event_type(db: AsyncSession, et: EventType, say=lambda _: None, 
     tables = [f"{s.database}.{s.name}" for s in built if s.kind == "table"]
     policies = await asyncio.to_thread(tenant_scope.build, ch, tables, say)
     ids = [s.id for s in built + policies]
+    await registry.sync(db)
     await record.record_quietly(db, connection_id, ids)
     return {"event_type": et.name, "built": ids}
 

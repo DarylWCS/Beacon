@@ -199,32 +199,32 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 **Acceptance (spec):** a new csv feed saved and seeded shows six green objects within two minutes with no script run; step 10 `generate --apply` produces a file identical to before.
 
 ### Task 3.1 — Generator interface
-- [ ] `app/schema/generators/__init__.py`: `Statement(database, name, kind, sql, depends_on)`; `Generator.ddl(target, ref) -> list[Statement]`; a registry by origin. `registry.sync_generated_objects()` switches from naming rules to the generators.
+- [x] `app/schema/generators/__init__.py`: `Statement(database, name, kind, sql, depends_on)`; `Generator.ddl(target, ref) -> list[Statement]`; a registry by origin. `registry.sync_generated_objects()` switches from naming rules to the generators.
 
 ### Task 3.2 — `replica.py`
-- [ ] Copy `ct_replica_writer/schema.py` builders (and `_TYPE_MAP`, `_DECIMAL_RE`, the meta column constants) into `app/schema/generators/replica.py`, adapted to read a `BatchFeed` row instead of the writer's `Feed`. `v_`/`vh_` view DDL comes along too (check where the writer builds them; `build_raw_ddl` returns the table plus views).
-- [ ] **Parity test** `tests/test_replica_generator_parity.py`: three representative feeds (decimal PK, csv `trim_char`, `keep_history`), rendered through both the writer's module (imported by path, as step 70 imports ct-api) and the generator. The SQL must be identical. The test fails loudly when either side changes.
+- [x] Copy `ct_replica_writer/schema.py` builders (and `_TYPE_MAP`, `_DECIMAL_RE`, the meta column constants) into `app/schema/generators/replica.py`, adapted to read a `BatchFeed` row instead of the writer's `Feed`. `v_`/`vh_` view DDL comes along too (check where the writer builds them; `build_raw_ddl` returns the table plus views).
+- [x] **Parity test** `tests/test_replica_generator_parity.py`: three representative feeds (decimal PK, csv `trim_char`, `keep_history`), rendered through both the writer's module (imported by path, as step 70 imports ct-api) and the generator. The SQL must be identical. The test fails loudly when either side changes.
 
 ### Task 3.3 — `reporting_views.py`
-- [ ] Move `build_view` and the feed/column discovery from `reporting_10_generate_views.py` into the generator. It needs the target's live `ct_master` columns, which is why `ddl()` takes a target.
-- [ ] Rewrite the script as a thin client: `generate` calls `GET /schema/generated?origin=reporting_view&format=sql` and writes the same `generated/ct_reporting_views.sql`; `--apply` calls `POST /schema/objects/rebuild?origin=reporting_view`. Acceptance: diff the generated file before and after; it must be identical.
+- [x] Move `build_view` and the feed/column discovery from `reporting_10_generate_views.py` into the generator. It needs the target's live `ct_master` columns, which is why `ddl()` takes a target.
+- [x] Rewrite the script as a thin client: `generate` calls `GET /schema/generated?origin=reporting_view&format=sql` and writes the same `generated/ct_reporting_views.sql`; `--apply` calls `POST /schema/objects/rebuild?origin=reporting_view`. Acceptance: diff the generated file before and after; it must be identical.
 
 ### Task 3.4 — `events.py`, `measure.py`, `measure_support.py`, `plan.py`, `tenant_scope.py`
-- [ ] `events.py`: copy from `ct_writer/schema.py` (three objects per type, finding 4) with its own parity test.
-- [ ] `measure.py` / `measure_support.py`: wrap `ddl.py` / `catalog.py`. In `builder._deploy` and `catalog.regenerate`, register the objects and store `expected_ddl_hash` (normalised `SHOW CREATE` after build) for the reference target. A failure to register is logged, never raised (as `catalog.regenerate` does).
-- [ ] `plan.py`: the `ct_plan` tables are hand objects (finding / Task 1.2). `budgets/ddl.py` and `parameters/ddl.py` keep ensuring them at startup and register the hash.
-- [ ] `tenant_scope.py` (P8): one policy per tenant table among registered objects. Step 70 `policies` becomes a call to `POST /schema/objects/rebuild?origin=tenant`.
+- [x] `events.py`: copy from `ct_writer/schema.py` (three objects per type, finding 4) with its own parity test.
+- [x] `measure.py` / `measure_support.py`: wrap `ddl.py` / `catalog.py`. In `builder._deploy` and `catalog.regenerate`, register the objects and store `expected_ddl_hash` (normalised `SHOW CREATE` after build) for the reference target. A failure to register is logged, never raised (as `catalog.regenerate` does).
+- [x] `plan.py`: the `ct_plan` tables are hand objects (finding / Task 1.2). `budgets/ddl.py` and `parameters/ddl.py` keep ensuring them at startup and register the hash.
+- [x] `tenant_scope.py` (P8): one policy per tenant table among registered objects. Step 70 `policies` becomes a call to `POST /schema/objects/rebuild?origin=tenant`.
 
 ### Task 3.5 — Feed save builds the six objects
-- [ ] On save or enable of a `load_mode=cdc` feed: generate `_raw`, `_current`, `v_`, `vh_`, `rv_`, `rh_` (and its tenant policies) on the feed's target connection, then register them and record their hashes. The writers' `ensure()` keeps running and is idempotent against the same DDL (the parity test guarantees that).
-- [ ] Ordering problem: `rv_` needs `v_`, which needs the table. Build in that order; `rv_` failing does not fail the save but shows as `missing` with the error.
-- [ ] `POST objects/{id}/rebuild?target=` for any generated object.
+- [x] On save or enable of a `load_mode=cdc` feed: generate `_raw`, `_current`, `v_`, `vh_`, `rv_`, `rh_` (and its tenant policies) on the feed's target connection, then register them and record their hashes. The writers' `ensure()` keeps running and is idempotent against the same DDL (the parity test guarantees that).
+- [x] Ordering problem: `rv_` needs `v_`, which needs the table. Build in that order; `rv_` failing does not fail the save but shows as `missing` with the error.
+- [x] `POST objects/{id}/rebuild?target=` for any generated object.
 
 ### Task 3.6 — Objects panels
-- [ ] `ClickHouseObjectsPanel` component on `BatchFeedEditPage` and `AccumulatorEditPage`: the feed's or measure's objects with status on the reference target, and a Rebuild button. It refreshes every 15 s for two minutes after a save.
+- [x] `ClickHouseObjectsPanel` component on `BatchFeedEditPage` and `AccumulatorEditPage`: the feed's or measure's objects with status on the reference target, and a Rebuild button. It refreshes every 15 s for two minutes after a save.
 
 ### Task 3.7 — Live acceptance
-- [ ] New csv feed: save → Seed Now → six green objects within two minutes, no script run. Step 10 file identical. Parity tests green. **Stop for review.**
+- [x] New csv feed: save → Seed Now → six green objects within two minutes, no script run. Step 10 file identical. Parity tests green. **Stop for review.**
 
 ---
 
@@ -308,3 +308,16 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 - **Baseline is not "applied outside the tool"** in the check.
 
 **Acceptance (19 Oct 2026).** Change `TTL 24 months on scwt_cust_profile_raw` (an empty table on both servers): draft -> propose -> validate -> submit (`20261019225555`) -> approve -> applied on the container, then on Cloud (after Initialise, Daryl's go-ahead) -> both ledgers active, Cloud TTL 24 months -> rolled back on the container (ledger inactive, TTL removed). Then, beyond the spec, rolled back on Cloud too (TTL 36 months again, matching the feed's retention); status `rolled_back`; the next Cloud check was identical to before. Release `v1.0` pinned to the baseline: `GET releases/v1.0/snapshot` ran on an empty ClickHouse 26.9 with exit 0, 891 objects in the six databases, 288 row policies, 3 users, 3 roles.
+
+### Phase 3 (20 Oct 2026)
+
+- **Registry keeps its naming rules (Task 3.1).** The generators produce DDL; `registry.sync` still names objects from configuration without asking ClickHouse, which is cheaper and gives the same ids. A build syncs the registry first (found live: a new feed's objects were built but not listed until the next sync).
+- **Generators:** `replica` (copy of `ct_replica_writer/schema.py` + `loader.Feed`), `events` (copy of `ct_writer/schema.py`), `reporting_views` (moved from step 10), `tenant_scope` (policies from `metrics.ddl.build_tenant_policy_ddl`). `tests/test_generator_parity.py` loads both writers' modules by file path and compares output for four feed shapes and two event-key shapes, plus the constants.
+- **Event type save builds too.** ct_writer ALTERs an event table when a field is added; unless ct-api builds and records that, it would read as generated drift. Saving an event type now builds its tables in the background (as ct_writer would on its first event).
+- **Recording (`app/schema/record.py`).** Feed, event-type, measure (`builder.build_measure`) and support-view (`catalog.regenerate`) builds record their hashes on the target registered for the connection they built on, reading back only those objects (`introspect.read_some`). Best effort: never fails a build. With that, **generated drift raises the alert** (Phase 1 held it back).
+- **Hand objects (`ct_plan` tables) are not built here:** `budgets`/`parameters` ensure them at startup as before (`test_plan_table_files_match_ct_api_ddl` keeps the file and the module equal).
+- **Step 70:** only `policies --apply` goes through the API (`POST /schema/generated/tenant-policies/apply`); `admin`, `rollback`, `check` and printing `policies` still talk to ClickHouse and need the password, now asked for lazily.
+- **API:** `POST /schema/feeds/{id}/build`, `POST /schema/objects/{id}/rebuild` (feed, event, measure, tenant origins; a hand object is refused), `GET /schema/generated/reporting-views.sql` (`X-Views`, `X-Missing-Sources`), `POST /schema/generated/reporting-views/apply`, `GET /schema/objects?origin_ref=`.
+- **Panel:** `ClickHouseObjectsPanel` on the feed (cdc only) and measure edit pages, the feed's tenant policies included, refreshing every 15 s.
+
+**Acceptance (20 Oct 2026, Daryl's go-ahead for a temporary feed on Cloud).** Step 10 `generate` against Cloud with the new API: identical to the old script's output byte for byte (240 views, 120 feeds), with no `CLICKHOUSE_PASSWORD` set. Temporary csv feed `zz_schema_p3_test` (columns from `csnx-scwt_cal_except`, file `SCWT_CAL_EXCEPT.csv`, header only): saved -> **all six objects and both policies `ok` on Cloud 7 s later**, no script run; Seed Now succeeded (0 rows) and they stayed `ok`; a Cloud check then showed 1,209 objects with no drift. Clean-up: feed deleted, objects and policies dropped on Cloud, registry re-synced; nothing re-appeared a minute later and the Cloud check was back to its earlier state (1,201 objects, 2 missing, 4 extra).

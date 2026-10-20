@@ -19,7 +19,7 @@ from app.metrics.tz import tenant_tz
 from app.models.accumulator import Accumulator
 from app.models.odata_view import OdataView
 from app.odata import check as odata_check
-from app.odata.seed import date_columns, seed_detail_views
+from app.odata.seed import date_columns, row_counts, seed_detail_views
 from app.odata.tenant import tenant_of
 from app.schemas.odata import (
     OdataCandidate, OdataCheckIn, OdataViewIn, OdataViewOut, check_view_row,
@@ -60,10 +60,11 @@ async def list_candidates(db: AsyncSession = Depends(get_db), ch_query=Depends(g
     """Every rv_ / dv_ view in ct_reporting with its date-typed columns, for the UI."""
     try:
         cols = await date_columns(ch_query)
+        rows = await row_counts(ch_query)
     except Exception as e:  # noqa: BLE001
         raise HTTPException(502, f"could not read ct_reporting from ClickHouse: {e}")
     have = set((await db.execute(select(OdataView.view))).scalars().all())
-    return [OdataCandidate(view=v, date_columns=c, configured=v in have)
+    return [OdataCandidate(view=v, date_columns=c, configured=v in have, rows=rows.get(v))
             for v, c in sorted(cols.items())]
 
 

@@ -58,9 +58,11 @@ Per client: `odata_page_size` (10,000), `max_window_days` (92), `rate_limit_per_
 - **Types.** ClickHouse → Edm as in the spec; `UInt64` is `Edm.Decimal(20,0)` outside `kv_`;
   date-times are sent as ClickHouse shows them with a `Z` (a `kv_` `bucket` is the
   tenant's wall-clock: remove the zone in Power Query).
-- **Date window.** A fact or detail table needs `$filter` bounds on its date column (ge/gt
-  and le/lt, or eq), as top-level `and` terms, at most `max_window_days` apart. A preview
-  (`$top` ≤ 1,000, no `$skip`) needs none.
+- **Date window.** A fact table, and a detail table with a date column, needs `$filter`
+  bounds on that column (ge/gt and le/lt, or eq), as top-level `and` terms, at most
+  `max_window_days` apart. A preview (`$top` ≤ 1,000, no `$skip`) needs none. A detail
+  table with no date column on its OData Views row is read whole (reference tables, which
+  have no business date; choose this for small tables -- the page shows row counts).
 - **Paging.** Pages of `odata_page_size` (or `Prefer: odata.maxpagesize`), keyset on the
   ordering columns plus the key, `@odata.nextLink` with a signed `$skiptoken`
   (`ODATA_TOKEN_SECRET`; unset = a random secret, so tokens die on restart).

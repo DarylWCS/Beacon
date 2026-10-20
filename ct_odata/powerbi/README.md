@@ -20,7 +20,7 @@ Excel: Data → Get Data → From Other Sources → **From OData Feed**, same UR
 |---|---|---|
 | `kv_<measure>`, `kv__catalog`, `kv__status`, `kv__thresholds` | Measures | Measure values per bucket and breakdown; catalogue, freshness and thresholds |
 | `dv_*` dimensions, `dv_calendar` | Dimensions (comes with Measures) | Read whole |
-| `dv_*` fact views, `rv_*` replica tables | Detail (all, or chosen tables) | Must be filtered on their date column, at most the client's max window (92 days by default) |
+| `dv_*` fact views, `rv_*` replica tables | Detail (all, or chosen tables) | Filtered on their date column, at most the client's max window (92 days by default); `rv_` reference tables without a date column (OData Views says "read whole") load whole |
 
 Relate `kv_*[bucket_date]` to `dv_calendar[calendar_date]` and `kv_*[warehouse_key]` to
 `dv_warehouse[warehouse_key]`.

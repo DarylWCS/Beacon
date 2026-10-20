@@ -68,7 +68,9 @@ export function OdataScopes({ value, onChange }: {
               <label key={v.view} className="flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={value.detailViews.has(v.view)} onChange={() => toggleView(v.view)} />
                 <code className="text-xs">{v.view}</code>
-                <span className="text-xs text-gray-500">{v.kind}, by {v.date_column}</span>
+                <span className="text-xs text-gray-500">
+                  {v.kind}, {v.date_column ? `by ${v.date_column}` : 'read whole'}
+                </span>
               </label>
             ))}
           </div>

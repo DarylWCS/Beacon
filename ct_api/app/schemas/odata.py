@@ -31,8 +31,11 @@ def check_view_row(view: str, data: OdataViewIn) -> None:
         raise ValueError("an rv_ view is always kind 'detail'")
     if data.kind == "dimension" and data.date_column:
         raise ValueError("a dimension is read whole and has no date column")
-    if data.kind != "dimension" and data.enabled and not data.date_column:
-        raise ValueError(f"an enabled {data.kind} view needs the date column its window is on")
+    # A fact view (a dv_ fact table) is always read a window at a time. A detail (rv_)
+    # view without a date column is read whole: right for reference tables, where no
+    # business date exists and a window would make no sense.
+    if data.kind == "fact" and data.enabled and not data.date_column:
+        raise ValueError("an enabled fact view needs the date column its window is on")
     if view.startswith("dv_") and view != "dv_calendar" and not data.key_columns:
         raise ValueError("a dv_ view needs key_columns: its first column is tenant_id, not a key")
 
@@ -47,6 +50,7 @@ class OdataCandidate(BaseModel):
     view: str
     date_columns: list[str]
     configured: bool
+    rows: int | None = None          # rv_ only: rows in the replica table, a whole read's size
 
 
 class OdataCheckIn(BaseModel):

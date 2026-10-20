@@ -165,7 +165,7 @@ class TargetPatch(BaseModel):
     is_reference: bool | None = None
 
 
-def _target_out(t: SchemaTarget, conn: Connection | None = None) -> dict:
+def _target_out(t: SchemaTarget, conn: Connection | None = None, retired: set[str] = frozenset()) -> dict:
     return {"id": t.id, "connection_id": t.connection_id, "name": t.name,
             "connection_name": conn.name if conn else None,
             "host": (conn.params or {}).get("host") if conn else None,
@@ -174,7 +174,7 @@ def _target_out(t: SchemaTarget, conn: Connection | None = None) -> dict:
             "last_check_at": t.last_check_at, "last_check": t.last_check,
             "drift_count": t.drift_count, "bootstrap_status": t.bootstrap_status,
             "has_ledger": t.ledger is not None,
-            "pending": changes.pending_versions(t) if t.ledger is not None else []}
+            "pending": changes.pending_versions(t, retired=retired) if t.ledger is not None else []}
 
 
 async def _target(db: AsyncSession, target_id: str) -> SchemaTarget:
@@ -195,7 +195,8 @@ async def _set_reference(db: AsyncSession, target: SchemaTarget) -> None:
 async def list_targets(db: AsyncSession = Depends(get_db)):
     rows = (await db.execute(select(SchemaTarget, Connection).join(
         Connection, Connection.id == SchemaTarget.connection_id, isouter=True))).all()
-    out = [_target_out(t, c) for t, c in rows]
+    retired = await changes.rolled_back_versions(db)
+    out = [_target_out(t, c, retired) for t, c in rows]
     return sorted(out, key=lambda t: (not t["is_reference"], t["name"]))
 
 
@@ -245,7 +246,7 @@ async def update_target(target_id: str, body: TargetPatch, db: AsyncSession = De
     elif body.is_reference is False:
         t.is_reference = False
     await db.commit()
-    return _target_out(t, await db.get(Connection, t.connection_id))
+    return _target_out(t, await db.get(Connection, t.connection_id), await changes.rolled_back_versions(db))
 
 
 @router.delete("/targets/{target_id}", status_code=204)
@@ -657,7 +658,7 @@ async def apply_pending(target_id: str, db: AsyncSession = Depends(get_db),
     ch = await client_factory(db, t)
     params = await params_factory(db, t)
     results = []
-    for version in changes.pending_versions(t):
+    for version in changes.pending_versions(t, retired=await changes.rolled_back_versions(db)):
         c = by_version.get(version)
         if c is None or c.status not in changes.APPLICABLE:
             results.append({"version": version, "ok": False,

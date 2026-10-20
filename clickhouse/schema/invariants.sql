@@ -75,3 +75,25 @@ WHERE t.database IN ('ct_master', 'ct_metric', 'ct_events', 'ct_plan') AND c.nam
       (SELECT database, `table` FROM system.row_policies WHERE short_name = 'tenant_scope')
 ORDER BY object
 ;
+
+-- name: pallet_eod_behind
+-- says: the nightly pallet end-of-day refresh has not written yesterday; see system.view_refreshes, then redo the missing days (clickhouse/snapshots/pallet_eod.sql section 4)
+SELECT 'ct_master.pallet_eod' AS object, concat('latest day ', toString(e.d)) AS problem
+FROM (SELECT max(snapshot_date) AS d FROM ct_master.pallet_eod) AS e,
+     (SELECT count() AS n FROM ct_master.vh_scwt_pallet) AS h
+WHERE h.n > 0 AND e.d < toDate(now('Africa/Johannesburg')) - 1
+UNION ALL
+SELECT 'ct_master.pallet_detail_eod' AS object, concat('latest day ', toString(e.d)) AS problem
+FROM (SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod) AS e,
+     (SELECT count() AS n FROM ct_master.vh_scwt_pallet_detail) AS h
+WHERE h.n > 0 AND e.d < toDate(now('Africa/Johannesburg')) - 1
+ORDER BY object
+;
+
+-- name: refresh_failing
+-- says: a refreshable materialised view's last run failed (pallet end of day, a pre-aggregated measure); the problem is its exception
+SELECT concat(database, '.', view) AS object, substring(exception, 1, 300) AS problem
+FROM system.view_refreshes
+WHERE exception != ''
+ORDER BY object
+;

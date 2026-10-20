@@ -4,17 +4,23 @@
 -- source: clickhouse/snapshots/pallet_eod.sql
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
-REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
+REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
 APPEND TO ct_master.pallet_eod
 AS
-SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+WITH
+    greatest((SELECT max(snapshot_date) FROM ct_master.pallet_eod) + 1,
+             (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet)) AS first_day,
+    toDate(now('Africa/Johannesburg')) - 1 AS last_day,
+    arrayMap(i -> first_day + i, range(toUInt32(greatest(dateDiff('day', first_day, last_day) + 1, 0)))) AS days
+SELECT l.snapshot_date AS snapshot_date,
        h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
 FROM ct_master.vh_scwt_pallet AS h
 INNER JOIN (
-    SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
-    FROM ct_master.vh_scwt_pallet
-    WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
-    GROUP BY tenant_id, cpy_cd, facl, whse, pallet_seq
+    SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+    FROM (SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet)
+    ARRAY JOIN days AS d
+    WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
+    GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq
 ) AS l
 ON  h.tenant_id = l.tenant_id
 AND h.cpy_cd = l.cpy_cd
@@ -22,4 +28,4 @@ AND h.facl = l.facl
 AND h.whse = l.whse
 AND h.pallet_seq = l.pallet_seq
 AND h._commitseq = l.cs
-WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';
+WHERE h._op != 'D';

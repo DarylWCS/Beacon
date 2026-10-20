@@ -53,6 +53,7 @@ from app.schema.registry import SERVER, SERVER_KINDS, parse_header
 from app.schema.snapshot import idempotent, ordered_objects, portable
 from app.schema.sqltext import scan, strip_comments
 
+BUILDER_USER = "ct_metric_builder"     # definer of every kv_ / kv__ view (app/metrics)
 STEPS = ("databases", "server", "objects", "tenant_readers", "migrations", "record", "smoke")
 
 
@@ -66,14 +67,26 @@ def _file_statements(text: str) -> list[str]:
 
 def user_statements(text: str) -> tuple[list[str], str | None]:
     """A user file's statements with its password put in, and a note when the env var it
-    names is not set (a random password is used; set the real one with ALTER USER)."""
+    names is not set (a random password is used; set the real one with ALTER USER).
+
+    With the env var set, the user is also brought to the design if it already exists:
+    users outlive a DROP DATABASE, so a server rebuilt in place kept a ct_ai created with
+    plaintext_password by an old script (20 Oct 2026). Without it, an existing user's
+    password is left alone -- a random one would lock out whoever uses it."""
     env = parse_header(text).get("password_env", "")
     value = os.getenv(env, "") if env else ""
     note = None
+    known = bool(value)
     if not value:
         value = secrets.token_urlsafe(24)
         note = f"{env or 'no password_env'} is not set: created with a random password"
-    return [s.replace("{password}", value.replace("'", "\\'")) for s in _file_statements(text)], note
+    password = value.replace("'", "\\'")
+    stmts = [s.replace("{password}", password) for s in _file_statements(text)]
+    if known:
+        name = parse_header(text).get("object", "")
+        if name:
+            stmts.append(f"ALTER USER `{name}` IDENTIFIED WITH sha256_password BY '{password}'")
+    return stmts, note
 
 
 class Bootstrap:
@@ -132,7 +145,10 @@ class Bootstrap:
             build = {"kv__catalog": lambda: catalog.build_catalog_sql(measures),
                      "kv__status": catalog.build_status_sql,
                      "kv__thresholds": lambda: catalog.build_thresholds_sql(metrics)}.get(o.name)
-            return [build()] if build else None
+            # The measure builder writes these as ct_metric_builder, so CURRENT_USER is that
+            # user on every other server; bootstrap runs as the target's own user, so it names
+            # the definer outright (a bootstrapped container had `ct`, 20 Oct 2026).
+            return [build().replace("DEFINER = CURRENT_USER", f"DEFINER = {BUILDER_USER}", 1)] if build else None
         if q in ref_live:                                             # kv_, agg_, agg_mv, service
             return [idempotent(portable(ref_live[q]))]
         return None

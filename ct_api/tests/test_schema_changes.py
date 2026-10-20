@@ -8,6 +8,7 @@ import sys
 
 import pytest
 import yaml
+from sqlalchemy import select
 
 from app.api.routes.schema import get_client_factory, get_params_factory, get_session_factory
 from app.main import app
@@ -327,3 +328,25 @@ def test_snapshot_passwords_are_per_download():
     assert snapshot.PASSWORD_TOKEN not in one and one != two
     pw = [line.split("BY ")[1] for line in one.splitlines()]
     assert pw[0] != pw[1]
+
+
+async def test_rolled_back_change_is_not_pending(root, client, db_session, wired):
+    """A change rolled back everywhere is history: no target lists it as pending, and
+    Apply pending does not stop on it."""
+    db_session.add(Connection(id="c-local", name="clickhouse-local", conn_type="clickhouse",
+                              params={"host": "clickhouse", "port": "8123", "user": "ct"}))
+    await db_session.commit()
+    t = (await client.post("/api/v1/schema/targets", json={"connection_id": "c-local", "environment": "development"})).json()
+    await client.post(f"/api/v1/schema/targets/{t['id']}/init")
+    migration_file.write("20261019120000", "old", "t", _sections("SELECT 1", "SELECT 1"), root)
+    db_session.add(SchemaChange(title="old", status="rolled_back", migration_version="20261019120000", objects=[]))
+    await db_session.commit()
+    targets = (await client.get("/api/v1/schema/targets")).json()
+    assert targets[0]["pending"] == []
+    r = (await client.post(f"/api/v1/schema/targets/{t['id']}/apply-pending")).json()
+    assert r["results"] == []
+    # Applied again later, it would be pending once more on a target without it.
+    c = (await db_session.execute(select(SchemaChange))).scalars().first()
+    c.status = "approved"
+    await db_session.commit()
+    assert (await client.get("/api/v1/schema/targets")).json()[0]["pending"] == ["20261019120000"]

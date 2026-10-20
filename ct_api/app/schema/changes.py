@@ -388,6 +388,15 @@ def applied_on(change: SchemaChange, targets: list[SchemaTarget]) -> list[dict]:
     return out
 
 
-def pending_versions(target: SchemaTarget, root: str | None = None) -> list[str]:
+def pending_versions(target: SchemaTarget, root: str | None = None,
+                     retired: set[str] | frozenset = frozenset()) -> list[str]:
+    """Migration files this target has not applied. `retired` are the versions of changes
+    rolled back everywhere (rolled_back_versions): history, not work to do, so they are
+    not pending (the Phase 2 acceptance change sat there as "1 pending" for ever)."""
     active = set(houseplant.active_versions(target.ledger or []))
-    return [v for v in migration_file.list_files(root) if v not in active]
+    return [v for v in migration_file.list_files(root) if v not in active and v not in retired]
+
+
+async def rolled_back_versions(db: AsyncSession) -> set[str]:
+    return {c.migration_version for c in (await db.execute(select(SchemaChange))).scalars()
+            if c.migration_version and c.status == "rolled_back"}

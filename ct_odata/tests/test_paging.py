@@ -22,7 +22,10 @@ def _model():
         Prop("task_id", "Int32", "Edm.Int32", False),
         Prop("create_date", "Date", "Edm.Date", False)], key=["tenant_id", "task_id"],
         date_column="create_date")
-    return Model("ct_reporting", {"dv_item": item, "rv_scwt_task": task}, [], None)
+    door = EntitySet("rv_scwt_door", "detail", [
+        Prop("tenant_id", "UInt16", "Edm.Int32", False),
+        Prop("door", "String", "Edm.String", False)], key=["tenant_id", "door"])
+    return Model("ct_reporting", {"dv_item": item, "rv_scwt_task": task, "rv_scwt_door": door}, [], None)
 
 
 class Catalog:
@@ -201,3 +204,9 @@ def test_window_through_the_app():
     assert one.json()["error"]["code"] == "window_required"
     bad = c.get("/odata/v1/dv_item?$filter=nope eq 1", headers=AUTH)
     assert bad.status_code == 400 and bad.json()["error"]["code"] == "bad_filter"
+
+
+def test_detail_set_without_date_column_is_read_whole():
+    c, _ = client(ch=type("Ch", (PagingCh,), {"ITEMS": []})())
+    assert c.get("/odata/v1/rv_scwt_door", headers=AUTH).status_code == 200
+    assert c.get("/odata/v1/rv_scwt_door/$count", headers=AUTH).status_code == 200

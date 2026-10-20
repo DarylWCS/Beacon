@@ -6,7 +6,8 @@ export type OdataKind = 'dimension' | 'fact' | 'detail';
 export interface OdataView {
   view: string;
   kind: OdataKind;
-  /** The column a fact/detail read must be filtered on (the window rule). */
+  /** The column a fact/detail read must be filtered on (the window rule). A detail view
+   *  without one is read whole. */
   date_column: string | null;
   /** The OData entity key; null on an rv_ view = its replica table's sorting key. */
   key_columns: string[] | null;
@@ -22,6 +23,8 @@ export interface OdataCandidate {
   view: string;
   date_columns: string[];
   configured: boolean;
+  /** rv_ only: rows in the replica table, i.e. what a whole read downloads. */
+  rows?: number | null;
 }
 
 export interface OdataInfo {

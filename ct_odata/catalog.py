@@ -128,7 +128,9 @@ class EntitySet:
 
     @property
     def windowed(self) -> bool:
-        return self.group in (FACT, DETAIL)
+        """Read a date window at a time: every fact set, and a detail set with a date
+        column. A detail set without one is read whole (reference tables)."""
+        return self.group == FACT or (self.group == DETAIL and self.date_column is not None)
 
 
 @dataclass
@@ -190,7 +192,8 @@ def build_model(db: str, columns: list[tuple], measure_text: dict[str, tuple[str
             key = row.get("key_columns") or [
                 c.strip() for c in sorting_keys.get(f"{view[3:]}_current", "").split(",") if c.strip()]
             description = f"{group.capitalize()} view" + (
-                f"; filter {row['date_column']} to at most the client's window." if row.get("date_column") else ".")
+                f"; filter {row['date_column']} to at most the client's window." if row.get("date_column")
+                else "; read whole.")
 
         es = EntitySet(view, group, props, list(key), row.get("date_column"), description, dropped)
         if not es.key:
@@ -200,8 +203,11 @@ def build_model(db: str, columns: list[tuple], measure_text: dict[str, tuple[str
         if bad:
             skip(view, f"key column(s) missing, nullable or not exposed: {', '.join(bad)}")
             continue
-        if es.windowed and (es.date_column is None or es.prop(es.date_column) is None
-                            or es.prop(es.date_column).edm not in ("Edm.Date", "Edm.DateTimeOffset")):
+        if es.group == FACT and es.date_column is None:
+            skip(view, "a fact view needs a window column")
+            continue
+        if es.date_column is not None and (es.prop(es.date_column) is None
+                                           or es.prop(es.date_column).edm not in ("Edm.Date", "Edm.DateTimeOffset")):
             skip(view, f"window column {es.date_column!r} is missing or not a date")
             continue
         sets[view] = es

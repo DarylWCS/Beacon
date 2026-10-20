@@ -6,16 +6,22 @@ import type { OdataKind, OdataView } from '../../types/odata';
 
 const KINDS: OdataKind[] = ['dimension', 'fact', 'detail'];
 
+/** Above this, reading a table whole needs a second thought: every refresh pulls it all. */
+const LARGE_ROWS = 200_000;
+
+const fmt = (n: number | null | undefined) => (n == null ? '—' : n.toLocaleString());
+
 const KIND_HELP: Record<OdataKind, string> = {
   dimension: 'read whole; comes with the Measures scope',
   fact: 'a dv_ view that is really a fact table; read a date window at a time',
-  detail: 'an rv_ replica table; read a date window at a time',
+  detail: 'an rv_ replica table; read a date window at a time, or whole without a date column',
 };
 
 /** One row being edited (or a view being set up for the first time). */
-function EditRow({ initial, dateColumns, onDone }: {
+function EditRow({ initial, dateColumns, rows, onDone }: {
   initial: OdataView;
   dateColumns: string[] | undefined;
+  rows: number | null | undefined;
   onDone: () => void;
 }) {
   const put = usePutOdataView();
@@ -28,6 +34,11 @@ function EditRow({ initial, dateColumns, onDone }: {
 
   function save() {
     const key_columns = keys.split(',').map((k) => k.trim()).filter(Boolean);
+    if (enabled && kind === 'detail' && !dateColumn && (rows ?? 0) > LARGE_ROWS
+        && !confirm(`${initial.view} has ${fmt(rows)} rows. Read whole, every Power BI refresh downloads `
+                    + 'all of them. Save it without a date column anyway?')) {
+      return;
+    }
     put.mutate(
       {
         view: initial.view,
@@ -52,11 +63,12 @@ function EditRow({ initial, dateColumns, onDone }: {
         </select>
         <div className="text-xs text-gray-500 mt-1 max-w-48">{KIND_HELP[kind]}</div>
       </td>
+      <td className="text-right text-gray-500 tabular-nums">{fmt(rows)}</td>
       <td>
         {kind === 'dimension' ? <span className="text-gray-400">—</span> : (
           <select className="border rounded px-1 py-0.5 text-sm" value={dateColumn}
                   onChange={(e) => setDateColumn(e.target.value)}>
-            <option value="">choose…</option>
+            <option value="">{kind === 'detail' ? 'none — read whole' : 'choose…'}</option>
             {columns.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         )}
@@ -85,7 +97,8 @@ export function OdataViewsPage() {
   const { data: views = [], isLoading } = useOdataViews();
   const [editing, setEditing] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
-  const { data: candidates, error: candidatesError } = useOdataCandidates(editing !== null || showNew);
+  // Row counts and date columns come from ClickHouse; one quick query for the whole page.
+  const { data: candidates, error: candidatesError } = useOdataCandidates();
   const seed = useSeedOdataDetail();
   const del = useDeleteOdataView();
   const [kindFilter, setKindFilter] = useState<'' | OdataKind>('');
@@ -95,6 +108,11 @@ export function OdataViewsPage() {
   const dateColumnsOf = useMemo(() => {
     const m = new Map<string, string[]>();
     for (const c of candidates ?? []) m.set(c.view, c.date_columns);
+    return m;
+  }, [candidates]);
+  const rowsOf = useMemo(() => {
+    const m = new Map<string, number | null>();
+    for (const c of candidates ?? []) m.set(c.view, c.rows ?? null);
     return m;
   }, [candidates]);
 
@@ -152,18 +170,20 @@ export function OdataViewsPage() {
       <table className="w-full text-sm border-collapse [&_td]:pr-4 [&_th]:pr-4">
         <thead>
           <tr className="text-left border-b">
-            <th className="py-2">View</th><th>Kind</th><th>Date column</th><th>Key</th><th>Enabled</th><th></th>
+            <th className="py-2">View</th><th>Kind</th><th className="text-right">Rows</th><th>Date column</th><th>Key</th><th>Enabled</th><th></th>
           </tr>
         </thead>
         <tbody>
           {shown.map((v) => editing === v.view ? (
-            <EditRow key={v.view} initial={v} dateColumns={dateColumnsOf.get(v.view)
+            <EditRow key={v.view} initial={v} rows={rowsOf.get(v.view)} dateColumns={dateColumnsOf.get(v.view)
               ?? (candidates ? [] : undefined)} onDone={() => setEditing(null)} />
           ) : (
             <tr key={v.view} className="border-b hover:bg-gray-50">
               <td className="py-2"><code className="text-xs">{v.view}</code></td>
               <td>{v.kind}</td>
-              <td>{v.date_column ?? <span className="text-gray-400">{v.kind === 'dimension' ? '—' : 'not set'}</span>}</td>
+              <td className="text-right text-gray-500 tabular-nums">{fmt(rowsOf.get(v.view))}</td>
+              <td>{v.date_column ?? <span className="text-gray-400">
+                {v.kind === 'dimension' ? '—' : v.kind === 'detail' ? 'read whole' : 'not set'}</span>}</td>
               <td className="text-xs text-gray-500 font-mono">
                 {v.key_columns?.join(', ') ?? (v.view.startsWith('rv_') ? 'sorting key' : '—')}
               </td>
@@ -197,12 +217,13 @@ export function OdataViewsPage() {
                 <tr><td className="py-2 text-gray-500">Every rv_ and dv_ view has a row.</td></tr>
               )}
               {unconfigured.map((c) => editing === c.view ? (
-                <EditRow key={c.view} dateColumns={c.date_columns} onDone={() => setEditing(null)}
+                <EditRow key={c.view} dateColumns={c.date_columns} rows={c.rows} onDone={() => setEditing(null)}
                          initial={{ view: c.view, kind: c.view.startsWith('rv_') ? 'detail' : 'dimension',
                                     date_column: null, key_columns: null, enabled: true }} />
               ) : (
                 <tr key={c.view} className="border-b">
                   <td className="py-2"><code className="text-xs">{c.view}</code></td>
+                  <td className="text-right text-xs text-gray-500 tabular-nums">{fmt(c.rows)} rows</td>
                   <td className="text-xs text-gray-500">{c.date_columns.join(', ') || 'no date columns'}</td>
                   <td><button className="text-blue-600 text-xs" onClick={() => setEditing(c.view)}>Set up</button></td>
                 </tr>

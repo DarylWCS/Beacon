@@ -51,6 +51,7 @@ def test_capability_annotations():
     assert "Capabilities.FilterRestrictions" not in dim
     fact = terms(sets["rv_scwt_task"])["Capabilities.FilterRestrictions"]
     assert [p.text for p in fact.iter(f"{{{NS['edm']}}}PropertyPath")] == ["create_date"]
+    assert "Capabilities.FilterRestrictions" not in terms(sets["rv_scwt_door"])     # read whole
 
 
 def test_description_is_escaped():
@@ -102,7 +103,7 @@ def test_scopes_filter_both_documents():
     assert _names(_client(["odata:measures", "odata:dimensions"])) == \
         {"kv_picks", "kv__catalog", "kv__thresholds", "dv_item"}
     assert _names(_client(["odata:dimensions"])) == {"dv_item"}
-    assert _names(_client(["odata:detail:*"])) == {"dv_task", "rv_scwt_task"}
+    assert _names(_client(["odata:detail:*"])) == {"dv_task", "rv_scwt_task", "rv_scwt_door"}
     assert _names(_client(["odata:detail:rv_scwt_task"])) == {"rv_scwt_task"}
     assert _names(_client(["sql"])) == set()
 

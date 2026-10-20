@@ -74,6 +74,12 @@ VIEWS_SQL = (
     "AND (name LIKE 'rv\\\\_%' OR name LIKE 'dv\\\\_%') ORDER BY name")
 
 
+# rv_<t> reads ct_master.<t>_current; its row count is the size of a whole read
+ROWS_SQL = (
+    "SELECT concat('rv_', replaceRegexpOne(name, '_current$', '')), total_rows FROM system.tables "
+    "WHERE database = 'ct_master' AND name LIKE '%\\\\_current'")
+
+
 async def _existing(db: AsyncSession) -> set[str]:
     return set((await db.execute(select(OdataView.view))).scalars().all())
 
@@ -98,6 +104,11 @@ async def date_columns(ch_query, db_name: str = REPORTING_DB) -> dict[str, list[
     for table, name in await asyncio.to_thread(ch_query, DATE_COLUMNS_SQL, {"db": db_name}):
         out.setdefault(table, []).append(name)
     return out
+
+
+async def row_counts(ch_query) -> dict[str, int]:
+    """{rv_ view: rows in its replica table}; dv_ views have none (they are computed)."""
+    return {v: int(n or 0) for v, n in await asyncio.to_thread(ch_query, ROWS_SQL, {})}
 
 
 def window_column(columns: list[str]) -> str | None:

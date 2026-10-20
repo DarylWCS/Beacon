@@ -68,6 +68,8 @@ COLUMNS = [
     ("rv_scwt_task", "tenant_id", "UInt16"), ("rv_scwt_task", "cpy_cd", "String"),
     ("rv_scwt_task", "task_id", "Int32"), ("rv_scwt_task", "create_date", "Date"),
     ("rv_scwt_task", "qty", "UInt64"),
+    ("rv_scwt_door", "tenant_id", "UInt16"), ("rv_scwt_door", "door", "String"),
+    ("dv_nowindow", "tenant_id", "UInt16"), ("dv_nowindow", "id", "Int32"),
     ("rv_bad_window", "tenant_id", "UInt16"), ("rv_bad_window", "id", "Int32"),
     ("rv_bad_window", "note", "String"),
 ]
@@ -82,13 +84,17 @@ VIEWS = {
                      "key_columns": None, "enabled": True},
     "rv_bad_window": {"view": "rv_bad_window", "kind": "detail", "date_column": "note",
                       "key_columns": ["tenant_id", "id"], "enabled": True},
+    "rv_scwt_door": {"view": "rv_scwt_door", "kind": "detail", "date_column": None,
+                     "key_columns": None, "enabled": True},
+    "dv_nowindow": {"view": "dv_nowindow", "kind": "fact", "date_column": None,
+                    "key_columns": ["tenant_id", "id"], "enabled": True},
     "rv_gone": {"view": "rv_gone", "kind": "detail", "date_column": "d",
                 "key_columns": ["id"], "enabled": True},
 }
 MEASURES = {"kv_picks": {"id": "picks", "view": "kv_picks", "display_name": "Picks",
                          "key_columns": ["tenant_id", "company_code", "bucket", "section_code"]}}
 TEXT = {"picks": ("Picks", "Shipper cases picked")}
-SORTING = {"scwt_task_current": "tenant_id, cpy_cd, task_id"}
+SORTING = {"scwt_task_current": "tenant_id, cpy_cd, task_id", "scwt_door_current": "tenant_id, door"}
 
 
 def model():
@@ -99,7 +105,7 @@ def test_sets_and_groups():
     m = model()
     assert {n: s.group for n, s in m.sets.items()} == {
         "kv_picks": "measures", "kv__catalog": "measures", "kv__thresholds": "measures",
-        "dv_item": "dimension", "dv_task": "fact", "rv_scwt_task": "detail"}
+        "dv_item": "dimension", "dv_task": "fact", "rv_scwt_task": "detail", "rv_scwt_door": "detail"}
     assert "dv_hidden" not in m.sets                          # no odata_views row: not exposed
 
 
@@ -119,6 +125,15 @@ def test_skipped_with_reasons():
     assert "nullable" in reasons["dv_nullkey"]
     assert "not a date" in reasons["rv_bad_window"]
     assert "not found in ClickHouse" in reasons["rv_gone"]
+    assert "fact view needs a window column" in reasons["dv_nowindow"]
+
+
+def test_detail_without_date_column_is_read_whole():
+    m = model()
+    door, task = m.sets["rv_scwt_door"], m.sets["rv_scwt_task"]
+    assert not door.windowed and door.key == ["tenant_id", "door"]
+    assert door.description == "Detail view; read whole."
+    assert task.windowed and m.sets["dv_task"].windowed
 
 
 def test_dropped_column_and_types():
@@ -146,11 +161,11 @@ def test_refresh_reads_clickhouse_and_keeps_last_good():
     s.load({"tenant_id": 1, "views": list(VIEWS.values()), "measures": list(MEASURES.values())})
     cat = ReportingCatalog(Config(), ch, s, FakeRegistry(client_row()))
     cat.refresh()
-    assert len(cat.model("ct_reporting").sets) == 6
+    assert len(cat.model("ct_reporting").sets) == 7
     assert ch.queries[0][1] == {"db": "ct_reporting"}
     ch.answers = {}                                   # ClickHouse now fails every query
     cat.refresh()
-    assert len(cat.model("ct_reporting").sets) == 6 and cat.health()["catalog_error"]
+    assert len(cat.model("ct_reporting").sets) == 7 and cat.health()["catalog_error"]
 
 
 def test_no_refresh_before_settings_or_connection():

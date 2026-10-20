@@ -34,6 +34,8 @@ def fake_ch(date_cols: dict[str, list[str]]):
             return [(v,) for v in sorted(date_cols)]
         if sql == seed.DATE_COLUMNS_SQL:
             return [(v, c) for v, cols in sorted(date_cols.items()) for c in cols]
+        if sql == seed.ROWS_SQL:
+            return [(v, 1000 * (i + 1)) for i, v in enumerate(sorted(date_cols)) if v.startswith("rv_")]
         raise AssertionError(sql)
     return ch
 
@@ -53,6 +55,15 @@ def fake_ch(date_cols: dict[str, list[str]]):
 async def test_view_rules(client, view, body, reason):
     r = await client.put(f"/api/v1/odata/views/{view}", json=body)
     assert r.status_code == 422 and reason in r.json()["detail"], r.text
+
+
+async def test_detail_view_may_be_read_whole(client):
+    """An rv_ reference table has no business date: enabled without one, it is read whole.
+    A dv_ fact view is always windowed (spec D8, amended 20 Oct 2026)."""
+    r = await client.put("/api/v1/odata/views/rv_scwt_door", json={"kind": "detail", "enabled": True})
+    assert r.status_code == 200 and r.json()["date_column"] is None and r.json()["enabled"] is True
+    r = await client.put("/api/v1/odata/views/dv_x", json={"kind": "fact", "key_columns": ["a"], "enabled": True})
+    assert r.status_code == 422 and "fact view needs the date column" in r.json()["detail"]
 
 
 async def test_view_crud(client):
@@ -106,7 +117,9 @@ async def test_detail_seed_and_candidates(client):
     assert "dv_task" not in rows                          # dv_ rows come from DV_SEED only
     assert (await client.post("/api/v1/odata/views/seed-detail")).json() == {"added": 0, "enabled": 0}
     cands = {c["view"]: c for c in (await client.get("/api/v1/odata/views/candidates")).json()}
-    assert cands["dv_task"] == {"view": "dv_task", "date_columns": ["created_date"], "configured": False}
+    assert cands["dv_task"] == {"view": "dv_task", "date_columns": ["created_date"], "configured": False,
+                                "rows": None}
+    assert cands["rv_item_pack"]["rows"] == 2000 and cands["rv_vendor"]["rows"] == 4000   # 1000 x place in name order
     assert cands["rv_vendor"]["configured"] is True
 
 

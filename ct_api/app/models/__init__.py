@@ -21,6 +21,10 @@ from app.models.ai_provider import AiProvider
 from app.models.insight import InsightRun
 from app.models.parameter import Parameter
 from app.models.odata_view import OdataView
+from app.models.schema import (
+    SchemaObject, SchemaTarget, SchemaObjectState, SchemaChange, SchemaApplyRun,
+    SchemaRelease, CatalogDomain, CatalogDomainPattern,
+)
 
 __all__ = [
     "Base",
@@ -40,4 +44,6 @@ __all__ = [
     "InsightRun",
     "Parameter",
     "OdataView",
+    "SchemaObject", "SchemaTarget", "SchemaObjectState", "SchemaChange", "SchemaApplyRun",
+    "SchemaRelease", "CatalogDomain", "CatalogDomainPattern",
 ]

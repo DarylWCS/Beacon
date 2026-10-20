@@ -15,6 +15,7 @@ import {
   Plug,
   KeyRound,
   GitBranch,
+  Layers,
   ChevronLeft,
 } from 'lucide-react';
 import { clsx } from 'clsx';
@@ -31,6 +32,7 @@ const navigation = [
   { name: 'CDC Mappings', to: '/cdc-mappings', icon: Cable },
   { name: 'Replication', to: '/batch-feeds', icon: Database },
   { name: 'OData Views', to: '/odata-views', icon: Share2 },
+  { name: 'Schema', to: '/schema', icon: Layers },
   { name: 'Connections', to: '/connections', icon: Plug },
   { name: 'API Clients', to: '/api-clients', icon: KeyRound },
   { name: 'Pipeline', to: '/pipeline', icon: GitBranch },

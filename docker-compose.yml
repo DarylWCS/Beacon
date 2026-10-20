@@ -112,11 +112,19 @@ services:
       # Nightly tenant isolation check (ct_api/app/tenant_check.py), in the tenant's zone;
       # "" turns it off. A gap raises the Beacon alert tenant-scope-check.
       CT_TENANT_CHECK_AT: "02:30"
+      # Schema manager (ct_api/app/schema/): the repo's clickhouse/ folder, mounted below,
+      # and its nightly check of every target, after the tenant check; "" turns it off.
+      CT_SCHEMA_ROOT: /app/clickhouse
+      CT_SCHEMA_CHECK_AT: "02:45"
       # Stamped on pre-aggregated rows; must match the replica writers and ct-batch.
       TENANT_ID: "1"
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       AI_MODEL: ${AI_MODEL:-claude-opus-5-5}
       AI_EFFORT: ${AI_EFFORT:-medium}
+    volumes:
+      # Read-write: from Phase 2 the schema manager writes migration and object files
+      # here for the developer to commit (spec decision D4).
+      - ./clickhouse:/app/clickhouse
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,3 +1,7 @@
+-- DESIGN OF RECORD (2026-10-19): the objects in this file are also in clickhouse/schema/,
+-- one file per object, which the schema manager (ct-config -> Schema) checks every server
+-- against. Change both until the numbered steps become wrappers (schema manager plan, Phase 4).
+
 -- Task lifecycle timings straight from the CDC replica of CSNX.SCWT_TASK.
 -- The source table carries its own milestones (READY_*, START_*, COMPLETE_* date + time
 -- columns, TIME mapped to String by the feed), so no event stitching is needed.

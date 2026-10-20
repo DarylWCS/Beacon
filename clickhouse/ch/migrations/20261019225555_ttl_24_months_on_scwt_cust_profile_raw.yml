@@ -1,0 +1,18 @@
+version: "20261019225555"
+name: TTL 24 months on scwt_cust_profile_raw
+table: ct_master.scwt_cust_profile_raw
+development: &development
+  up: |
+    ALTER TABLE ct_master.scwt_cust_profile_raw MODIFY TTL toDateTime(_commit_ts) + INTERVAL 24 MONTH;
+  down: |
+    ALTER TABLE ct_master.scwt_cust_profile_raw REMOVE TTL;
+test:
+  up: |
+    ALTER TABLE ct_master.scwt_cust_profile_raw MODIFY TTL toDateTime(_commit_ts) + INTERVAL 24 MONTH;
+  down: |
+    ALTER TABLE ct_master.scwt_cust_profile_raw MODIFY TTL toDateTime(_commit_ts) + toIntervalMonth(36);
+production:
+  up: |
+    ALTER TABLE ct_master.scwt_cust_profile_raw MODIFY TTL toDateTime(_commit_ts) + INTERVAL 24 MONTH;
+  down: |
+    ALTER TABLE ct_master.scwt_cust_profile_raw REMOVE TTL;

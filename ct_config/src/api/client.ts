@@ -16,11 +16,24 @@ export class ApiError extends Error {
   }
 }
 
+/** The name typed once on the Schema pages, sent as X-CT-User until ct-api has sign-in
+ *  (schema manager plan P5). */
+export const WHO_KEY = 'ct.user';
+
+export function whoHeader(): Record<string, string> {
+  try {
+    const who = localStorage.getItem(WHO_KEY);
+    return who ? { 'X-CT-User': who } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const url = `${BASE_URL}${path}`;
   const options: RequestInit = {
     method,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...whoHeader() },
   };
   if (body !== undefined) {
     options.body = JSON.stringify(body);

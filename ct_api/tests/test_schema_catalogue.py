@@ -103,10 +103,12 @@ def test_user_password_from_env(monkeypatch):
             "CREATE USER IF NOT EXISTS ct_ai IDENTIFIED WITH sha256_password BY '{password}';\n")
     monkeypatch.setenv("CT_TEST_PW", "s3cret")
     stmts, note = user_statements(text)
-    assert stmts == ["CREATE USER IF NOT EXISTS ct_ai IDENTIFIED WITH sha256_password BY 's3cret'"] and note is None
+    assert stmts == ["CREATE USER IF NOT EXISTS ct_ai IDENTIFIED WITH sha256_password BY 's3cret'",
+                     "ALTER USER `ct_ai` IDENTIFIED WITH sha256_password BY 's3cret'"] and note is None
     monkeypatch.delenv("CT_TEST_PW")
     stmts, note = user_statements(text)
     assert "{password}" not in stmts[0] and "random password" in note
+    assert len(stmts) == 1          # an existing user's unknown password is left alone
 
 
 @pytest.mark.parametrize("sql,want", [

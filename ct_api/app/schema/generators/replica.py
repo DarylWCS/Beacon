@@ -159,13 +159,17 @@ def build_raw_ddl(feed: Feed) -> list[str]:
         if feed.retention_months
         else ""
     )
+    # Expired history goes a whole monthly part at a time instead of being rewritten row
+    # by row (the partition is the commit month). Cloud's _raw tables already had it; it
+    # joined the design on 2026-10-20 (schema manager, aligning the dev container).
+    drop_parts = ", ttl_only_drop_parts = 1" if feed.retention_months else ""
     create = (
         f"CREATE TABLE IF NOT EXISTS {table} (\n  " + ",\n  ".join(cols) + "\n)\n"
         f"ENGINE = MergeTree\n"
         f"PARTITION BY toYYYYMM(`_commit_ts`)\n"
         f"ORDER BY {_order_by(feed, '_commitseq', '_intentseq')}"
         f"{ttl}\n"
-        f"SETTINGS non_replicated_deduplication_window = {DEDUP_WINDOW}"
+        f"SETTINGS non_replicated_deduplication_window = {DEDUP_WINDOW}{drop_parts}"
     )
     view = (
         f"CREATE OR REPLACE VIEW {db}.{_q(history_view(feed))} AS\n"

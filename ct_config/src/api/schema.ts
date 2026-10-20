@@ -13,6 +13,7 @@ export interface ObjectFilters {
   origin?: string;
   target?: string;
   status?: string;
+  origin_ref?: string;
 }
 
 function qs(params: Record<string, string | undefined>): string {
@@ -98,5 +99,7 @@ export const schemaApi = {
     streamPost<ApplyResult>(`/schema/changes/${id}/rollback?target=${target}&stream=true`, onLine),
   releases: () => apiClient.get<SchemaRelease[]>('/schema/releases'),
   createRelease: (tag: string, notes?: string) => apiClient.post<SchemaRelease>('/schema/releases', { tag, notes }),
+  rebuildObject: (id: string) => apiClient.post<unknown>(`/schema/objects/${encodeURIComponent(id)}/rebuild`),
+  buildFeed: (feedId: string) => apiClient.post<{ built: string[]; missing_sources: string[] }>(`/schema/feeds/${feedId}/build`),
   snapshotUrl: (tag: string) => `${BASE_URL}/schema/releases/${encodeURIComponent(tag)}/snapshot`,
 };

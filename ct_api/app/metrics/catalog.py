@@ -170,7 +170,12 @@ async def regenerate(db: AsyncSession, builder) -> bool:
                       build_thresholds_sql(list(metrics))]
         for stmt in statements:
             await asyncio.to_thread(builder.command, stmt)
-        return True
     except Exception:  # noqa: BLE001
         log.exception("could not regenerate the kv__ support views")
         return False
+    # The schema manager expects what was just written (app/schema/record.py); best effort.
+    from app.schema import record
+    from app.schema.build import event_connection_id
+    await record.record_quietly(db, await event_connection_id(db),
+                                [f"view:{ddl.REPORTING_DB}.{v}" for v in (CATALOG, STATUS, THRESHOLDS)])
+    return True

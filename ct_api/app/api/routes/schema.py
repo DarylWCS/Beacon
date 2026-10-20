@@ -69,6 +69,7 @@ def _object_out(o: SchemaObject, state: SchemaObjectState | None = None) -> dict
 async def list_objects(database: str | None = None, kind: str | None = None,
                        layer: str | None = None, origin: str | None = None,
                        target: str | None = None, status: str | None = None,
+                       origin_ref: str | None = None,
                        retired: bool = False, db: AsyncSession = Depends(get_db)):
     """Registered objects, with their status on `target` when given. `status=extra` lists
     the live objects on that target the registry does not know."""
@@ -76,7 +77,8 @@ async def list_objects(database: str | None = None, kind: str | None = None,
     if not retired:
         stmt = stmt.where(SchemaObject.retired_at.is_(None))
     for col, value in ((SchemaObject.database, database), (SchemaObject.kind, kind),
-                       (SchemaObject.layer, layer), (SchemaObject.origin, origin)):
+                       (SchemaObject.layer, layer), (SchemaObject.origin, origin),
+                       (SchemaObject.origin_ref, origin_ref)):
         if value:
             stmt = stmt.where(col == value)
     objects = (await db.execute(stmt.order_by(SchemaObject.database, SchemaObject.kind,
@@ -752,3 +754,100 @@ async def preview_snapshot(db: AsyncSession = Depends(get_db), client_factory=De
     except ValueError as e:
         raise HTTPException(422, str(e))
     return PlainTextResponse(snapshot.with_passwords(text))
+
+
+# ------------------------------------------------------------------ generated objects (Phase 3)
+
+def get_build_client_factory():
+    """FastAPI dependency: `async (db, connection_id) -> client` for builds; tests override it."""
+    from app.schema.build import client_for_connection
+    return client_for_connection
+
+
+@router.post("/objects/{object_id:path}/rebuild")
+async def rebuild_object(object_id: str, db: AsyncSession = Depends(get_db)):
+    """Build a generated object again, with everything its origin owns (a feed's six
+    objects, an event type's tables, a measure), and record the result."""
+    from app.schema import build
+    o = await db.get(SchemaObject, object_id)
+    if o is None:
+        raise HTTPException(404, f"no object {object_id!r} in the registry")
+    if o.origin == "hand":
+        raise HTTPException(422, "a hand object changes through a schema change, not a rebuild")
+    try:
+        return await build.rebuild(db, o)
+    except build.BuildError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.post("/feeds/{feed_id}/build")
+async def build_feed(feed_id: str, db: AsyncSession = Depends(get_db),
+                     client_factory=Depends(get_build_client_factory)):
+    """Build a cdc feed's ClickHouse objects now (what saving the feed does in the background)."""
+    from app.schema import build
+    feed = await build._feed(db, feed_id)
+    if feed is None:
+        raise HTTPException(404, "no such feed")
+    if not build.feed_is_built_here(feed):
+        raise HTTPException(422, "only an enabled cdc feed with columns and a primary key has ClickHouse objects")
+    try:
+        ch = await client_factory(db, feed.target_connection_id or await build.event_connection_id(db))
+        return await build.build_feed(db, feed, ch=ch)
+    except build.BuildError as e:
+        raise HTTPException(422, str(e))
+
+
+async def _event_client(db: AsyncSession, client_factory):
+    from app.schema import build
+    try:
+        return await client_factory(db, await build.event_connection_id(db))
+    except build.BuildError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.get("/generated/reporting-views.sql")
+async def reporting_views_file(db: AsyncSession = Depends(get_db),
+                               client_factory=Depends(get_build_client_factory)):
+    """generated/ct_reporting_views.sql as reporting step 10 writes it: every enabled cdc
+    feed's rv_/rh_ view from the live source columns. `X-Missing-Sources` counts the feeds
+    whose ct_master view does not exist yet; the body lists none of them."""
+    from fastapi.responses import PlainTextResponse
+
+    from app.schema import build
+    from app.schema.generators import reporting_views
+    ch = await _event_client(db, client_factory)
+    stmts, missing, n_feeds = await build.reporting_views_all(db, ch)
+    return PlainTextResponse(reporting_views.render_file(stmts, n_feeds),
+                             headers={"X-Missing-Sources": ",".join(missing)[:8000],
+                                      "X-Views": str(len(stmts))})
+
+
+@router.post("/generated/reporting-views/apply")
+async def apply_reporting_views(db: AsyncSession = Depends(get_db),
+                                client_factory=Depends(get_build_client_factory)):
+    """Run every rv_/rh_ statement on the event connection's server and record them."""
+    from app.schema import build, record
+    from app.schema.generators import reporting_views
+    ch = await _event_client(db, client_factory)
+    stmts, missing, n_feeds = await build.reporting_views_all(db, ch)
+
+    def run():
+        ch.command(f"CREATE DATABASE IF NOT EXISTS {reporting_views.q(reporting_views.REPORTING_DB)}")
+        for s in stmts:
+            ch.command(s.sql.rstrip(";"))
+    await asyncio.to_thread(run)
+    await record.record_quietly(db, await build.event_connection_id(db), [s.id for s in stmts])
+    return {"views": len(stmts), "feeds": n_feeds, "missing_sources": missing}
+
+
+@router.post("/generated/tenant-policies/apply")
+async def apply_tenant_policies(db: AsyncSession = Depends(get_db),
+                                client_factory=Depends(get_build_client_factory)):
+    """A tenant_scope policy on every table with tenant_id in the scoped databases (what
+    reporting step 70 `policies --apply` did), recorded for the check."""
+    from app.schema import build, record
+    from app.schema.generators import tenant_scope
+    ch = await _event_client(db, client_factory)
+    built = await asyncio.to_thread(tenant_scope.build, ch)
+    await record.record_quietly(db, await build.event_connection_id(db), [s.id for s in built])
+    return {"policies": len(built), "tables": [f"{s.database}.{s.name.split('@', 1)[1]}" for s in built]}

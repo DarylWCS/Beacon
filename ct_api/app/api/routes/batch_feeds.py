@@ -5,6 +5,7 @@ from sqlalchemy.orm import selectinload
 from app.db import get_db
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
 from app.models.connection import Connection
+from app.schema.build import get_build_scheduler
 from app.schemas.batch_feed import (
     BatchFeedCreate,
     BatchFeedUpdate,
@@ -73,7 +74,8 @@ async def get_batch_feed(feed_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("", response_model=BatchFeedResponse, status_code=201)
-async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(get_db)):
+async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(get_db),
+                            schedule=Depends(get_build_scheduler)):
     source_type = data.source_type
     target_type = data.target_type
     if data.source_connection_id:
@@ -119,11 +121,15 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
     db.add(feed)
     await db.commit()
     await db.refresh(feed, ["columns"])
+    # A cdc feed's ClickHouse objects are built by ct-api now (schema manager Phase 3).
+    if feed.load_mode == "cdc" and feed.enabled:
+        schedule("feed", feed.id)
     return feed
 
 
 @router.put("/{feed_id}", response_model=BatchFeedResponse)
-async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSession = Depends(get_db)):
+async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSession = Depends(get_db),
+                            schedule=Depends(get_build_scheduler)):
     result = await db.execute(
         select(BatchFeed).options(selectinload(BatchFeed.columns)).where(BatchFeed.id == feed_id)
     )
@@ -188,6 +194,8 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
 
     await db.commit()
     await db.refresh(feed, ["columns"])
+    if feed.load_mode == "cdc" and feed.enabled:
+        schedule("feed", feed.id)
     return feed
 
 

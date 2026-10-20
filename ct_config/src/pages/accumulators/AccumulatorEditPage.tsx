@@ -6,6 +6,7 @@ import { Button } from '../../components/common/Button';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ConfirmDialog } from '../../components/common/ConfirmDialog';
 import { AccumulatorForm } from '../../components/accumulators/AccumulatorForm';
+import { ClickHouseObjectsPanel } from '../../components/common/ClickHouseObjectsPanel';
 import { BuildStatusChip } from '../../components/accumulators/BuildStatusChip';
 import {
   useAccumulator, useBuildAccumulator, useDeleteAccumulator, useMeasureDdl, useUpdateAccumulator,
@@ -130,6 +131,9 @@ export function AccumulatorEditPage() {
       <div style={{ maxWidth: 800, margin: '0 auto' }}>
         <AccumulatorForm key={`${measure.id}-${measure.definition_version}-${measure.updated_at}`} defaultValues={measure}
                          isEditing onSubmit={handleSubmit} loading={updateMutation.isPending} status={status} />
+        <div style={{ marginTop: 16 }}>
+          <ClickHouseObjectsPanel origin="measure" originRef={measure.id} />
+        </div>
       </div>
       <ConfirmDialog
         open={showDeleteDialog}

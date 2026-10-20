@@ -82,6 +82,10 @@ async def client(db_session):
     def _offline_admin():
         raise ConnectionError("no ClickHouse in tests")
     app.dependency_overrides[get_ch_admin] = lambda: _offline_admin
+    # Saving a feed or an event type builds its ClickHouse objects in the background
+    # (schema manager Phase 3); tests that care replace this with a recorder.
+    from app.schema.build import get_build_scheduler
+    app.dependency_overrides[get_build_scheduler] = lambda: (lambda kind, ref: None)
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as c:
         yield c

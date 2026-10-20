@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.exc import IntegrityError
+from app.schema.build import get_build_scheduler
 from app.db import get_db
 from app.models.event_type import EventType, EventField
 from app.schemas.event_type import EventTypeCreate, EventTypeUpdate, EventTypeResponse
@@ -61,7 +62,8 @@ async def get_event_type(event_type_id: str, db: AsyncSession = Depends(get_db))
 
 
 @router.post("", response_model=EventTypeResponse, status_code=201)
-async def create_event_type(data: EventTypeCreate, db: AsyncSession = Depends(get_db)):
+async def create_event_type(data: EventTypeCreate, db: AsyncSession = Depends(get_db),
+                            schedule=Depends(get_build_scheduler)):
     _validate_current_config(
         data.enable_current_table, data.current_entity_key,
         data.current_version_field, {f.name for f in data.fields},
@@ -81,11 +83,15 @@ async def create_event_type(data: EventTypeCreate, db: AsyncSession = Depends(ge
         await db.rollback()
         raise HTTPException(409, f'Event type "{data.name}" already exists')
     await db.refresh(et, ["fields"])
+    # Its ct_events tables are built by ct-api now, as ct_writer would on the first event
+    # (schema manager Phase 3), so the schema check can record them.
+    schedule("event_type", et.id)
     return _to_response(et)
 
 
 @router.put("/{event_type_id}", response_model=EventTypeResponse)
-async def update_event_type(event_type_id: str, data: EventTypeUpdate, db: AsyncSession = Depends(get_db)):
+async def update_event_type(event_type_id: str, data: EventTypeUpdate, db: AsyncSession = Depends(get_db),
+                            schedule=Depends(get_build_scheduler)):
     result = await db.execute(
         select(EventType).options(selectinload(EventType.fields)).where(EventType.id == event_type_id)
     )
@@ -120,6 +126,7 @@ async def update_event_type(event_type_id: str, data: EventTypeUpdate, db: Async
 
     await db.commit()
     await db.refresh(et, ["fields"])
+    schedule("event_type", et.id)
     return _to_response(et)
 
 

@@ -40,11 +40,14 @@ USAGE
 changes nothing in the database. Add `--apply` to
 also run it. `check` lists exposed views whose ct_master source has gone away.
 
-Defaults point at the compose stack on localhost; every one is overridable by env var.
+Since the schema manager's Phase 3 (2026-10-20) the views are built by ct-api
+(ct_api/app/schema/generators/reporting_views.py), on the server its event connection
+points at, and recorded for the nightly schema check; `generate` and `--apply` only call
+the API, so they need no ClickHouse password. Saving a cdc feed builds its two views
+too. `check` still reads ClickHouse directly and needs CLICKHOUSE_PASSWORD.
 """
 
 import argparse
-import datetime as dt
 import os
 import sys
 
@@ -62,8 +65,7 @@ CH = dict(
     host=os.getenv("CLICKHOUSE_HOST", "eel0w2zdr2.eu-west-2.aws.clickhouse.cloud"),
     port=int(os.getenv("CLICKHOUSE_PORT", "8443")),
     username=os.getenv("CLICKHOUSE_USER", "default"),
-    password=os.environ["CLICKHOUSE_PASSWORD"] if "CLICKHOUSE_PASSWORD" in os.environ
-        else sys.exit("CLICKHOUSE_PASSWORD is not set. Set it to the Clickhouse-Cloud password before running."),
+    password=os.getenv("CLICKHOUSE_PASSWORD"),
     secure=os.getenv("CLICKHOUSE_SECURE", "true").lower() == "true",
 )
 
@@ -101,6 +103,8 @@ def feeds() -> list[dict]:
 
 
 def client():
+    if not CH["password"]:
+        sys.exit("CLICKHOUSE_PASSWORD is not set. Set it to the Clickhouse-Cloud password before running.")
     return clickhouse_connect.get_client(**CH)
 
 
@@ -132,53 +136,18 @@ def build_view(target: str, source_db: str, source_view: str, cols: list[str], h
 
 
 def generate(args) -> int:
-    fs = feeds()
-    ch = client()
-
-    statements = [
-        f"CREATE DATABASE IF NOT EXISTS {q(REPORTING_DB)}\n"
-        f"COMMENT 'Control Tower exposed view layer -- consumers read here, never ct_master';"
-    ]
-    made = 0
-    missing: list[str] = []
-
-    for f in sorted(fs, key=lambda x: (x["target_schema"], x["target_table"])):
-        db, table = f["target_schema"], f["target_table"]
-
-        pairs = [(f"v_{table}", CURRENT_PREFIX + table, False)]
-        if f.get("keep_history", True):
-            pairs.append((f"vh_{table}", HISTORY_PREFIX + table, True))
-
-        for source_view, target, history in pairs:
-            cols = columns_of(ch, db, source_view)
-            if not cols:
-                missing.append(f"{db}.{source_view}")
-                continue
-            statements.append(build_view(target, db, source_view, cols, history))
-            made += 1
-
-    header = (
-        "-- " + "=" * 74 + "\n"
-        "-- Control Tower -- ct_reporting view layer\n"
-        "--\n"
-        "-- GENERATED FILE. Do not edit. Regenerate with:\n"
-        "--   python scripts/generate_ct_reporting.py generate\n"
-        "--\n"
-        f"-- Generated {dt.date.today().isoformat()} from {len(fs)} enabled CDC feeds.\n"
-        f"-- {made} views. Source of truth for the column lists: system.columns on the\n"
-        "-- ct_master v_/vh_ views, so this file matches what is really there.\n"
-        "--\n"
-        "-- A column added to a source table is invisible here until this is re-run.\n"
-        "-- Re-run it in the same step that restarts ct-replica-raw / ct-replica-current.\n"
-        "-- " + "=" * 74 + "\n"
-    )
-    sql = header + "\n\n".join(statements) + "\n"
+    """Ask ct-api for the file (and, with --apply, to build the views)."""
+    r = requests.get(f"{CT_API}/schema/generated/reporting-views.sql", timeout=300)
+    r.raise_for_status()
+    sql = r.text
+    made = int(r.headers.get("X-Views", "0"))
+    missing = [m for m in r.headers.get("X-Missing-Sources", "").split(",") if m]
 
     out = args.out
     os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     with open(out, "w", encoding="utf-8") as fh:
         fh.write(sql)
-    print(f"{made} views written to {out} ({len(fs)} enabled cdc feeds)")
+    print(f"{made} views written to {out}")
 
     if missing:
         print(f"\n{len(missing)} ct_master source views do not exist yet:")
@@ -186,13 +155,12 @@ def generate(args) -> int:
             print(f"  ! {m}")
         if len(missing) > 20:
             print(f"  ... and {len(missing) - 20} more")
-        print("The writers have not ensured those feeds. Start them, then re-run:")
-        print("  docker compose up -d ct-replica-raw ct-replica-current")
+        print("Save the feed again in ct-config (it builds its objects), or rebuild it from the Schema page.")
 
     if args.apply:
-        for stmt in statements:
-            ch.command(stmt.rstrip(";"))
-        print(f"applied {len(statements)} statements to {CH['host']}:{CH['port']}")
+        a = requests.post(f"{CT_API}/schema/generated/reporting-views/apply", timeout=900)
+        a.raise_for_status()
+        print(f"applied {a.json()['views']} views through ct-api (recorded for the schema check)")
     else:
         print("nothing applied -- add --apply to run it")
 

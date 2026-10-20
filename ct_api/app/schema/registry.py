@@ -202,7 +202,7 @@ def measure_objects(acc: Accumulator) -> list[Wanted]:
 def event_objects(et: EventType) -> list[Wanted]:
     s, gen = _slug(et.name), GENERATORS["event"]
     out = [Wanted("table", "ct_events", f"{s}_raw", "event", et.id, generator=gen)]
-    if et.enable_current_table:
+    if et.enable_current_table and et.current_entity_key:      # ct_writer skips an empty key
         cur = object_id("table", "ct_events", f"{s}_current")
         out += [Wanted("table", "ct_events", f"{s}_current", "event", et.id, generator=gen),
                 Wanted("materialized_view", "ct_events", f"{s}_current_mv", "event", et.id,

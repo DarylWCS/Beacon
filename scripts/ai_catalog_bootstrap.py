@@ -8,7 +8,9 @@ Sources, in order of authority:
      about the ~110 configured-but-unrun batch feeds.
   2. `batch_feeds` -- table descriptions and primary keys, joined on target table.
   3. `event_types` -- descriptions, field lists and current-table entity keys.
-  4. `app/ai/seed/glossary.yaml` and `domains.yaml` -- the human layer.
+  4. The glossary and the domain patterns -- the human layer. Both are edited in ct-config
+     (Schema -> Catalogue); domains are read from ct-api, falling back to
+     `app/ai/seed/domains.yaml`, and `glossary.yaml` only seeds terms a new database lacks.
 
 Everything derived is refreshed on every run. Everything a human has touched is left
 alone: a row with `verified = true` never has its description, grain or domain
@@ -92,8 +94,27 @@ def slug(name: str) -> str:
 # --------------------------------------------------------------------------- inputs
 
 def load_yaml(name: str) -> dict:
-    with open(os.path.join(SEED, name), encoding="utf-8") as fh:
+    """A seed file, or {} when it is gone: since the schema manager's Phase 4 (20 Oct 2026)
+    the glossary and the domains live in ct_config and are edited in ct-config; the YAML
+    files only seed a new database."""
+    path = os.path.join(SEED, name)
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
         return yaml.safe_load(fh) or {}
+
+
+def load_domains() -> tuple[list, list]:
+    """(patterns, hidden) from ct-api (ct-config -> Schema -> Catalogue), else the YAML."""
+    try:
+        with urllib.request.urlopen(f"{API}/schema/catalog/domains", timeout=30) as r:
+            d = json.load(r)
+        if d.get("patterns"):
+            return [[p["pattern"], p["domain"]] for p in d["patterns"]], list(d.get("hidden") or [])
+    except Exception as e:  # noqa: BLE001
+        print(f"  !! could not read domains from {API}: {e}  (falling back to domains.yaml)")
+    y = load_yaml("domains.yaml")
+    return y.get("patterns", []), y.get("hidden", [])
 
 
 def api_get(path: str):
@@ -376,7 +397,7 @@ def main() -> int:
     args = ap.parse_args()
 
     started = time.monotonic()
-    domains = load_yaml("domains.yaml").get("patterns", [])
+    domains, hidden_patterns = load_domains()
     glossary = load_yaml("glossary.yaml")
     print(f"loaded {len(domains)} domain patterns, {len(glossary.get('terms', []))} glossary terms")
 
@@ -387,7 +408,6 @@ def main() -> int:
     print(f"loaded {len(feeds)} batch feeds, {len(events)} event types")
 
     ch = ch_client(os.getenv("CH_USER", "ct"), os.getenv("CH_PASSWORD", "ct_local_pw"))
-    hidden_patterns = load_yaml("domains.yaml").get("hidden", [])
     tables = collect(ch, args, domains, hidden_patterns, feeds_by_table, events_by_slug)
     ncols = sum(len(t.columns) for t in tables)
     print(f"found {len(tables)} tables, {ncols} columns in ClickHouse")
@@ -423,7 +443,7 @@ def main() -> int:
     print(f"  {'elapsed':<18} {time.monotonic() - started:.1f}s")
     if by_domain.get("other"):
         print(f"\n  note: {by_domain['other']} table(s) landed in domain 'other' -- "
-              f"add a pattern to seed/domains.yaml rather than editing rows by hand")
+              f"add a pattern in ct-config (Schema -> Catalogue -> Domains) rather than editing rows by hand")
     return 0
 
 

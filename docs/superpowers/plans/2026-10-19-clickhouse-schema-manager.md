@@ -233,34 +233,34 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 **Acceptance (spec):** a fresh ClickHouse container bootstrapped from the button passes steps 90, 95, 60 `check` and 70 `check`; the assistant answers "what is a DC" from the glossary table after `glossary.yaml` has been deleted.
 
 ### Task 4.1 — Bootstrap
-- [ ] `app/schema/bootstrap.py`, every step idempotent and logged as a run:
+- [x] `app/schema/bootstrap.py`, every step idempotent and logged as a run:
   1. Databases (P2 list).
   2. Server objects: roles, settings profiles, users with passwords from env (P9), grants (hand files under `_server/`).
   3. `init` + baseline + `houseplant migrate` (every migration). **Before that**, apply every hand object file directly in dependency order (the baseline marks "existing objects as version 0", so on an empty server the version-0 objects must come from the files, not from migrations). Then `migrate`, so later migrations run over them.
   4. Generated objects in dependency order: replica (all enabled feeds) → `rv_`/`rh_` → `kv_`/`agg_` (`build_many`) → `kv__*` → event tables → tenant policies.
   5. Catalogue: nothing for a non-reference target (D6). `COMMENT` clauses arrive with the DDL.
   6. Smoke tests: `reporting_90_smoke_tests.sql`, `reporting_95_source_check.sql`, `invariants.sql`, step 60 `check` (via the API), step 70 `check` (`tenant_scope.evaluate`). Results go on the target page.
-- [ ] `min_ch_version` refusal names the object. Known minimums go in file headers: refreshable MVs `24.8` (`pallet_*_eod_mv`, and every `agg_…_mv` in `measure.py`), `DEFINER`/`SQL SECURITY` `24.4`.
-- [ ] `bootstrap_status` per step on `schema_targets`.
+- [x] `min_ch_version` refusal names the object. Known minimums go in file headers: refreshable MVs `24.8` (`pallet_*_eod_mv`, and every `agg_…_mv` in `measure.py`), `DEFINER`/`SQL SECURITY` `24.4`.
+- [x] `bootstrap_status` per step on `schema_targets`.
 
 ### Task 4.2 — Glossary and domains tables
-- [ ] Alembic `021_catalog_tables`: `ai_glossary.aliases`, `ai_glossary.updated_by` (P11). Seed `catalog_domains`/`catalog_domain_patterns` from `domains.yaml`, insert-only, at startup (as reports are seeded).
-- [ ] `catalog_rules.pick_domain`/`is_hidden` take the pattern rows. `ai_catalog_bootstrap.py` reads glossary terms only to seed (unchanged insert-only behaviour), and reads domains and hidden patterns from `GET /schema/catalog/domains`, falling back to the YAML only when ct-api is unreachable. The prompt's glossary already reads `ai_glossary` (finding 1).
-- [ ] Pages: `SchemaCataloguePage` with Glossary and Domains tabs (patterns are an ordered, drag-sortable list per the first-match rule).
-- [ ] Acceptance: delete `glossary.yaml` locally (do not commit the deletion), restart, ask Beacon "what is a DC". It answers from `ai_glossary`.
+- [x] Alembic `021_catalog_tables`: `ai_glossary.aliases`, `ai_glossary.updated_by` (P11). Seed `catalog_domains`/`catalog_domain_patterns` from `domains.yaml`, insert-only, at startup (as reports are seeded).
+- [x] `catalog_rules.pick_domain`/`is_hidden` take the pattern rows. `ai_catalog_bootstrap.py` reads glossary terms only to seed (unchanged insert-only behaviour), and reads domains and hidden patterns from `GET /schema/catalog/domains`, falling back to the YAML only when ct-api is unreachable. The prompt's glossary already reads `ai_glossary` (finding 1).
+- [x] Pages: `SchemaCataloguePage` with Glossary and Domains tabs (patterns are an ordered, drag-sortable list per the first-match rule).
+- [x] Acceptance: delete `glossary.yaml` locally (do not commit the deletion), restart, ask Beacon "what is a DC". It answers from `ai_glossary`.
 
 ### Task 4.3 — Descriptions and `COMMENT`
-- [ ] `PUT objects/{id}/description` → `ai_catalog_tables`/`ai_catalog_columns` with `verified = true` (only the reference target's rows exist, D6). Measures and metrics are read-only with a link.
-- [ ] Hand objects: when an object is next in a change, `propose` inserts or updates `COMMENT` clauses from the catalogue rows. Generated objects: generators emit `COMMENT` from the catalogue rows. Views use `COMMENT` on the view; for column comments on views, check support on 26.x in this task and record the result in Deviations.
-- [ ] `GET catalog/export?target=&format=json|markdown`.
+- [x] `PUT objects/{id}/description` → `ai_catalog_tables`/`ai_catalog_columns` with `verified = true` (only the reference target's rows exist, D6). Measures and metrics are read-only with a link.
+- [x] Hand objects: when an object is next in a change, `propose` inserts or updates `COMMENT` clauses from the catalogue rows. Generated objects: generators emit `COMMENT` from the catalogue rows. Views use `COMMENT` on the view; for column comments on views, check support on 26.x in this task and record the result in Deviations.
+- [x] `GET catalog/export?target=&format=json|markdown`.
 
 ### Task 4.4 — Script wrappers and docs
-- [ ] `reporting_10` done in Phase 3; `reporting_70_tenant_scope.py` `policies`/`check` call the API; `admin` applies the hand files through `POST targets/{id}/apply-hand?files=_server/…` (or is retired in favour of bootstrap step 2; decide with Daryl at the review).
-- [ ] `scripts/clickhouse/reporting/README.md` rewritten around the Schema tool; the numbered SQL files are marked "generated from `clickhouse/schema/`" or retired.
-- [ ] `docs/architecture.md` new section "How ClickHouse objects are created" (finding 8); `CLAUDE.md` **Schema manager** note completed.
+- [x] `reporting_10` done in Phase 3; `reporting_70_tenant_scope.py` `policies`/`check` call the API; `admin` applies the hand files through `POST targets/{id}/apply-hand?files=_server/…` (or is retired in favour of bootstrap step 2; decide with Daryl at the review).
+- [x] `scripts/clickhouse/reporting/README.md` rewritten around the Schema tool; the numbered SQL files are marked "generated from `clickhouse/schema/`" or retired.
+- [x] `docs/architecture.md` new section "How ClickHouse objects are created" (finding 8); `CLAUDE.md` **Schema manager** note completed.
 
 ### Task 4.5 — Live acceptance
-- [ ] `docker run` a fresh ClickHouse at the compose tag, register it as a `development` target, bootstrap from the button, and get steps 90, 95, 60 `check` and 70 `check` green (90 and 95 assertions on an empty server: record which ones need data and treat them as expected-empty). Then the glossary check. **Stop for review.**
+- [x] `docker run` a fresh ClickHouse at the compose tag, register it as a `development` target, bootstrap from the button, and get steps 90, 95, 60 `check` and 70 `check` green (90 and 95 assertions on an empty server: record which ones need data and treat them as expected-empty). Then the glossary check. **Stop for review.**
 
 ---
 
@@ -321,3 +321,23 @@ Checked on 2026-10-19; 0.2.5 is the latest on PyPI. The wheel was unpacked under
 - **Panel:** `ClickHouseObjectsPanel` on the feed (cdc only) and measure edit pages, the feed's tenant policies included, refreshing every 15 s.
 
 **Acceptance (20 Oct 2026, Daryl's go-ahead for a temporary feed on Cloud).** Step 10 `generate` against Cloud with the new API: identical to the old script's output byte for byte (240 views, 120 feeds), with no `CLICKHOUSE_PASSWORD` set. Temporary csv feed `zz_schema_p3_test` (columns from `csnx-scwt_cal_except`, file `SCWT_CAL_EXCEPT.csv`, header only): saved -> **all six objects and both policies `ok` on Cloud 7 s later**, no script run; Seed Now succeeded (0 rows) and they stayed `ok`; a Cloud check then showed 1,209 objects with no drift. Clean-up: feed deleted, objects and policies dropped on Cloud, registry re-synced; nothing re-appeared a minute later and the Cloud check was back to its earlier state (1,201 objects, 2 missing, 4 extra).
+
+### Phase 4 (20 Oct 2026)
+
+- **Bootstrap order (Task 4.1).** Hand and generated objects cannot be built in two passes: a `dv_` view reads a generated `v_`, a dictionary reads a `v_`, a tenant policy calls the hand `tenant_of_user`. Bootstrap therefore builds every object in one dependency order (the snapshot's `ordered_objects`). Server objects come first, grants included. Each object's SQL comes from its hand file, its generator (`rv_`/`rh_` read the columns the new server's `v_`/`vh_` now have), the catalogue builders (`kv__*`), or, for `kv_`/`agg_`/service tables, the reference server's DDL made portable and idempotent: the measure builder only reaches the designated server. Migrations come after the objects, applying only those whose change is `applied` somewhere (a rolled-back one is skipped).
+- **Bootstrap also writes the tenant mapping** (`ct_admin.tenant_users`), or step 70's check fails on `test_analyst`, and loads each dictionary by name (`SYSTEM RELOAD DICTIONARIES` only reloads ones that loaded before). The reference is refused unless `force=true`.
+- **Users:** the password comes from the env var the file names (`CLICKHOUSE_BUILDER_PASSWORD`, `CLICKHOUSE_AI_PASSWORD`). Otherwise a random one is used and named in the result (`test_analyst`: `CLICKHOUSE_TEST_ANALYST_PASSWORD` is not set).
+- **Retention (Daryl, 20 Oct).** 119 of 120 enabled cdc feeds had `retention_months` unset while every Cloud `_raw` had a 36-month TTL, so a server built from configuration had none (invariant `raw_without_ttl`: 119). All 120 feeds are now 36 months. No ClickHouse change was needed.
+- **Smoke and check fixes.** Three were false failures on Cloud too:
+  - step 95 2b did not recognise `SharedReplacingMergeTree`, failing all 120 `_current` tables;
+  - step 95 2e flagged `api_audit_log` and the old `snapshot_pallet*` (now replica tables only);
+  - step 90 flagged `dv_parameter`, which is per facility by design, for having no `company_code`.
+  Step 90's "unexposed `v_`" check took the lifecycle view `v_task_cycle_times` for a replica; it now requires a `_current` table beside it. The SQL files are mounted read-only into ct-api at `/app/reporting` (`CT_REPORTING_SCRIPTS`) for `app/schema/smoke.py`.
+- **Glossary stays `ai_glossary` (P11)**, plus `aliases` and `updated_by` (alembic `021`, startup ALTERs). Aliases go into the prompt ("Also called: …"). Domains (P12) are seeded insert-only at startup. `ai_catalog_bootstrap.py` reads `GET /schema/catalog/domains` and falls back to the YAML; a missing YAML is no longer an error.
+- **COMMENTs (Task 4.3).** A description saved on an object's page is written to the catalogue rows (verified), then applied to the reference server as `ALTER TABLE … MODIFY COMMENT` / `COMMENT COLUMN` (tables), with the new hash recorded. Generators do **not** put COMMENT in their CREATE: that would break parity with the writers, and the ALTER reaches existing tables anyway. A hand file gets its COMMENT the next time it is in a change. ClickHouse has no column comments on views.
+- **No `GET objects/{id}/description`:** `GET objects/{id}` (whose id matches any path) would take it, so the object detail carries `catalogue` instead.
+- **Step 70 `admin` is unchanged** and still prints and applies `ADMIN_SQL`. Bootstrap's server step and the hand files under `_server/` and `ct_admin/` replace it for a new server. Retiring it is left for Daryl.
+
+**Acceptance (20 Oct 2026).**
+- **Bootstrap.** A brand-new ClickHouse 26.9 container (`ct-schema-scratch` on the compose network, through a temporary connection and target) was bootstrapped from the API in 18.6 s: 6 databases, server objects, 1,179 objects, 0 errors, ledger and baseline, 1,201 hashes recorded, and **76 of 76 checks passed** (step 90: 58, step 95: 10, invariants: 6, step 60 and step 70). A second bootstrap over the first also ran with 0 errors.
+- **Glossary.** With `glossary.yaml` removed from the ct-api image, Beacon answered "what is a DC?" from `ai_glossary` ("a distribution centre … a facility … `facility_code` / `facl` … above the warehouse"). The file was then restored, and the scratch server, target and connection removed.

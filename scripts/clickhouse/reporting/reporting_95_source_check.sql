@@ -77,7 +77,9 @@ SELECT name, engine_full
 FROM system.tables
 WHERE database = 'ct_master'
   AND endsWith(name, '_current')
-  AND NOT (startsWith(engine_full, 'ReplacingMergeTree')
+  -- Cloud names the engine SharedReplacingMergeTree(<path>, <replica>, ...); matched
+  -- too since 2026-10-20 (every Cloud _current table failed this check before).
+  AND NOT (match(engine_full, '^(Shared|Replicated)?ReplacingMergeTree')
            AND position(engine_full, '_commitseq, is_deleted') > 0)
 ORDER BY name;
 
@@ -100,11 +102,14 @@ WHERE database = 'ct_master'
   AND partition_key != ''
 ORDER BY name;
 
--- 2e. Every sorting key leads with tenant_id.
+-- 2e. Every sorting key leads with tenant_id. Replica tables only (since 2026-10-20):
+--     ct_master also holds api_audit_log (ct-query/ct-odata, keyed by time, no tenant)
+--     and the old snapshot_pallet copies, which are not replicas.
 SELECT name, sorting_key
 FROM system.tables
 WHERE database = 'ct_master'
   AND engine LIKE '%MergeTree'
+  AND match(name, '_(raw|current)$')
   AND sorting_key NOT LIKE 'tenant_id%'
 ORDER BY name;
 

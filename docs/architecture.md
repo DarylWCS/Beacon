@@ -199,6 +199,22 @@ Milestone timings per business entity are views over data the platform already h
 
 If a view becomes hot, the same `SELECT` becomes a refreshable materialized view into an `AggregatingMergeTree` keyed by the entity.
 
+## How ClickHouse objects are created
+
+Since October 2026 the ClickHouse schema has one owner: the **schema manager** (ct-config → Schema, ct-api `app/schema/`, routes `/api/v1/schema/`). Its design: `docs/superpowers/specs/2026-10-19-clickhouse-schema-manager-design.md`.
+
+| Objects | Design of record | Built by |
+|---|---|---|
+| Databases, `dv_` views, dictionaries, calendar, lifecycle views, `pallet_eod*`, `ct_plan` and `ct_admin` tables, roles, users, settings profiles, quotas, grants | One file per object under `clickhouse/schema/<database>/<kind>/<name>.sql` (`_server` for server objects) | A **schema change** (Schema → Changes), which becomes a Houseplant migration in `clickhouse/ch/migrations/` and is applied one target at a time; or **bootstrap** on a new server |
+| `ct_master.<t>_raw` / `_current` / `v_` / `vh_`, `ct_reporting.rv_` / `rh_`, tenant row policies | The cdc feed in `ct_config.batch_feeds` | ct-api, when the feed is saved or enabled (`app/schema/generators/replica.py`, `reporting_views.py`, `tenant_scope.py`); the replica writers still run the same DDL (copies kept equal by `tests/test_generator_parity.py`) |
+| `ct_events.<type>_raw` / `_current` / `_current_mv` | The event type | ct-api when the event type is saved (`generators/events.py`); ct-writer on the first event |
+| `ct_reporting.kv_<id>`, `ct_metric.agg_<id>` / `_mv`, `kv__catalog` / `kv__status` / `kv__thresholds` | The measure and metric definitions | The measure builder (`app/metrics/builder.py`, `catalog.py`), on save |
+| `ct_events.events`, `ct_master.api_audit_log` | ct-event-store, ct-query / ct-odata | Those services, on start |
+
+Every build ct-api makes records the object's DDL hash on the target it built on (`app/schema/record.py`). A **nightly check** (`CT_SCHEMA_CHECK_AT`, 02:45) compares every registered target with the design. It reports objects as missing, drifted or extra, runs the zero-row invariants in `clickhouse/schema/invariants.sql`, and raises the Beacon alert `schema-check-<target>`.
+
+A **release** writes the whole design as one portable SQL file, `clickhouse/schema/snapshots/schema_<tag>.sql`. **Bootstrap** (Schema → Targets) builds an empty server: databases, server objects, every object in dependency order, the tenant mapping and the Houseplant ledger, then runs the step 90 and 95 smoke tests, the invariants, and the step 60 and 70 checks. Data is never part of it: Seed Now per feed does that.
+
 ## CDC Mapping Configuration
 
 Each CDC mapping defines how a DB2 table change becomes a CT event:

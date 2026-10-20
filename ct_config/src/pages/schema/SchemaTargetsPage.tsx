@@ -5,10 +5,10 @@ import { Badge } from '../../components/common/Badge';
 import { DataTable, type Column } from '../../components/common/DataTable';
 import { schemaApi } from '../../api/schema';
 import {
-  useAddSchemaTarget, useSchemaMutation, useDeleteSchemaTarget, useSchemaCheck, useSchemaRuns, useSchemaTargetSuggestions,
+  useAddSchemaTarget, useSchemaMutation, useSchemaRun, useDeleteSchemaTarget, useSchemaCheck, useSchemaRuns, useSchemaTargetSuggestions,
   useSchemaTargets, useUpdateSchemaTarget,
 } from '../../hooks/useSchema';
-import type { SchemaEnvironment, SchemaTarget } from '../../types/schema';
+import type { BootstrapResult, SchemaEnvironment, SchemaTarget } from '../../types/schema';
 import { Card, CheckLog, SchemaTabs, when } from './common';
 
 const ENVIRONMENTS: SchemaEnvironment[] = ['development', 'test', 'production'];
@@ -66,12 +66,38 @@ function Runs({ targetId }: { targetId: string }) {
   );
 }
 
+function BootstrapStatus({ target }: { target?: SchemaTarget }) {
+  const b = target?.bootstrap_status as BootstrapResult & { at?: string } | null | undefined;
+  if (!b?.steps) return null;
+  return (
+    <Card>
+      <div style={{ fontSize: 14, fontWeight: 600 }}>Last bootstrap of {target?.name} — {when(b.at)} — {b.ok ? <Badge variant="success">ok</Badge> : <Badge variant="warning">problems</Badge>}</div>
+      <table style={{ fontSize: 13, marginTop: 6 }}>
+        <tbody>
+          {Object.entries(b.steps).map(([k, v]) => (
+            <tr key={k}><td style={{ padding: '2px 12px 2px 0', fontWeight: 600 }}>{k}</td>
+              <td style={{ padding: '2px 12px 2px 0' }}>{v.ok ? '✓' : '✗'}</td><td style={{ padding: '2px 0' }}>{v.detail}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {b.smoke?.filter((s) => !s.ok).map((s) => (
+        <div key={s.name} style={{ fontSize: 12, color: '#dc2626' }}>{s.name}: {s.detail}</div>
+      ))}
+      {b.errors?.length > 0 && <pre style={{ fontSize: 11, maxHeight: 160, overflow: 'auto' }}>{b.errors.join('\n')}</pre>}
+      <div style={{ fontSize: 12, color: 'var(--c-text-muted)', marginTop: 6 }}>
+        Data is not part of it: seed each feed with Seed Now, or scripts/rebuild_replica_tables.py.
+      </div>
+    </Card>
+  );
+}
+
 export function SchemaTargetsPage() {
   const { data: targets = [], isLoading } = useSchemaTargets();
   const update = useUpdateSchemaTarget();
   const del = useDeleteSchemaTarget();
   const check = useSchemaCheck();
   const init = useSchemaMutation((id: string) => schemaApi.initTarget(id));
+  const boot = useSchemaRun();
   const [open, setOpen] = useState<string | null>(null);
 
   const columns: Column<SchemaTarget>[] = [
@@ -102,6 +128,13 @@ export function SchemaTargetsPage() {
         <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
           <Button size="sm" variant="secondary" loading={check.running === t.id} disabled={!!check.running}
                   onClick={() => check.run(t.id)}>Check</Button>
+          {!t.is_reference && (
+            <Button size="sm" variant="secondary" loading={boot.running === t.id} disabled={!!boot.running}
+                    title="Build the whole design on this server: databases, users, every object, the ledger, then the smoke tests"
+                    onClick={() => { if (confirm(`Bootstrap ${t.name}? It creates every database, user and object of the design there. Data is not copied.`)) { setOpen(t.id); boot.run(t.id, (onLine) => schemaApi.bootstrap(t.id, onLine).then((r) => ({ ok: r.ok, error: r.ok ? null : 'finished with problems: see the bootstrap result below' }))); } }}>
+              Bootstrap
+            </Button>
+          )}
           {!t.has_ledger && (
             <Button size="sm" variant="secondary" loading={init.isPending && init.variables === t.id}
                     title="Create ct_admin and Houseplant's ledger, and count what is there now as version 0"
@@ -127,6 +160,8 @@ export function SchemaTargetsPage() {
                    onRowClick={(t) => setOpen(open === t.id ? null : t.id)}
                    emptyTitle="No targets" emptyDescription="Add the server the event connection points at first; it becomes the reference." />
         <CheckLog lines={check.log} error={check.error} />
+        <CheckLog lines={boot.log} error={boot.error} />
+        {open && <BootstrapStatus target={targets.find((t) => t.id === open)} />}
         {init.error && <div style={{ color: '#dc2626', fontSize: 12 }}>{String(init.error.message)}</div>}
         {open && (
           <Card>

@@ -65,10 +65,13 @@ WHERE database = 'ct_reporting' AND startsWith(name, 'rh_')
       (SELECT name FROM system.tables WHERE database = 'ct_master')
 ORDER BY name;
 
--- ASSERT: no ct_master current view has been left unexposed.
+-- ASSERT: no ct_master current view has been left unexposed. Replica views only:
+-- a v_ with a <t>_current table beside it (v_task_cycle_times is a lifecycle view).
 SELECT name AS unexposed_source
 FROM system.tables
 WHERE database = 'ct_master' AND startsWith(name, 'v_')
+  AND concat(substring(name, 3), '_current') IN
+      (SELECT name FROM system.tables WHERE database = 'ct_master')
   AND concat('rv_', substring(name, 3)) NOT IN
       (SELECT name FROM system.tables WHERE database = 'ct_reporting')
 ORDER BY name;
@@ -102,9 +105,12 @@ WHERE t.database = 'ct_reporting'
 ORDER BY view_name;
 
 -- ASSERT: every dv_ view that returns tenant_id also returns company_code.
+-- dv_parameter is the exception: operating parameters are set per facility (and
+-- carrier), not per company.
 SELECT c.table AS view_name
 FROM system.columns AS c
 WHERE c.database = 'ct_reporting' AND startsWith(c.table, 'dv_') AND c.name = 'tenant_id'
+  AND c.table != 'dv_parameter'
   AND c.table NOT IN (SELECT table FROM system.columns
                       WHERE database = 'ct_reporting' AND name = 'company_code')
 ORDER BY view_name;

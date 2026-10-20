@@ -66,6 +66,11 @@ class TargetClient:
     def command(self, sql: str) -> None:
         self._client.command(sql)
 
+    @property
+    def raw(self):
+        """The clickhouse_connect client, for the few writers that need insert()."""
+        return self._client
+
 
 async def client_for(db: AsyncSession, target: SchemaTarget) -> TargetClient:
     return TargetClient(await target_params(db, target))

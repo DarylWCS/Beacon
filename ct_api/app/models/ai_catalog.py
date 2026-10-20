@@ -138,6 +138,10 @@ class AiGlossaryTerm(Base, TimestampMixin):
     # rendered with a caveat in the prompt.
     verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     search_text: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Other words people use for the term ("distribution centre" for DC); edited in
+    # ct-config -> Schema -> Catalogue (schema manager P11, alembic 021).
+    aliases: Mapped[list] = mapped_column(JSON, default=list)
+    updated_by: Mapped[str | None] = mapped_column(String(100))
 
 
 class AiQueryExample(Base, TimestampMixin):

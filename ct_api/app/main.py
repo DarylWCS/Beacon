@@ -73,6 +73,9 @@ async def lifespan(app: FastAPI):
             "ALTER TABLE api_clients ADD COLUMN IF NOT EXISTS tenant_db VARCHAR(100) NOT NULL DEFAULT 'ct_reporting'",
             # Schema manager Phase 2 (alembic 020): the Houseplant ledger as last read.
             "ALTER TABLE schema_targets ADD COLUMN IF NOT EXISTS ledger JSON",
+            # Schema manager Phase 4 (alembic 021): glossary aliases, edited in ct-config.
+            "ALTER TABLE ai_glossary ADD COLUMN IF NOT EXISTS aliases JSON DEFAULT '[]'",
+            "ALTER TABLE ai_glossary ADD COLUMN IF NOT EXISTS updated_by VARCHAR(100)",
             # The chart types of 2026-10-16 (alembic 017) and the AI question card
             # (018); create_all does not change the check on an existing table.
             "ALTER TABLE atlas_cards DROP CONSTRAINT IF EXISTS atlas_cards_type_check",
@@ -226,6 +229,14 @@ async def lifespan(app: FastAPI):
     except Exception:
         import logging
         logging.getLogger("ct_api").exception("OData view seed failed (non-fatal)")
+
+    try:
+        from app.schema.catalogue import seed_domains
+        async with async_session() as session:
+            await seed_domains(session)
+    except Exception:
+        import logging
+        logging.getLogger("ct_api").exception("catalogue domain seed failed (non-fatal)")
 
     try:
         from app.budgets.seed import seed_budget_activities

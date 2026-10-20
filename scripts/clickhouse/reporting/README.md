@@ -3,6 +3,19 @@
 These are the scripts that build `ct_reporting`, the only database a consumer
 ever reads. Run them in number order.
 
+> **Since October 2026 the schema manager owns this** (ct-config → Schema; see
+> `docs/architecture.md`, "How ClickHouse objects are created").
+>
+> - A new server is built with **Bootstrap** on the Targets page. It runs the
+>   equivalent of every step here, plus the users, grants and migrations, and then
+>   steps 90, 95, 60 `check` and 70 `check`. These scripts are the manual route and
+>   the record of what bootstrap does.
+> - Change a `dv_` view, a dictionary or a grant through a **schema change**. The
+>   design of record is the file under `clickhouse/schema/`; the numbered SQL files
+>   here say so in their header. Until they are retired, change both.
+> - Step 10 and step 70 `policies --apply` only call ct-api now, and need no
+>   ClickHouse password. Saving a cdc feed builds its views and policies by itself.
+
 Nothing here creates or changes `ct_master`. Those tables are built by
 `ct_replica_writer` from the feed definitions in `ct_config`.
 

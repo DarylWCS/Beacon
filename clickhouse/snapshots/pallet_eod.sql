@@ -152,7 +152,12 @@ WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa
 -- ---------------------------------------------------------------------------
 -- 4. Fill every past day the history covers: from the day of the earliest
 --    version (the derived start of the audit window) to yesterday. Also the
---    way to redo days after late changes: narrow `days` to the ones affected.
+--    way to redo days after late changes: narrow `days` to the ones affected,
+--    and delete those days first. Replacing on the key only replaces keys the
+--    redo still finds; a pallet that has since been retracted or deleted for
+--    that day (scripts/pallet_true_up.py) would keep its old row:
+--      DELETE FROM ct_master.pallet_detail_eod WHERE snapshot_date BETWEEN '2026-10-06' AND '2026-10-19';
+--      DELETE FROM ct_master.pallet_eod        WHERE snapshot_date BETWEEN '2026-10-06' AND '2026-10-19';
 -- ---------------------------------------------------------------------------
 
 INSERT INTO ct_master.pallet_detail_eod

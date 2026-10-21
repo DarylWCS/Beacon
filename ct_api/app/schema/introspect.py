@@ -47,9 +47,11 @@ def kind_of_engine(engine: str) -> str:
 
 DATABASES_SQL = (f"SELECT name, engine, comment FROM system.databases "
                  f"WHERE name IN ({_in(SCHEMA_DATABASES)}) ORDER BY name")
+# `.inner*` are the inner tables of views without TO; `.tmp*` the tables a refreshable view
+# fills during a run and swaps in or drops at its end, so a check mid-refresh saw one extra.
 TABLES_SQL = (f"SELECT database, name, engine, create_table_query FROM system.tables "
               f"WHERE database IN ({_in(SCHEMA_DATABASES)}) AND NOT startsWith(name, '.inner') "
-              f"AND NOT is_temporary ORDER BY database, name")
+              f"AND NOT startsWith(name, '.tmp') AND NOT is_temporary ORDER BY database, name")
 POLICIES_SQL = (f"SELECT short_name, database, table, select_filter, is_restrictive, apply_to_all, "
                 f"apply_to_list, apply_to_except FROM system.row_policies "
                 f"WHERE database IN ({_in(SCHEMA_DATABASES)}) ORDER BY database, table, short_name")

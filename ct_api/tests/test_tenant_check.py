@@ -32,6 +32,11 @@ def test_budget_copy_is_in_scope():
     assert r["missing_policies"] == ["ct_plan.budget_values"]
 
 
+
+def test_refresh_tmp_tables_are_not_tenant_tables():
+    """A refreshable view's `.tmp.inner_id.<uuid>` table exists only during a run."""
+    assert "NOT startsWith(t.name, '.tmp')" in tenant_scope.TENANT_TABLES_SQL
+
 async def _alerts(client):
     return {a["id"]: a for a in (await client.get("/api/v1/alerts")).json()}
 

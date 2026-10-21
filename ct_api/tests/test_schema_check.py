@@ -316,6 +316,13 @@ async def test_api_targets_check_objects(root, client, db_session, fake_factory)
 REPO_CLICKHOUSE = os.path.join(os.path.dirname(__file__), "..", "..", "clickhouse")
 
 
+def test_refresh_tmp_tables_are_not_read():
+    """A refreshable view's `.tmp.inner_id.<uuid>` table exists only during a run; a check
+    that caught one reported it as extra (Cloud, 21 Oct 2026)."""
+    assert "NOT startsWith(name, '.tmp')" in introspect.TABLES_SQL
+    assert "NOT startsWith(name, '.inner')" in introspect.TABLES_SQL
+
+
 def test_repo_hand_files_name_themselves():
     objs = registry.hand_objects(REPO_CLICKHOUSE)
     assert len(objs) >= 70

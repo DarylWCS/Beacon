@@ -14,12 +14,15 @@ def _list(values) -> str:
     return ", ".join(f"'{v}'" for v in values)
 
 
-# Tables (not views) in the scoped databases that carry tenant_id.
+# Tables (not views) in the scoped databases that carry tenant_id. Not the `.tmp*` table a
+# refreshable view fills during a run: it is swapped in under the target's name, whose
+# policy then applies, so a check or step 70 mid-refresh must not ask for a policy on it.
 TENANT_TABLES_SQL = (
     "SELECT t.database, t.name FROM system.tables AS t "
     "INNER JOIN system.columns AS c ON c.database = t.database AND c.table = t.name "
     f"WHERE t.database IN ({_list(SCOPED_DATABASES)}) AND c.name = 'tenant_id' "
     "AND t.engine NOT IN ('View', 'MaterializedView', 'Dictionary') "
+    "AND NOT startsWith(t.name, '.tmp') "
     "ORDER BY t.database, t.name")
 
 POLICIES_SQL = (f"SELECT database, table FROM system.row_policies "

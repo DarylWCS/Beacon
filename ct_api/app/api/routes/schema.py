@@ -966,6 +966,14 @@ async def export_catalogue(format: str = "json", db: AsyncSession = Depends(get_
     return PlainTextResponse(data, media_type="text/markdown") if format == "markdown" else data
 
 
+@router.get("/pipeline")
+async def pipeline_overview(db: AsyncSession = Depends(get_db)):
+    """The Pipeline page: CSnx source tables and the ct_master, ct_reporting and ct_metric
+    objects, each with the best description we have."""
+    from app.schema import pipeline
+    return await pipeline.overview(db)
+
+
 @router.put("/objects/{object_id:path}/description")
 async def put_description(object_id: str, body: DescriptionsIn, db: AsyncSession = Depends(get_db),
                           client_factory=Depends(get_client_factory)):

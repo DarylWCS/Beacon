@@ -222,3 +222,18 @@ export interface BootstrapResult {
   notes: string[];
   smoke: { name: string; ok: boolean; kind: string; detail: string }[];
 }
+
+/** GET /schema/pipeline: one entry per CSnx source table or ClickHouse object. */
+export interface PipelineObject {
+  id: string;
+  name: string;
+  kind: string;
+  origin?: string;
+  description: string | null;
+  detail: string | null;
+  /** feeds link to their edit page; ClickHouse objects open their Schema page */
+  link: string | null;
+}
+
+export type PipelineLayer = 'csnx' | 'ct_master' | 'ct_reporting' | 'ct_metric';
+export type PipelineOverview = Record<PipelineLayer, PipelineObject[]>;

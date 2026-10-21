@@ -1,0 +1,122 @@
+version: "20261021141114"
+name: Create v_task_cycle_times and v_pr_lifecycle on Cloud
+table: ct_master.v_task_cycle_times
+development: &development
+  up: |
+    CREATE OR REPLACE VIEW ct_master.v_task_cycle_times AS
+    SELECT
+        cpy_cd,
+        task_facl,
+        task_whse,
+        task_id,
+        task_type,
+        task_status,
+        employee_code,
+        assignment,
+        parseDateTimeBestEffortOrNull(concat(toString(ready_date), ' ', ready_time))       AS ready_at,
+        parseDateTimeBestEffortOrNull(concat(toString(start_date), ' ', start_time))       AS started_at,
+        parseDateTimeBestEffortOrNull(concat(toString(complete_date), ' ', complete_time)) AS completed_at,
+        dateDiff('second', ready_at, started_at)     AS wait_seconds,
+        dateDiff('second', started_at, completed_at) AS work_seconds,
+        dateDiff('second', ready_at, completed_at)   AS cycle_seconds
+    FROM ct_master.v_scwt_task
+    WHERE complete_date > toDate('1970-01-01') AND complete_date < toDate('2149-06-06')
+      AND ready_date    > toDate('1970-01-01');
+    CREATE OR REPLACE VIEW ct_events.v_pr_lifecycle AS
+    WITH booked AS (
+        SELECT cpy_cd, warehouse, toString(toInt64(pr)) AS pr,
+               min(timestamp)          AS booked_at,
+               anyLast(schd_date_time) AS scheduled_for
+        FROM ct_events.pr_booked_raw FINAL
+        WHERE pr IS NOT NULL
+        GROUP BY cpy_cd, warehouse, pr
+    ),
+    arrived AS (
+        SELECT cpy_cd, whse AS warehouse, toString(toInt64(pr)) AS pr,
+               min(timestamp) AS arrived_at
+        FROM ct_events.pr_arrived_raw FINAL
+        WHERE pr IS NOT NULL
+        GROUP BY cpy_cd, whse, pr
+    ),
+    received AS (
+        SELECT cpy_cd, whse AS warehouse, toString(toInt64OrNull(pr)) AS pr,
+               min(timestamp)       AS first_pallet_at,
+               max(timestamp)       AS last_pallet_at,
+               uniqExact(pallet_id) AS pallets_received
+        FROM ct_events.pallet_received_raw FINAL
+        WHERE toInt64OrNull(pr) IS NOT NULL
+        GROUP BY cpy_cd, whse, pr
+    )
+    SELECT
+        b.cpy_cd, b.warehouse, b.pr,
+        b.booked_at, b.scheduled_for,
+        a.arrived_at,
+        r.first_pallet_at, r.last_pallet_at, r.pallets_received,
+        dateDiff('minute', b.booked_at, a.arrived_at)      AS booked_to_arrived_min,
+        dateDiff('minute', a.arrived_at, r.last_pallet_at) AS dock_to_last_pallet_min
+    FROM booked b
+    LEFT JOIN arrived  a ON a.cpy_cd = b.cpy_cd AND a.warehouse = b.warehouse AND a.pr = b.pr
+    LEFT JOIN received r ON r.cpy_cd = b.cpy_cd AND r.warehouse = b.warehouse AND r.pr = b.pr;
+  down: |
+    DROP VIEW IF EXISTS ct_events.v_pr_lifecycle;
+    DROP VIEW IF EXISTS ct_master.v_task_cycle_times;
+test: *development
+production:
+  up: |
+    CREATE OR REPLACE VIEW ct_master.v_task_cycle_times AS
+    SELECT
+        cpy_cd,
+        task_facl,
+        task_whse,
+        task_id,
+        task_type,
+        task_status,
+        employee_code,
+        assignment,
+        parseDateTimeBestEffortOrNull(concat(toString(ready_date), ' ', ready_time))       AS ready_at,
+        parseDateTimeBestEffortOrNull(concat(toString(start_date), ' ', start_time))       AS started_at,
+        parseDateTimeBestEffortOrNull(concat(toString(complete_date), ' ', complete_time)) AS completed_at,
+        dateDiff('second', ready_at, started_at)     AS wait_seconds,
+        dateDiff('second', started_at, completed_at) AS work_seconds,
+        dateDiff('second', ready_at, completed_at)   AS cycle_seconds
+    FROM ct_master.v_scwt_task
+    WHERE complete_date > toDate('1970-01-01') AND complete_date < toDate('2149-06-06')
+      AND ready_date    > toDate('1970-01-01');
+    CREATE OR REPLACE VIEW ct_events.v_pr_lifecycle AS
+    WITH booked AS (
+        SELECT cpy_cd, warehouse, toString(toInt64(pr)) AS pr,
+               min(timestamp)          AS booked_at,
+               anyLast(schd_date_time) AS scheduled_for
+        FROM ct_events.pr_booked_raw FINAL
+        WHERE pr IS NOT NULL
+        GROUP BY cpy_cd, warehouse, pr
+    ),
+    arrived AS (
+        SELECT cpy_cd, whse AS warehouse, toString(toInt64(pr)) AS pr,
+               min(timestamp) AS arrived_at
+        FROM ct_events.pr_arrived_raw FINAL
+        WHERE pr IS NOT NULL
+        GROUP BY cpy_cd, whse, pr
+    ),
+    received AS (
+        SELECT cpy_cd, whse AS warehouse, toString(toInt64OrNull(pr)) AS pr,
+               min(timestamp)       AS first_pallet_at,
+               max(timestamp)       AS last_pallet_at,
+               uniqExact(pallet_id) AS pallets_received
+        FROM ct_events.pallet_received_raw FINAL
+        WHERE toInt64OrNull(pr) IS NOT NULL
+        GROUP BY cpy_cd, whse, pr
+    )
+    SELECT
+        b.cpy_cd, b.warehouse, b.pr,
+        b.booked_at, b.scheduled_for,
+        a.arrived_at,
+        r.first_pallet_at, r.last_pallet_at, r.pallets_received,
+        dateDiff('minute', b.booked_at, a.arrived_at)      AS booked_to_arrived_min,
+        dateDiff('minute', a.arrived_at, r.last_pallet_at) AS dock_to_last_pallet_min
+    FROM booked b
+    LEFT JOIN arrived  a ON a.cpy_cd = b.cpy_cd AND a.warehouse = b.warehouse AND a.pr = b.pr
+    LEFT JOIN received r ON r.cpy_cd = b.cpy_cd AND r.warehouse = b.warehouse AND r.pr = b.pr;
+  down: |
+    DROP VIEW IF EXISTS ct_events.v_pr_lifecycle;
+    DROP VIEW IF EXISTS ct_master.v_task_cycle_times;

@@ -20,6 +20,10 @@ export function useSchemaObjects(filters: ObjectFilters, refetchMs?: number) {
   });
 }
 
+export function usePipeline() {
+  return useQuery({ queryKey: ['schema', 'pipeline'], queryFn: schemaApi.pipeline });
+}
+
 export function useSchemaObject(id: string) {
   return useQuery({ queryKey: ['schema', 'object', id], queryFn: () => schemaApi.object(id) });
 }

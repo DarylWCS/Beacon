@@ -7,9 +7,10 @@ interface ModalProps {
   onClose: () => void;
   title: string;
   children: ReactNode;
+  maxWidth?: number;
 }
 
-export function Modal({ open, onClose, title, children }: ModalProps) {
+export function Modal({ open, onClose, title, children, maxWidth = 512 }: ModalProps) {
   const overlayRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,7 +54,7 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
       <div
         style={{
           width: '100%',
-          maxWidth: 512,
+          maxWidth,
           background: 'var(--c-bg-card)',
           borderRadius: 12,
           border: '1px solid var(--c-border)',

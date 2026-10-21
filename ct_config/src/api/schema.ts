@@ -1,6 +1,6 @@
 import { apiClient, whoHeader } from './client';
 import type {
-  BootstrapResult, CatalogDomains, ChangeEntryIn, GlossaryTerm, ObjectCatalogue, SchemaChange, SchemaCheckSummary, SchemaEnvironment, SchemaMigration, SchemaObject,
+  BootstrapResult, CatalogDomains, PipelineOverview, ChangeEntryIn, GlossaryTerm, ObjectCatalogue, SchemaChange, SchemaCheckSummary, SchemaEnvironment, SchemaMigration, SchemaObject,
   SchemaObjectDetail, SchemaRelease, SchemaRun, SchemaTarget, SchemaTargetSuggestion, ValidationProblem,
 } from '../types/schema';
 
@@ -108,6 +108,7 @@ export const schemaApi = {
     apiClient.put<GlossaryTerm>(`/schema/catalog/glossary/${encodeURIComponent(term)}`, data),
   deleteTerm: (term: string) => apiClient.delete(`/schema/catalog/glossary/${encodeURIComponent(term)}`),
   domains: () => apiClient.get<CatalogDomains>('/schema/catalog/domains'),
+  pipeline: () => apiClient.get<PipelineOverview>('/schema/pipeline'),
   putDomains: (data: CatalogDomains) => apiClient.put<CatalogDomains>('/schema/catalog/domains', data),
   putDescription: (id: string, data: { description?: string | null; grain?: string | null; domain?: string | null;
                                         columns?: { name: string; description: string | null }[] }) =>

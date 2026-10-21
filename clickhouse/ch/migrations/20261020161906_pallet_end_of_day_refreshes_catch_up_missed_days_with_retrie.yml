@@ -1,0 +1,206 @@
+version: "20261020161906"
+name: Pallet end-of-day refreshes catch up missed days, with retries
+table: ct_master.pallet_eod_mv
+development: &development
+  up: |
+    DROP VIEW IF EXISTS ct_master.pallet_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
+    APPEND TO ct_master.pallet_eod
+    AS
+    WITH
+        greatest((SELECT max(snapshot_date) FROM ct_master.pallet_eod) + 1,
+                 (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet)) AS first_day,
+        toDate(now('Africa/Johannesburg')) - 1 AS last_day,
+        arrayMap(i -> first_day + i, range(toUInt32(greatest(dateDiff('day', first_day, last_day) + 1, 0)))) AS days
+    SELECT l.snapshot_date AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet AS h
+    INNER JOIN (
+        SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+        FROM (SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet)
+        ARRAY JOIN days AS d
+        WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
+        GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._op != 'D';
+    DROP VIEW IF EXISTS ct_master.pallet_detail_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_detail_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
+    APPEND TO ct_master.pallet_detail_eod
+    AS
+    WITH
+        greatest((SELECT max(snapshot_date) FROM ct_master.pallet_detail_eod) + 1,
+                 (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet_detail)) AS first_day,
+        toDate(now('Africa/Johannesburg')) - 1 AS last_day,
+        arrayMap(i -> first_day + i, range(toUInt32(greatest(dateDiff('day', first_day, last_day) + 1, 0)))) AS days
+    SELECT l.snapshot_date AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet_detail AS h
+    INNER JOIN (
+        SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
+        FROM (SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet_detail)
+        ARRAY JOIN days AS d
+        WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
+        GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pld_seq = l.pld_seq
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._op != 'D';
+  down: |
+    DROP VIEW IF EXISTS ct_master.pallet_detail_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_detail_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
+    APPEND TO ct_master.pallet_detail_eod
+    AS
+    SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet_detail AS h
+    INNER JOIN (
+        SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
+        FROM ct_master.vh_scwt_pallet_detail
+        WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
+        GROUP BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pld_seq = l.pld_seq
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';
+    DROP VIEW IF EXISTS ct_master.pallet_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
+    APPEND TO ct_master.pallet_eod
+    AS
+    SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet AS h
+    INNER JOIN (
+        SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+        FROM ct_master.vh_scwt_pallet
+        WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
+        GROUP BY tenant_id, cpy_cd, facl, whse, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';
+test: *development
+production:
+  up: |
+    DROP VIEW IF EXISTS ct_master.pallet_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
+    APPEND TO ct_master.pallet_eod
+    AS
+    WITH
+        greatest((SELECT max(snapshot_date) FROM ct_master.pallet_eod) + 1,
+                 (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet)) AS first_day,
+        toDate(now('Africa/Johannesburg')) - 1 AS last_day,
+        arrayMap(i -> first_day + i, range(toUInt32(greatest(dateDiff('day', first_day, last_day) + 1, 0)))) AS days
+    SELECT l.snapshot_date AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet AS h
+    INNER JOIN (
+        SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+        FROM (SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet)
+        ARRAY JOIN days AS d
+        WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
+        GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._op != 'D';
+    DROP VIEW IF EXISTS ct_master.pallet_detail_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_detail_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
+    APPEND TO ct_master.pallet_detail_eod
+    AS
+    WITH
+        greatest((SELECT max(snapshot_date) FROM ct_master.pallet_detail_eod) + 1,
+                 (SELECT toDate(min(_commit_ts), 'Africa/Johannesburg') FROM ct_master.vh_scwt_pallet_detail)) AS first_day,
+        toDate(now('Africa/Johannesburg')) - 1 AS last_day,
+        arrayMap(i -> first_day + i, range(toUInt32(greatest(dateDiff('day', first_day, last_day) + 1, 0)))) AS days
+    SELECT l.snapshot_date AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet_detail AS h
+    INNER JOIN (
+        SELECT d AS snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
+        FROM (SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, _commitseq, _commit_ts FROM ct_master.vh_scwt_pallet_detail)
+        ARRAY JOIN days AS d
+        WHERE _commit_ts < toDateTime64(d + 1, 3, 'Africa/Johannesburg')
+        GROUP BY snapshot_date, tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pld_seq = l.pld_seq
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._op != 'D';
+  down: |
+    DROP VIEW IF EXISTS ct_master.pallet_detail_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_detail_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
+    APPEND TO ct_master.pallet_detail_eod
+    AS
+    SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet_detail AS h
+    INNER JOIN (
+        SELECT tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq, max(_commitseq) AS cs
+        FROM ct_master.vh_scwt_pallet_detail
+        WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
+        GROUP BY tenant_id, cpy_cd, facl, whse, pld_seq, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pld_seq = l.pld_seq
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';
+    DROP VIEW IF EXISTS ct_master.pallet_eod_mv;
+    CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
+    REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE
+    APPEND TO ct_master.pallet_eod
+    AS
+    SELECT toDate(now('Africa/Johannesburg')) - 1 AS snapshot_date,
+           h.* EXCEPT (_op, _commitseq, _intentseq, _commit_ts, _captured_at, _ingested_at)
+    FROM ct_master.vh_scwt_pallet AS h
+    INNER JOIN (
+        SELECT tenant_id, cpy_cd, facl, whse, pallet_seq, max(_commitseq) AS cs
+        FROM ct_master.vh_scwt_pallet
+        WHERE _commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg')
+        GROUP BY tenant_id, cpy_cd, facl, whse, pallet_seq
+    ) AS l
+    ON  h.tenant_id = l.tenant_id
+    AND h.cpy_cd = l.cpy_cd
+    AND h.facl = l.facl
+    AND h.whse = l.whse
+    AND h.pallet_seq = l.pallet_seq
+    AND h._commitseq = l.cs
+    WHERE h._commit_ts < toDateTime64(toDate(now('Africa/Johannesburg')), 3, 'Africa/Johannesburg') AND h._op != 'D';

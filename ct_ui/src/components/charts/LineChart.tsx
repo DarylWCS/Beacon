@@ -69,11 +69,11 @@ export function LineChart({
         {gridY.map((gv, i) => (
           <g key={i}>
             <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border)" strokeWidth="1" />
-            <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="10" fill="var(--text-faint)" fontFamily="var(--font-mono)">{yfmt(Math.round(gv))}</text>
+            <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="11" fill="var(--text-faint)" fontFamily="var(--font-mono)">{yfmt(Math.round(gv))}</text>
           </g>
         ))}
         {labels.map((l, i) => (!sparse || i % Math.ceil(n / 8) === 0 || i === n - 1) && (
-          <text key={i} x={x(i)} y={h - 7} textAnchor="middle" fontSize="10" fill="var(--text-faint)" fontFamily="var(--font-mono)">{l}</text>
+          <text key={i} x={x(i)} y={h - 7} textAnchor="middle" fontSize="11" fill="var(--text-faint)" fontFamily="var(--font-mono)">{l}</text>
         ))}
         {series.map((s, si) => {
           const d = gappedPath(s.values, x, y)

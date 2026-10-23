@@ -27,12 +27,12 @@
   --band-mid: var(--gray-200);
   --band-good: var(--gray-300);
 
-  /* semantic */
-  --pos: oklch(0.62 0.13 155);
+  /* semantic: dark enough to read as text on white (4.5:1) */
+  --pos: oklch(0.50 0.12 155);
   --pos-soft: oklch(0.95 0.04 155);
-  --neg: oklch(0.60 0.17 25);
+  --neg: oklch(0.52 0.19 28);
   --neg-soft: oklch(0.96 0.035 25);
-  --warn: oklch(0.74 0.14 75);
+  --warn: oklch(0.56 0.13 75);
   --warn-soft: oklch(0.96 0.05 75);
 
   /* surfaces */
@@ -42,8 +42,8 @@
   --border: var(--gray-150);
   --border-strong: var(--gray-200);
   --text: var(--gray-900);
-  --text-soft: var(--gray-500);
-  --text-faint: var(--gray-400);
+  --text-soft: var(--gray-600);
+  --text-faint: var(--gray-500);
 
   /* shape + motion (theme-controlled) */
   --radius: 12px;

@@ -44,12 +44,12 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
           </pattern>
         </defs>
         {data.cols.map((c, ci) => (ci % every === 0 || ci === data.cols.length - 1) && (
-          <text key={c + ci} x={padL + ci * cw + cw / 2} y={11} textAnchor="middle" fontSize="10"
+          <text key={c + ci} x={padL + ci * cw + cw / 2} y={11} textAnchor="middle" fontSize="11"
             fill="var(--text-faint)" fontFamily="var(--font-mono)">{c}</text>
         ))}
         {data.rows.map((r, ri) => (
           <g key={r + ri}>
-            <text x={padL - 6} y={padT + ri * CELL_H + CELL_H / 2 + 3} textAnchor="end" fontSize="10"
+            <text x={padL - 6} y={padT + ri * CELL_H + CELL_H / 2 + 3} textAnchor="end" fontSize="11"
               fill="var(--text-soft)" fontFamily="var(--font-mono)">{r}</text>
             {data.cols.map((c, ci) => {
               const v = data.values[ri]?.[ci] ?? null
@@ -77,7 +77,7 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
         </div>
       )}
       <div data-testid="heatmap-legend" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8,
-        paddingLeft: padL, fontSize: 10.5, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
+        paddingLeft: padL, fontSize: 11, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
         <span>{yfmt(data.lowerIsBetter ? hi : lo)}</span>
         {Array.from({ length: LEGEND_STEPS }, (_, i) => (
           <span key={i} style={{ width: 16, height: 10, borderRadius: 2, background: 'var(--accent)',

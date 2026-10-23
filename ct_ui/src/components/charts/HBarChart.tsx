@@ -64,7 +64,7 @@ export function HBarChart({
           <g data-testid="bar-target">
             <line x1={x(target)} x2={x(target)} y1={padT - 4} y2={h - 2} stroke="var(--gray-900)"
               strokeWidth="1.5" strokeDasharray="4 3" />
-            <text x={x(target)} y={10} textAnchor="middle" fontSize="10" fill="var(--text-soft)"
+            <text x={x(target)} y={10} textAnchor="middle" fontSize="11" fill="var(--text-soft)"
               fontFamily="var(--font-mono)">{yfmt(target)}</text>
           </g>
         )}

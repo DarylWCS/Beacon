@@ -34,7 +34,7 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={y(t * max)} y2={y(t * max)} stroke="var(--border)" strokeWidth="1" />
-            <text x={padL - 8} y={y(t * max) + 3} textAnchor="end" fontSize="10" fill="var(--text-faint)"
+            <text x={padL - 8} y={y(t * max) + 3} textAnchor="end" fontSize="11" fill="var(--text-faint)"
               fontFamily="var(--font-mono)">{yfmt(Math.round(t * max * 10) / 10)}</text>
           </g>
         ))}
@@ -51,9 +51,9 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
                 <line data-testid="waterfall-connector" x1={cx + barW / 2} x2={cx + band - barW / 2} y1={y(b.to)} y2={y(b.to)}
                   stroke="var(--border-strong)" strokeWidth="1" strokeDasharray="2 2" />
               )}
-              <text x={cx} y={top - 4} textAnchor="middle" fontSize="10" fill="var(--text-soft)"
+              <text x={cx} y={top - 4} textAnchor="middle" fontSize="11" fill="var(--text-soft)"
                 fontFamily="var(--font-mono)">{yfmt(b.value)}</text>
-              <text x={cx} y={height - 20} textAnchor="middle" fontSize="10" fill="var(--text-soft)">
+              <text x={cx} y={height - 20} textAnchor="middle" fontSize="11" fill="var(--text-soft)">
                 {b.name.length > 14 ? `${b.name.slice(0, 13)}…` : b.name}
                 <title>{b.name}</title>
               </text>

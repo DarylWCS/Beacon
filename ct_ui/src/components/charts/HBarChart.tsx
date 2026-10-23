@@ -32,7 +32,8 @@ export function HBarChart({
   const rows = sortBars(labels, values, rag, sort)
   const accentLabel = accent != null ? labels[accent] : undefined
   const labelW = Math.min(Math.max(...rows.map((r) => r.label.length), 4) * 6.4 + 8, w * 0.38)
-  const valueW = 56
+  // wide enough for the longest value at 11px mono (about 6.7px a character)
+  const valueW = Math.min(Math.max(...rows.map((r) => yfmt(r.value).length), 4) * 6.7 + 10, w * 0.3)
   const padT = target != null ? 16 : 4
   const plotL = labelW, plotR = w - valueW
   const max = niceMax(Math.max(...rows.map((r) => r.value), target ?? 0) * 1.05)

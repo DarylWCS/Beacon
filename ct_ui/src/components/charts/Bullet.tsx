@@ -47,7 +47,9 @@ export function Bullet({ data, yfmt = (v) => String(v) }: { data: BulletData; yf
   const [hover, setHover] = useState<number | null>(null)
   const max = bulletMax(data)
   const labelW = Math.min(Math.max(4, ...data.rows.map((r) => r.label.length)) * 6.4 + 8, w * 0.32)
-  const valueW = Math.min(90, Math.max(56, w * 0.18))
+  // the longest "value unit ▸" at 11px mono (about 6.7px a character)
+  const chars = Math.max(4, ...data.rows.map((r) => yfmt(r.value).length)) + (data.unit ? data.unit.length + 1 : 0) + 2
+  const valueW = Math.min(chars * 6.7 + 8, w * 0.32)
   const h = data.rows.length * ROW_H
   const hv = hover != null ? data.rows[hover] : null
 

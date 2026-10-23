@@ -12,7 +12,9 @@
 .opcard-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
 .opcard[data-span="1"] .opcard-body { justify-content: flex-end; }
 .drag-handle {
-  width: 20px; height: 24px; margin-left: -4px; border: none; background: transparent; color: var(--text-faint);
+  /* sits in the card's left padding, so the title lines up with the body */
+  position: absolute; left: 0; top: calc(var(--card-pad) + 2px);
+  width: 16px; height: 24px; padding: 0; border: none; background: transparent; color: var(--text-faint);
   cursor: grab; opacity: 0; transition: opacity .14s; display: grid; place-items: center; flex: none;
 }
 .opcard-inner:hover .drag-handle { opacity: 1; }

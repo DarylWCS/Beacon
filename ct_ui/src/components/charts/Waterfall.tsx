@@ -26,7 +26,7 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
   const barW = Math.min(band * 0.6, 56)
   const y = (v: number) => padT + (1 - Math.max(0, v) / max) * (height - padT - padB)
 
-  if (!bars.length) return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No steps</div>
+  if (!bars.length) return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No steps</div>
   return (
     <div ref={wrap} style={{ width: '100%', position: 'relative' }}>
       <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} style={{ display: 'block' }} data-testid="waterfall"

@@ -14,7 +14,7 @@ import type { ReportBinding } from '../../types/card'
 import type { ParamValue, Report, ReportSort } from '../../types/report'
 
 const center = { height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center',
-  fontSize: 12.5, textAlign: 'center' as const, padding: '0 16px' }
+  fontSize: 13, textAlign: 'center' as const, padding: '0 16px' }
 
 /** A table card bound to a stored report. Viewers can change the criteria and the sort
  *  here; the card's saved criteria, then the board's variables, are where it starts (and
@@ -109,7 +109,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
         ) : rows.length === 0 ? (
           <div data-testid="report-empty" style={{ ...center, color: 'var(--text-faint)' }}>No rows match these criteria.</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead>
               <tr>
                 {columns.map((c) => {
@@ -119,7 +119,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                       <th key={c.k} aria-sort="none" className="eyebrow"
                         style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: 'left',
                           padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap',
-                          fontSize: 10.5, color: 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
+                          fontSize: 12, color: 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
                         {c.label}
                       </th>
                     )
@@ -130,7 +130,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                         padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap' }}>
                       <button type="button" onClick={() => toggleSort(c.k)} className="eyebrow"
                         style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', font: 'inherit',
-                          fontSize: 10.5, color: on ? 'var(--text)' : 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
+                          fontSize: 12, color: on ? 'var(--text)' : 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
                         {c.label}{on ? (sort!.dir === 'asc' ? ' ↑' : ' ↓') : ''}
                       </button>
                     </th>
@@ -161,14 +161,14 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
       )}
 
       {seriesErrors.length > 0 && (
-        <div data-testid="series-errors" style={{ fontSize: 11.5, color: 'var(--warn)' }}>
+        <div data-testid="series-errors" style={{ fontSize: 12, color: 'var(--warn)' }}>
           {seriesErrors.map(([k, msg]) => (
             <div key={k}>{columns.find((c) => c.k === k)?.label ?? k}: unavailable — {msg}</div>
           ))}
         </div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: 'var(--text-faint)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: 'var(--text-faint)' }}>
         <span data-testid="report-count" style={{ flex: 1 }}>
           {run.isSuccess && `${rows.length.toLocaleString()} row${rows.length === 1 ? '' : 's'}${run.hasNextPage ? ' · more available' : ''}`}
         </span>

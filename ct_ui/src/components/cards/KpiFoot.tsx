@@ -7,7 +7,7 @@ export function KpiFoot({ left, title, asOf, stale = false }: {
 }) {
   const time = clockTime(asOf)
   return (
-    <div data-testid="kpi-foot" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 12, color: 'var(--text-faint)', minWidth: 0 }}>
+    <div data-testid="kpi-foot" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 'var(--fs-sm)', color: 'var(--text-faint)', minWidth: 0 }}>
       <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={title}>{left}</span>
       {time && (
         <span data-testid="kpi-time" className="mono"

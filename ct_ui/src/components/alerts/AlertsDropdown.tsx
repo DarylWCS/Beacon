@@ -17,7 +17,7 @@ export function AlertsDropdown({ alerts, unread, onOpenAlert, onMarkAllRead, onV
     <Popover onClose={onClose} triggerRef={triggerRef} role="dialog" className="alerts-pop">
       <div className="alerts-pop-head">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 14, fontWeight: 700 }}>Alerts</span>
+          <span style={{ fontSize: 13, fontWeight: 700 }}>Alerts</span>
           {unread > 0 && (
             <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent)', background: 'var(--accent-soft)', padding: '1px 7px', borderRadius: 999 }}>{unread} new</span>
           )}

@@ -52,7 +52,7 @@ export function Bullet({ data, yfmt = (v) => String(v) }: { data: BulletData; yf
   const hv = hover != null ? data.rows[hover] : null
 
   if (!data.rows.length) {
-    return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No data</div>
+    return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No data</div>
   }
   return (
     <div ref={wrap} style={{ width: '100%', position: 'relative' }}>

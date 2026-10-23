@@ -33,13 +33,13 @@ export function KpiValueCard({ data }: { data: KpiData }) {
     <div data-testid="kpi-value" style={{ display: 'flex', flexDirection: 'column', height: '100%',
       justifyContent: 'space-between', gap: 10, minWidth: 0 }}>
       <div className="tnum" data-rag={hasTarget ? data.rag ?? undefined : undefined}
-        style={{ fontSize: 40, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1, color: colour,
+        style={{ fontSize: 'var(--fs-kpi)', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1, color: colour,
           minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
         {showPercent ? pct : data.value}
-        <span style={{ fontSize: 18, fontWeight: 600, color: 'var(--text-soft)', marginLeft: 3 }}>
+        <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600, color: 'var(--text-soft)', marginLeft: 3 }}>
           {showPercent ? '%' : data.unit}
         </span>
-        {over && <span data-testid="kpi-value-over" style={{ fontSize: 18, marginLeft: 3 }}>▸</span>}
+        {over && <span data-testid="kpi-value-over" style={{ fontSize: 'var(--fs-lg)', marginLeft: 3 }}>▸</span>}
       </div>
       {hasTarget && (
         <div data-testid="kpi-value-bar" style={{ position: 'relative', height: 12, display: 'flex', alignItems: 'center' }}>

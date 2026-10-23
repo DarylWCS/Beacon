@@ -65,10 +65,10 @@ export function CardShell({
           </button>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--gray-700)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.title}</h3>
+              <h3 style={{ margin: 0, fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--gray-700)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.title}</h3>
               {aiBadge && <span className="ai-chip"><Icon name="sparkles" size={10} stroke={2} />AI</span>}
             </div>
-            {card.subtitle && <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.subtitle}</div>}
+            {card.subtitle && <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-faint)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.subtitle}</div>}
           </div>
           <div ref={menuAnchor} style={{ position: 'relative', flex: 'none' }}>
             <IconButton name="more" label="Card options" size={14} className="opcard-menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />

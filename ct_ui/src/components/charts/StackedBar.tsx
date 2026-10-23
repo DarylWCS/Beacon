@@ -28,7 +28,7 @@ export function StackedBar({ data, yfmt = (v) => String(v), height = 190 }: {
   const thick = Math.min(band * 0.62, across ? 16 : 48)
   const scale = (v: number) => (v / max) * (across ? w - padL - padR : h - padT - padB)
 
-  if (!n) return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No data</div>
+  if (!n) return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No data</div>
   return (
     <div ref={wrap} style={{ width: '100%', position: 'relative' }}>
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }} data-testid="stacked"

@@ -14,8 +14,8 @@ export function AddCardMenu({ library, onAdd, onClose, triggerRef }: {
   return (
     <Popover onClose={onClose} triggerRef={triggerRef} role="dialog" className="lib-pop">
       <div style={{ padding: '12px 12px 8px' }}>
-        <div style={{ fontSize: 13.5, fontWeight: 700, marginBottom: 2 }}>Add a card</div>
-        <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginBottom: 10 }}>Pick from the library — or just ask the assistant.</div>
+        <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 2 }}>Add a card</div>
+        <div style={{ fontSize: 12, color: 'var(--text-faint)', marginBottom: 10 }}>Pick from the library — or just ask the assistant.</div>
         <div className="lib-search">
           <Icon name="search" size={14} style={{ color: 'var(--text-faint)' }} />
           <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search cards…" />
@@ -27,7 +27,7 @@ export function AddCardMenu({ library, onAdd, onClose, triggerRef }: {
           if (!items.length) return null
           return (
             <div key={group.group} style={{ marginBottom: 8 }}>
-              <div className="eyebrow" style={{ fontSize: 10, color: 'var(--text-faint)', padding: '4px 12px' }}>{group.group}</div>
+              <div className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)', padding: '4px 12px' }}>{group.group}</div>
               {items.map((it) => (
                 <button key={it.key} type="button" className="lib-item" onClick={() => { onAdd(it.key); onClose() }}>
                   <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--gray-100)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center', flex: 'none' }}>

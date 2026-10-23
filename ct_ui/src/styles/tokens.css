@@ -60,6 +60,15 @@
   --shadow-drag: 0 18px 40px -8px rgba(22,29,39,0.26);
   --card-border-w: 1px;
 
+  /* six text sizes and no others: kpi is the only large text; xs is for mono only
+     (axis labels, counts, keys); insight is the AI question card's headline */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-insight: 15px;
+  --fs-lg: 17px;
+  --fs-kpi: 32px;
+
   --font-ui: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 

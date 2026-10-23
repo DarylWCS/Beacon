@@ -109,7 +109,7 @@ export function Board({
             <div style={{ width: 54, height: 54, borderRadius: 'var(--radius)', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center' }}>
               <Icon name="grid" size={26} stroke={1.6} />
             </div>
-            <div style={{ fontWeight: 700, fontSize: 15, marginTop: 14 }}>This board is empty</div>
+            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 14 }}>This board is empty</div>
             <p style={{ fontSize: 13, color: 'var(--text-soft)', maxWidth: 300, lineHeight: 1.5, margin: '6px 0 16px' }}>
               Add a card from the library, or ask the assistant to build one for you in plain language.
             </p>

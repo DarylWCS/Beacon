@@ -30,7 +30,7 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
   const h = padT + data.rows.length * CELL_H
 
   if (!data.rows.length || !data.cols.length) {
-    return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No data</div>
+    return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No data</div>
   }
   const hv = hover ? data.values[hover.r]?.[hover.c] : undefined
   return (

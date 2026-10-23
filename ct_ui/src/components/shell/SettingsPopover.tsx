@@ -27,11 +27,11 @@ export function SettingsPopover({ prefs, onChange, onClose, triggerRef }: {
   return (
     <Popover onClose={onClose} triggerRef={triggerRef} role="dialog" className="settings-pop">
       <div className="set-row">
-        <span className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>Theme</span>
+        <span className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)' }}>Theme</span>
         <Seg value={prefs.theme} options={['calm', 'precise', 'soft']} onPick={(theme) => onChange({ theme })} />
       </div>
       <div className="set-row">
-        <span className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>Accent</span>
+        <span className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)' }}>Accent</span>
         <div className="set-swatches">
           {ACCENTS.map((a, i) => (
             <button key={a} type="button" aria-label={`Accent ${i + 1}`}
@@ -41,11 +41,11 @@ export function SettingsPopover({ prefs, onChange, onClose, triggerRef }: {
         </div>
       </div>
       <div className="set-row">
-        <span className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>Density</span>
+        <span className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)' }}>Density</span>
         <Seg value={prefs.density} options={['comfortable', 'compact']} onPick={(density) => onChange({ density })} />
       </div>
       <div className="set-row">
-        <span className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>Chat side</span>
+        <span className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)' }}>Chat side</span>
         <Seg value={prefs.chat_side} options={['right', 'left']} onPick={(chat_side) => onChange({ chat_side })} />
       </div>
       <div className="set-row set-row-h">

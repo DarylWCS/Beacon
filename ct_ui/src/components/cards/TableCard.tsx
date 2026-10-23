@@ -34,7 +34,7 @@ export function BreachedFooter({ shown, hidden, only, onToggle }: {
   shown: number; hidden?: number | null; only: 'breached' | 'all'; onToggle?: (next: 'breached' | 'all') => void
 }) {
   return (
-    <div data-testid="breached-footer" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5,
+    <div data-testid="breached-footer" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12,
       color: 'var(--text-faint)', marginTop: 8 }}>
       <span style={{ flex: 1 }}>
         {only === 'breached'

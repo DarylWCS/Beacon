@@ -61,7 +61,7 @@ function BoardRow({ board, activeId, groups, h }: { board: Board; activeId: stri
         {menu && (
           <Popover onClose={closeMenu} triggerRef={anchor} className="menu-pop">
             <button type="button" onClick={() => { setRenaming(true); closeMenu() }}><Icon name="notes" size={15} />Rename</button>
-            {groups.length > 0 && <div className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)', padding: '6px 10px 2px' }}>Move to group</div>}
+            {groups.length > 0 && <div className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)', padding: '6px 10px 2px' }}>Move to group</div>}
             {groups.map((g) => (
               <button key={g.id} type="button" disabled={g.id === board.group_id}
                 onClick={() => { h.onMoveBoard(board.id, g.id); closeMenu() }}>

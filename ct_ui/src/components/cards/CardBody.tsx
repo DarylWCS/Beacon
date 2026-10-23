@@ -70,7 +70,7 @@ export function CardBody({ card }: { card: Card }) {
 function NoQuestionYet() {
   return (
     <div style={{ height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center',
-      fontSize: 12.5, color: 'var(--text-faint)', padding: 12 }}>
+      fontSize: 13, color: 'var(--text-faint)', padding: 12 }}>
       No question yet. Choose Edit question… in the card menu (⋯).
     </div>
   )
@@ -79,7 +79,7 @@ function NoQuestionYet() {
 function NoReportYet() {
   return (
     <div style={{ height: '100%', display: 'grid', placeItems: 'center', textAlign: 'center',
-      fontSize: 12.5, color: 'var(--text-faint)', padding: 12 }}>
+      fontSize: 13, color: 'var(--text-faint)', padding: 12 }}>
       No report yet. Choose Connect to report… in the card menu (⋯).
     </div>
   )

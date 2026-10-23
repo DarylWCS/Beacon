@@ -62,11 +62,11 @@ describe('KpiCard with a target', () => {
 })
 
 describe('KpiCard fit', () => {
-  it('steps a long value down a size and lets the change wrap under it', () => {
+  it('keeps one headline size and lets the change wrap under a long value', () => {
     const long: KpiData = { ...OTD, value: '1,600.7', unit: 'units / hr', delta: 4.25 }
     const { container } = render(<KpiCard data={long} />)
     const value = container.querySelector('.tnum') as HTMLElement
-    expect(value.style.fontSize).toBe('24px')
+    expect(value.style.fontSize).toBe('var(--fs-kpi)')
     expect((value.parentElement as HTMLElement).style.flexWrap).toBe('wrap')
     expect(screen.getByText(/4\.3/)).toBeInTheDocument()
   })

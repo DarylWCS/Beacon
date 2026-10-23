@@ -42,13 +42,13 @@ export function AlertDetailDrawer({ alert, onClose, onAction }: {
         </div>
       </div>
 
-      <p style={{ fontSize: 13.5, lineHeight: 1.6, color: 'var(--text-soft)', marginTop: 16, textWrap: 'pretty' }}>{alert.detail.summary}</p>
+      <p style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--text-soft)', marginTop: 16, textWrap: 'pretty' }}>{alert.detail.summary}</p>
 
       <div className="stat-grid">
         {alert.detail.stats.map(([k, v]) => (
           <div key={k} className="stat-cell">
             <div className="eyebrow" style={{ fontSize: 11, color: 'var(--text-faint)' }}>{k}</div>
-            <div className="tnum" style={{ fontSize: 19, fontWeight: 700, marginTop: 3 }}>{v}</div>
+            <div className="tnum" style={{ fontSize: 17, fontWeight: 700, marginTop: 3 }}>{v}</div>
           </div>
         ))}
       </div>

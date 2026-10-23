@@ -5,7 +5,9 @@ import globals from './globals.css?raw'
 describe('tokens.css', () => {
   it('defines the calm defaults', () => {
     expect(tokens).toContain('--accent: oklch(0.58 0.15 252)')
-    expect(tokens).toContain('--radius: 12px')
+    expect(tokens).toContain('--radius: 8px')
+    expect(tokens).toContain('--radius-sm: 6px')
+    expect(tokens).toContain('--shadow-card: none')
     expect(tokens).toContain('--nav-h: 58px')
     expect(tokens).toContain('--gray-900: #161d27')
   })

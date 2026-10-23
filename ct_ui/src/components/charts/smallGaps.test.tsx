@@ -33,7 +33,7 @@ describe('KPI says why there is no target', () => {
     const k = metricValueToKpi({ metric: 'p', display_name: 'Picks', unit: '', value: 5, delta: 2,
       target: null, target_note: 'No Budget picks for this period.' })
     render(<KpiCard data={k} />)
-    expect(screen.getByTestId('kpi-target-note')).toHaveTextContent('No Budget picks for this period.')
+    expect(screen.getByTitle(/No Budget picks for this period\./)).toBeInTheDocument()
   })
 
   it('shows a partial-coverage note beside a real target', () => {
@@ -41,11 +41,11 @@ describe('KPI says why there is no target', () => {
       variance_pct: 25, target_label: 'Budget picks', target_note: 'Budget picks covers 4 of 7 buckets in the window.' })
     render(<KpiCard data={k} />)
     expect(screen.getByText('vs budget picks')).toBeInTheDocument()
-    expect(screen.getByTestId('kpi-target-note')).toHaveTextContent('covers 4 of 7')
+    expect(screen.getByText('vs budget picks')).toHaveAttribute('title', expect.stringContaining('covers 4 of 7'))
   })
 
   it('no note without a target asked for', () => {
     render(<KpiCard data={metricValueToKpi({ metric: 'p', display_name: 'P', unit: '', value: 1 })} />)
-    expect(screen.queryByTestId('kpi-target-note')).toBeNull()
+    expect(screen.getByTestId('kpi-foot').querySelector('[title*="Budget"]')).toBeNull()
   })
 })

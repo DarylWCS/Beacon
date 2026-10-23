@@ -1,16 +1,12 @@
 import type { ReactNode } from 'react'
+import { clockTime } from '../../lib/format'
 import type { MetricValue } from '../../types/card'
 
-function hhmm(iso: string): string {
-  // as_of is warehouse-local wall-clock without a zone; show it as written.
-  const m = /T(\d{2}:\d{2})/.exec(iso)
-  return m ? m[1] : iso
-}
-
 /** Wraps a live metric card: "as of 10:42" underneath, and the card greyed when a
- *  measure behind it has missed two refreshes (plan Task 13, decision D10). */
-export function FreshnessFrame({ value, children }: { value: MetricValue; children: ReactNode }) {
-  const asOf = value.as_of ? hhmm(value.as_of) : null
+ *  measure behind it has missed two refreshes (plan Task 13, decision D10). KPI cards
+ *  pass `stamp={false}`: they put the time in their own footer line. */
+export function FreshnessFrame({ value, stamp = true, children }: { value: MetricValue; stamp?: boolean; children: ReactNode }) {
+  const asOf = stamp && value.as_of ? clockTime(value.as_of) || value.as_of : null
   const stale = Boolean(value.stale)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 4 }}>

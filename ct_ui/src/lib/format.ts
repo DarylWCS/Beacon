@@ -23,3 +23,10 @@ const KPI = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
 export function formatKpiValue(v: number): string {
   return KPI.format(v)
 }
+
+/** "10:42" from a warehouse-local ISO time (or HH:MM). It has no zone, so it is read as
+ *  written rather than converted; '' when there is no time in it. */
+export function clockTime(iso: string | null | undefined): string {
+  const m = iso ? /(\d{2}):(\d{2})/.exec(iso) : null
+  return m ? `${m[1]}:${m[2]}` : ''
+}

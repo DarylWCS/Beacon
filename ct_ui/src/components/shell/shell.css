@@ -15,10 +15,9 @@
 
 .cmd-bar {
   flex: 1; max-width: 540px; margin: 0 auto; display: flex; align-items: center; gap: 9px;
-  height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong);
+  height: 36px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
   background: var(--surface-2); color: var(--text-faint); font-size: 13px; transition: border-color .14s, background .14s;
 }
-[data-theme="precise"] .cmd-bar { border-radius: var(--radius-sm); }
 .cmd-bar:hover { border-color: var(--accent); background: var(--surface); }
 .cmd-bar span:nth-child(2) { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kbd { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--gray-100); color: var(--text-soft); border: 1px solid var(--border); }
@@ -51,7 +50,7 @@
 .rail-item:hover { background: var(--gray-100); color: var(--text); }
 .rail-item.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
 .rail-item.active svg { color: var(--accent); }
-.rail-count { font-size: 11px; font-family: var(--font-mono); color: var(--text-faint); background: var(--gray-100); padding: 1px 6px; border-radius: 999px; }
+.rail-count { font-size: 11px; font-family: var(--font-mono); color: var(--text-faint); background: var(--gray-100); padding: 1px 6px; border-radius: var(--radius-sm); }
 .rail-alert-badge { font-size: 11px; font-family: var(--font-mono); font-weight: 700; color: #fff; background: var(--neg); padding: 1px 6px; border-radius: 999px; }
 .rail-item.active .rail-count { background: var(--surface); color: var(--accent-strong); }
 .rail-add {
@@ -144,16 +143,14 @@
   background: var(--surface-2); border: 1px solid var(--border); padding: 11px 13px;
   border-radius: 14px 14px 14px 4px; max-width: 92%; color: var(--text);
 }
-[data-theme="precise"] .bubble-user, [data-theme="precise"] .bubble-ai { border-radius: var(--radius-sm); }
 .added-chip {
   display: flex; align-items: center; gap: 9px; margin-top: 10px; padding: 8px 10px;
   background: var(--surface); border: 1px solid var(--accent-ring); border-radius: var(--radius-sm);
 }
 .chip {
-  font-size: 12px; font-weight: 500; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--border-strong);
+  font-size: 12px; font-weight: 500; padding: 6px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
   background: var(--surface); color: var(--text-soft); transition: all .12s; white-space: nowrap; cursor: pointer;
 }
-[data-theme="precise"] .chip { border-radius: var(--radius-sm); }
 .chip:hover { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-softer); }
 .dots { display: inline-flex; gap: 4px; align-items: center; }
 .dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); display: block; animation: dot-bounce 1.2s infinite ease-in-out; }

@@ -6,8 +6,6 @@
   box-shadow: var(--shadow-card);
   transition: box-shadow .16s, border-color .16s; position: relative;
 }
-.opcard-inner:hover { box-shadow: var(--shadow-pop); }
-/* dragging beats hover so the lifted shadow shows while a card is grabbed */
 .opcard-inner.is-dragging { box-shadow: var(--shadow-drag) !important; }
 .opcard[data-span="1"] .opcard-inner { min-height: 168px; }
 .opcard-head { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
@@ -18,6 +16,10 @@
   cursor: grab; opacity: 0; transition: opacity .14s; display: grid; place-items: center; flex: none;
 }
 .opcard-inner:hover .drag-handle { opacity: 1; }
+/* hover changes nothing but these two appearing; the menu stays while it is open */
+.opcard-menu { width: 28px; height: 28px; color: var(--text-faint); opacity: 0; transition: opacity .14s; }
+.opcard-inner:hover .opcard-menu, .opcard-menu:focus-visible, .opcard-menu[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .drag-handle, .opcard-menu { opacity: 1; } }
 .drag-handle:active { cursor: grabbing; }
 .card-type-chip {
   width: 24px; height: 24px; border-radius: 7px; background: var(--accent-softer); color: var(--accent);
@@ -25,7 +27,7 @@
 }
 .ai-chip {
   display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em;
-  padding: 1px 6px 1px 5px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); flex: none;
+  padding: 1px 6px 1px 5px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-strong); flex: none;
 }
 .tr-hover:hover td { background: var(--surface-2); }
 
@@ -52,7 +54,7 @@
 .insight-foot { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text-faint); margin-top: auto; }
 .insight-foot + .insight-foot { margin-top: 0; }
 .insight-error { color: var(--neg); font-size: 11.5px; }
-.insight-updating { padding: 1px 7px; border-radius: 999px; background: var(--gray-100); color: var(--text-soft); }
+.insight-updating { padding: 1px 7px; border-radius: var(--radius-sm); background: var(--gray-100); color: var(--text-soft); }
 .insight-link { border: none; background: transparent; padding: 0; font: inherit; font-size: 11.5px; color: var(--accent); cursor: pointer; }
 .insight-link:hover { text-decoration: underline; }
 .insight-table { width: 100%; border-collapse: collapse; font-size: 12px; }

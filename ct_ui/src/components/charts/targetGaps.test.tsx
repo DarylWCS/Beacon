@@ -32,9 +32,9 @@ describe('0 is a target, null is none', () => {
     const k = metricValueToKpi({ metric: 'shorts', display_name: 'Shorts', unit: 'lines', value: 5,
       target: 0, variance: 5, variance_pct: null, target_label: 'Target' }, 'down')
     expect(k.target).toBe(0)
-    const { container } = render(<KpiCard data={k} />)
+    render(<KpiCard data={k} />)
     expect(screen.getByTestId('kpi-badge')).toHaveTextContent('5')
-    expect(container.querySelector('.pill-neg')).toBeInTheDocument()
+    expect(screen.getByTestId('kpi-badge').dataset.good).toBe('false')
     expect(screen.getByText('vs target')).toBeInTheDocument()
   })
 

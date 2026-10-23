@@ -27,8 +27,10 @@ export interface KpiData {
   raw?: number | null
   /** Value card: the whole period's plan when `target` is the plan so far. */
   targetFull?: number | null
-  /** Value card: when the value was read, warehouse-local (HH:MM or ISO). */
+  /** When the value was read, warehouse-local (HH:MM or ISO): the right of the footer. */
   asOf?: string | null
+  /** A measure behind it has missed two refreshes: the footer time says so. */
+  stale?: boolean
 }
 export interface SeriesItem {
   /** A null is a gap (e.g. a day with no budget keyed): the line breaks there. */

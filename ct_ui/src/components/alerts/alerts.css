@@ -33,7 +33,7 @@
 .alert-card:hover { border-color: var(--accent-ring); box-shadow: var(--shadow-pop); }
 .alert-card-head { display: flex; align-items: center; gap: 8px; }
 .alert-card-chip { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
-.alert-sev-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.alert-sev-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: var(--radius-sm); font-size: 11px; font-weight: 700; }
 .alert-card-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--accent); margin-left: auto; flex: none; }
 .alert-card-title { font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; text-wrap: pretty; }
 .alert-card-summary { font-size: 12.5px; color: var(--text-soft); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

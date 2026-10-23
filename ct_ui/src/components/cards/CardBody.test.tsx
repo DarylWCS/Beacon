@@ -94,7 +94,7 @@ describe('CardBody query-bound cards', () => {
     } as unknown as ReturnType<typeof queryHook.useCardQuery>)
     render(<CardBody card={makeCard({ type: 'kpi', query_binding: binding })} />)
     expect(screen.getByText('1,200')).toBeInTheDocument()
-    expect(screen.getByText('Open tasks')).toBeInTheDocument()
+    expect(screen.getByTitle('Open tasks')).toBeInTheDocument()
   })
 
   it('shows the loading state while a query-bound bar card fetches', () => {

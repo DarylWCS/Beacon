@@ -44,7 +44,7 @@
 }
 .bv-field {
   display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
 }
 .bv-field[data-set="true"] { border-color: var(--accent); background: var(--accent-softer); }
 .bv-field label { font-weight: 600; color: var(--text-soft); }
@@ -63,7 +63,7 @@
 .bv-hint { color: var(--text-faint); font-size: 12px; }
 .bv-add {
   display: flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px dashed var(--border-strong);
-  border-radius: 999px; background: transparent; color: var(--text-soft); font-size: 12px; cursor: pointer;
+  border-radius: var(--radius-sm); background: transparent; color: var(--text-soft); font-size: 12px; cursor: pointer;
 }
 .bv-add:hover { color: var(--text); border-color: var(--text-faint); }
 .menu-pop.bv-menu { left: 0; right: auto; }

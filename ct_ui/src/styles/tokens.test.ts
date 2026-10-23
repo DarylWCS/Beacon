@@ -11,12 +11,15 @@ describe('tokens.css', () => {
     expect(tokens).toContain('--nav-h: 52px')
     expect(tokens).toContain('--gray-900: #161d27')
   })
-  it('defines all three themes and the density override', () => {
-    expect(tokens).toContain('[data-theme="precise"]')
-    expect(tokens).toContain('[data-theme="soft"]')
+  it('ships one theme, with the density override', () => {
+    expect(tokens).not.toContain('[data-theme')
+    expect(tokens).not.toContain('--label-')
     expect(tokens).toContain('[data-density="compact"]')
-    expect(tokens).toContain('--radius: 5px')   // precise
-    expect(tokens).toContain('--radius: 18px')  // soft
+  })
+  it('defines the six text sizes', () => {
+    for (const t of ['--fs-xs: 11px', '--fs-sm: 12px', '--fs-md: 13px', '--fs-insight: 15px', '--fs-lg: 17px', '--fs-kpi: 32px']) {
+      expect(tokens).toContain(t)
+    }
   })
 })
 
@@ -25,7 +28,7 @@ describe('globals.css', () => {
     for (const kf of ['pop-in', 'fade-in', 'slide-in-right', 'card-land', 'pulse-ring', 'shimmer', 'dot-bounce']) {
       expect(globals).toContain(`@keyframes ${kf}`)
     }
-    expect(globals).toContain('.eyebrow')
+    expect(globals).not.toContain('.eyebrow')
     expect(globals).toContain('.skeleton')
   })
 })

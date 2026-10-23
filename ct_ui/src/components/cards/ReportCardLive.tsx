@@ -116,10 +116,10 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                   const on = sort?.column === c.k
                   if (c.format === 'spark') {
                     return (
-                      <th key={c.k} aria-sort="none" className="eyebrow"
+                      <th key={c.k} aria-sort="none"
                         style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: 'left',
                           padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap',
-                          fontSize: 12, color: 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
+                          fontSize: 12, color: 'var(--text-faint)', fontWeight: 500 }}>
                         {c.label}
                       </th>
                     )
@@ -128,9 +128,9 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                     <th key={c.k} aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                       style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: c.align,
                         padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap' }}>
-                      <button type="button" onClick={() => toggleSort(c.k)} className="eyebrow"
+                      <button type="button" onClick={() => toggleSort(c.k)}
                         style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', font: 'inherit',
-                          fontSize: 12, color: on ? 'var(--text)' : 'var(--text-faint)', fontWeight: 'var(--label-weight)' as never }}>
+                          fontSize: 12, color: on ? 'var(--text)' : 'var(--text-faint)', fontWeight: 500 }}>
                         {c.label}{on ? (sort!.dir === 'asc' ? ' ↑' : ' ↓') : ''}
                       </button>
                     </th>

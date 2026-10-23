@@ -6,10 +6,6 @@
 }
 .board-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .board-scroll { flex: 1; overflow-y: auto; padding: 20px 24px; }
-.app-shell[data-dotgrid="true"] .board-scroll {
-  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
 .board-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--board-gap); align-items: stretch;
   max-width: 1500px; margin: 0 auto;

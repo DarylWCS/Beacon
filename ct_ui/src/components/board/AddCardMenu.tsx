@@ -27,7 +27,7 @@ export function AddCardMenu({ library, onAdd, onClose, triggerRef }: {
           if (!items.length) return null
           return (
             <div key={group.group} style={{ marginBottom: 8 }}>
-              <div className="eyebrow" style={{ fontSize: 12, color: 'var(--text-faint)', padding: '4px 12px' }}>{group.group}</div>
+              <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)', padding: '4px 12px' }}>{group.group}</div>
               {items.map((it) => (
                 <button key={it.key} type="button" className="lib-item" onClick={() => { onAdd(it.key); onClose() }}>
                   <span style={{ width: 30, height: 30, borderRadius: 8, background: 'var(--gray-100)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center', flex: 'none' }}>

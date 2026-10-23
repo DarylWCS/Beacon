@@ -13,7 +13,7 @@ export function AlertDetailDrawer({ alert, onClose, onAction }: {
   const s = sevOf(alert.sev)
   const footer = (
     <>
-      <div className="eyebrow" style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 9 }}>Recommended actions</div>
+      <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)', marginBottom: 9 }}>Recommended actions</div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
         {alert.detail.actions.map((act, i) => (
           <button
@@ -47,14 +47,14 @@ export function AlertDetailDrawer({ alert, onClose, onAction }: {
       <div className="stat-grid">
         {alert.detail.stats.map(([k, v]) => (
           <div key={k} className="stat-cell">
-            <div className="eyebrow" style={{ fontSize: 11, color: 'var(--text-faint)' }}>{k}</div>
+            <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>{k}</div>
             <div className="tnum" style={{ fontSize: 17, fontWeight: 700, marginTop: 3 }}>{v}</div>
           </div>
         ))}
       </div>
 
       <div style={{ marginTop: 18 }}>
-        <div className="eyebrow" style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 8 }}>{alert.detail.seriesLabel}</div>
+        <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)', marginBottom: 8 }}>{alert.detail.seriesLabel}</div>
         <div style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 14, background: 'var(--surface-2)' }}>
           <Sparkline values={alert.detail.series} w={360} h={70} color={sevColor(alert.sev)} />
         </div>

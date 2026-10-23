@@ -24,7 +24,7 @@ export function KpiValueCard({ data }: { data: KpiData }) {
   const pct = ratio != null ? Math.round(ratio * 100) : null
   const over = ratio != null && ratio > OVER
   const colour = hasTarget && data.rag ? RAG_COLOUR[data.rag] : 'var(--text)'
-  const fill = hasTarget && data.rag ? RAG_COLOUR[data.rag] : 'var(--accent)'
+  const fill = hasTarget && data.rag ? RAG_COLOUR[data.rag] : 'var(--data)'
   const showPercent = (data.show ?? 'percent') === 'percent' && hasTarget
   const cut = data.targetFull != null && data.targetFull !== target
   const label = (data.targetLabel ?? 'target').toLowerCase() + (cut ? ' so far' : '')

@@ -6,7 +6,7 @@ const CELL_H = 22
 const LEGEND_STEPS = 5
 
 /** Hour of day x day (or any two axes): one cell per pair in a single-hue ramp from faint to
- *  full accent, a hatched cell where there is no data, and a 5-step legend underneath. */
+ *  full ink, a hatched cell where there is no data, and a 5-step legend underneath. */
 export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; yfmt?: (v: number) => string }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(520)
@@ -58,7 +58,7 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
               return (
                 <rect key={c + ci} data-cell={`${ri}:${ci}`} data-null={v == null ? 'true' : undefined}
                   x={padL + ci * cw + 1} y={padT + ri * CELL_H + 1} width={Math.max(0, cw - 2)} height={CELL_H - 2} rx="2"
-                  fill={v == null ? `url(#${hatch})` : 'var(--accent)'}
+                  fill={v == null ? `url(#${hatch})` : 'var(--data)'}
                   fillOpacity={v == null ? 1 : heatLevel(v, lo, hi, data.lowerIsBetter)}
                   stroke={atTarget ? 'var(--gray-900)' : 'none'} strokeWidth={atTarget ? 1 : 0}
                   onMouseEnter={() => setHover({ r: ri, c: ci })} />
@@ -80,7 +80,7 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
         paddingLeft: padL, fontSize: 11, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
         <span>{yfmt(data.lowerIsBetter ? hi : lo)}</span>
         {Array.from({ length: LEGEND_STEPS }, (_, i) => (
-          <span key={i} style={{ width: 16, height: 10, borderRadius: 2, background: 'var(--accent)',
+          <span key={i} style={{ width: 16, height: 10, borderRadius: 2, background: 'var(--data)',
             opacity: 0.08 + (0.92 * i) / (LEGEND_STEPS - 1) }} />
         ))}
         <span>{yfmt(data.lowerIsBetter ? lo : hi)}</span>

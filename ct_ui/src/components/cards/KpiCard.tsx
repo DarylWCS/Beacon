@@ -47,7 +47,8 @@ export function KpiCard({ data }: { data: KpiData }) {
         </span>
       </div>
       <div style={{ marginLeft: -2, minWidth: 0 }}>
-        <Sparkline values={data.spark} w={220} h={40} color={color} fluid overlay={hasTarget ? data.targetSpark : null} />
+        <Sparkline values={data.spark} w={220} h={40} color="var(--gray-400)" fill={false} dot={valueColor ?? color}
+          fluid overlay={hasTarget ? data.targetSpark : null} />
       </div>
       <KpiFoot left={against} title={data.targetNote ? `${against}. ${data.targetNote}` : against}
         asOf={data.asOf} stale={data.stale} />

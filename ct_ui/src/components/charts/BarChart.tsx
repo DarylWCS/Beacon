@@ -55,7 +55,7 @@ export function BarChart({
             <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} style={{ cursor: 'default' }}>
               <rect x={cx - barW / 2} y={padT} width={barW} height={h - padT - padB} fill="transparent" />
               <rect x={cx - barW / 2} y={top} width={barW} height={Math.max(0, h - padB - top)} rx="3"
-                fill={rag?.[i] ? RAG_COLOR[rag[i]!] : on ? 'var(--accent-strong)' : 'var(--accent)'}
+                fill={rag?.[i] ? RAG_COLOR[rag[i]!] : on ? 'var(--data-strong)' : 'var(--data)'}
                 opacity={on ? 1 : 0.9} style={{ transition: 'fill .12s' }} />
               {on && <text x={cx} y={top - 6} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text)" fontFamily="var(--font-mono)">{yfmt(v)}</text>}
               <text x={cx} y={h - 7} textAnchor="middle" fontSize="11" fill="var(--text-soft)">{labels[i]}</text>

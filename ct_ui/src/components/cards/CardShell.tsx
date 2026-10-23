@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type HTMLAttributes } from 'react'
-import { Icon, type IconName } from '../ui/Icon'
+import { Icon } from '../ui/Icon'
 import { IconButton } from '../ui/IconButton'
 import { Popover } from '../ui/Popover'
 import { CardBody } from './CardBody'
@@ -8,11 +8,6 @@ import { useInsightRequests } from '../../lib/insight'
 import type { Card } from '../../types/card'
 
 const WIDTHS: Card['span'][] = [1, 2, 3, 4]
-
-const TYPE_ICON: Record<Card['type'], IconName> = {
-  kpi: 'kpi', line: 'line', bar: 'bar', donut: 'donut', table: 'table', form: 'form',
-  bullet: 'feed', heatmap: 'grid', stacked_bar: 'layers', waterfall: 'bar', insight: 'sparkles',
-}
 
 export function CardShell({
   card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
@@ -63,13 +58,11 @@ export function CardShell({
       <div className={'opcard-inner' + (isDragging ? ' is-dragging' : '')} style={{
         outline: isDragOver ? '2px solid var(--accent)' : 'none',
         outlineOffset: 2,
-        borderColor: aiBadge ? 'var(--accent-ring)' : 'var(--border)',
       }}>
         <div className="opcard-head">
           <button type="button" className="drag-handle" aria-label="Drag to reorder" title="Drag to reorder" {...dragHandleProps}>
             <Icon name="drag" size={15} />
           </button>
-          <div className="card-type-chip"><Icon name={TYPE_ICON[card.type]} size={14} stroke={1.9} /></div>
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
               <h3 style={{ margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--gray-700)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.title}</h3>

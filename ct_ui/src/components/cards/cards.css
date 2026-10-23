@@ -21,13 +21,9 @@
 .opcard-inner:hover .opcard-menu, .opcard-menu:focus-visible, .opcard-menu[aria-expanded="true"] { opacity: 1; }
 @media (hover: none) { .drag-handle, .opcard-menu { opacity: 1; } }
 .drag-handle:active { cursor: grabbing; }
-.card-type-chip {
-  width: 24px; height: 24px; border-radius: 7px; background: var(--accent-softer); color: var(--accent);
-  display: grid; place-items: center; flex: none;
-}
 .ai-chip {
   display: inline-flex; align-items: center; gap: 3px; font-size: 9.5px; font-weight: 700; letter-spacing: .03em;
-  padding: 1px 6px 1px 5px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-strong); flex: none;
+  padding: 1px 6px 1px 5px; border-radius: var(--radius-sm); background: var(--gray-100); color: var(--text-soft); flex: none;
 }
 .tr-hover:hover td { background: var(--surface-2); }
 
@@ -59,4 +55,4 @@
 .insight-link:hover { text-decoration: underline; }
 .insight-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .insight-table th, .insight-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
-.insight-table tr.is-cited td { background: var(--accent-softer); }
+.insight-table tr.is-cited td { background: var(--gray-50); }

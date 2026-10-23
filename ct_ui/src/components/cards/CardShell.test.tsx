@@ -38,7 +38,7 @@ describe('CardShell', () => {
     expect(screen.getByRole('heading', { name: 'On-time delivery' })).toBeInTheDocument()
     expect(screen.getByText('last 14d')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Drag to reorder' })).toBeInTheDocument()
-    expect(container.querySelector('.card-type-chip')).toBeInTheDocument()
+    expect(container.querySelector('.card-type-chip')).toBeNull()
     expect(screen.getByText('94.2')).toBeInTheDocument()
   })
   it('opens the ⋯ menu and fires action callbacks', async () => {

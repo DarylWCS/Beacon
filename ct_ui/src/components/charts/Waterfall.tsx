@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { niceMax, waterfallBars } from '../../lib/chartMath'
 import type { WaterfallData } from '../../types/card'
 
-const FILL = { up: 'var(--accent)', down: 'var(--gray-400)', total: 'var(--gray-900)' }
+const FILL = { up: 'var(--gray-600)', down: 'var(--gray-400)', total: 'var(--data-strong)' }
 
 /** Steps that add up: each delta floats from the running total, a total stands on zero,
  *  and a thin connector carries the level from one bar to the next. */

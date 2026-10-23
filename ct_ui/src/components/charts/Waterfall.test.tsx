@@ -20,9 +20,9 @@ describe('Waterfall', () => {
     expect(kinds).toEqual(['delta', 'delta', 'delta', 'delta', 'delta', 'total'])
     expect(container.querySelectorAll('[data-testid="waterfall-connector"]')).toHaveLength(5)
     const fills = [...container.querySelectorAll('[data-testid="waterfall-bar"]')].map((r) => r.getAttribute('fill'))
-    expect(fills[0]).toBe('var(--accent)')            // up
+    expect(fills[0]).toBe('var(--gray-600)')            // up
     expect(fills[3]).toBe('var(--gray-400)')          // down
-    expect(fills[5]).toBe('var(--gray-900)')          // total
+    expect(fills[5]).toBe('var(--data-strong)')          // total
   })
 
   it('floats each delta from the running total; a total stands on zero', () => {

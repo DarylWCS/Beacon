@@ -68,7 +68,7 @@ describe('StackedBar', () => {
   })
 
   it('colours segments from the palette and Other grey', () => {
-    expect(segmentColor({}, 0)).toBe('var(--accent)')
+    expect(segmentColor({}, 0)).toBe('var(--data-strong)')
     expect(segmentColor({ other: true }, 3)).toBe('var(--gray-300)')
   })
 })

@@ -12,7 +12,7 @@ function Row({ row, max, w, labelW, valueW, lowerIsBetter, yfmt, unit, onHover, 
   const plotL = labelW, plotR = w - valueW
   const x = (v: number) => plotL + (Math.min(Math.max(v, 0), max) / max) * (plotR - plotL)
   const clipped = row.value > max
-  const bar = row.rag ? RAG_COLOR[row.rag] : 'var(--accent)'
+  const bar = row.rag ? RAG_COLOR[row.rag] : 'var(--data)'
   return (
     <g onMouseEnter={() => onHover(true)} onMouseLeave={() => onHover(false)} data-row={row.label}>
       <rect x={0} y={0} width={w} height={ROW_H} fill="transparent" />

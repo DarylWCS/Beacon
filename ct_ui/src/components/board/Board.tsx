@@ -91,14 +91,9 @@ export function Board({
     <BoardScopeContext.Provider value={scope}>
     <div className="board-wrap">
       <div className="board-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'grid', placeItems: 'center', flex: 'none' }}>
-            <Icon name={board.icon as never} size={16} />
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
-            <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{cards.length} card{cards.length !== 1 ? 's' : ''} · updated just now</div>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
+          <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
+          <span style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>{cards.length} card{cards.length !== 1 ? 's' : ''} · updated just now</span>
         </div>
         <div ref={addAnchor} style={{ position: 'relative' }}>
           <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
@@ -111,7 +106,7 @@ export function Board({
       <div className="board-scroll scroll">
         {cards.length === 0 ? (
           <div className="board-empty">
-            <div style={{ width: 54, height: 54, borderRadius: 15, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center' }}>
+            <div style={{ width: 54, height: 54, borderRadius: 'var(--radius)', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center' }}>
               <Icon name="grid" size={26} stroke={1.6} />
             </div>
             <div style={{ fontWeight: 700, fontSize: 15, marginTop: 14 }}>This board is empty</div>

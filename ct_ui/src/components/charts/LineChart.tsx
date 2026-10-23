@@ -1,15 +1,15 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { SeriesItem } from '../../types/card'
 import { gappedPath } from '../../lib/chartMath'
 
-const ACCENT = 'var(--accent)'
+const INK = 'var(--data-strong)'
 
 /** A series' stroke: a target dashed mid-grey, last year light grey, otherwise as set. */
 function look(s: SeriesItem) {
-  if (s.role === 'target') return { col: 'var(--gray-400)', width: 1.6, dashed: true, fill: false }
-  if (s.role === 'previous') return { col: 'var(--gray-300)', width: 1.6, dashed: false, fill: false }
-  return { col: s.color ?? (s.accent ? ACCENT : 'var(--gray-300)'), width: s.accent ? 2.4 : s.color ? 2 : 1.6,
-    dashed: !!s.dashed, fill: !!s.accent }
+  if (s.role === 'target') return { col: 'var(--gray-400)', width: 1.6, dashed: true }
+  if (s.role === 'previous') return { col: 'var(--gray-300)', width: 1.6, dashed: false }
+  return { col: s.color ?? (s.accent ? INK : 'var(--gray-300)'), width: s.accent || s.color ? 2 : 1.6,
+    dashed: !!s.dashed }
 }
 
 function niceMax(v: number): number {
@@ -38,7 +38,6 @@ export function LineChart({
     ro.observe(wrap.current)
     return () => ro.disconnect()
   }, [])
-  const fillId = 'lc' + useId().replace(/:/g, '')
   const padL = 40, padR = 12, padT = 12, padB = 24
   const h = height
   const allVals = series.flatMap((s) => s.values).filter((v): v is number => v != null)
@@ -60,12 +59,6 @@ export function LineChart({
           const i = Math.round(((mx - padL) / (w - padL - padR)) * (n - 1))
           setHover(Math.max(0, Math.min(n - 1, i)))
         }}>
-        <defs>
-          <linearGradient id={fillId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor={ACCENT} stopOpacity="0.16" />
-            <stop offset="1" stopColor={ACCENT} stopOpacity="0" />
-          </linearGradient>
-        </defs>
         {gridY.map((gv, i) => (
           <g key={i}>
             <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border)" strokeWidth="1" />
@@ -80,7 +73,6 @@ export function LineChart({
           const lk = look(s)
           return (
             <g key={si} data-role={s.role}>
-              {lk.fill && <path d={d + ` L ${x(n - 1)} ${y(0)} L ${x(0)} ${y(0)} Z`} fill={`url(#${fillId})`} />}
               <path d={d} fill="none" stroke={lk.col} strokeWidth={lk.width}
                 strokeDasharray={lk.dashed ? '4 4' : 'none'} strokeLinecap="round" strokeLinejoin="round" />
             </g>
@@ -88,8 +80,8 @@ export function LineChart({
         })}
         {hover != null && (
           <g>
-            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--accent)" strokeWidth="1" strokeOpacity="0.35" />
-            {series.map((s, si) => s.values[hover] == null ? null : <circle key={si} cx={x(hover)} cy={y(s.values[hover]!)} r="3.5" fill="var(--surface)" stroke={s.role ? look(s).col : s.color ?? (s.accent ? ACCENT : 'var(--gray-400)')} strokeWidth="2" />)}
+            <line x1={x(hover)} x2={x(hover)} y1={padT} y2={h - padB} stroke="var(--gray-400)" strokeWidth="1" strokeOpacity="0.6" />
+            {series.map((s, si) => s.values[hover] == null ? null : <circle key={si} cx={x(hover)} cy={y(s.values[hover]!)} r="3.5" fill="var(--surface)" stroke={s.role ? look(s).col : s.color ?? (s.accent ? INK : 'var(--gray-400)')} strokeWidth="2" />)}
           </g>
         )}
       </svg>

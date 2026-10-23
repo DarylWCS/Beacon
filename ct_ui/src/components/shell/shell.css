@@ -9,30 +9,29 @@
 }
 .brand { display: flex; align-items: center; gap: 8px; }
 /* nudge the globe a little to the left, toward the menu button */
-.brand-mark { width: 30px; height: 28px; object-fit: contain; display: block; flex: none; margin-left: -6px; }
-/* cap-height of "B" ~ globe height (28px): Hanken cap-height is ~0.73em → ~38px */
-.brand-name { font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.02em; color: var(--accent-strong); white-space: nowrap; }
+.brand-mark { width: 20px; height: 20px; object-fit: contain; display: block; flex: none; margin-left: 0; }
+.brand-name { font-size: 17px; line-height: 1; font-weight: 700; letter-spacing: -.01em; color: var(--text); white-space: nowrap; }
 
 .cmd-bar {
   flex: 1; max-width: 540px; margin: 0 auto; display: flex; align-items: center; gap: 9px;
   height: 36px; padding: 0 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
-  background: var(--surface-2); color: var(--text-faint); font-size: 13px; transition: border-color .14s, background .14s;
+  background: var(--surface); color: var(--text-faint); font-size: 13px; transition: border-color .14s, background .14s;
 }
-.cmd-bar:hover { border-color: var(--accent); background: var(--surface); }
+.cmd-bar:hover { border-color: var(--gray-400); }
 .cmd-bar span:nth-child(2) { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kbd { font-family: var(--font-mono); font-size: 10.5px; padding: 2px 6px; border-radius: 5px; background: var(--gray-100); color: var(--text-soft); border: 1px solid var(--border); }
 
 .chat-toggle {
-  width: 34px; height: 34px; flex: none; padding: 0; border-radius: 999px; overflow: hidden;
-  border: 1px solid var(--border-strong); background: var(--surface);
+  width: 28px; height: 28px; flex: none; padding: 0; border-radius: 999px; overflow: hidden;
+  border: none; box-shadow: none; background: var(--surface);
   display: grid; place-items: center; transition: all .14s;
 }
 .chat-toggle img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.chat-toggle:hover { border-color: var(--accent); }
-.chat-toggle.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.chat-toggle:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.chat-toggle.on { box-shadow: inset 0 0 0 1px var(--gray-900); }
 .avatar {
-  width: 34px; height: 34px; border-radius: 999px; flex: none; display: grid; place-items: center; margin-left: 4px;
-  background: linear-gradient(135deg, var(--accent), oklch(0.5 0.14 280)); color: #fff; font-size: 12.5px; font-weight: 700;
+  width: 28px; height: 28px; border-radius: 999px; flex: none; display: grid; place-items: center; margin-left: 4px;
+  background: var(--gray-150); color: var(--gray-700); font-size: 12px; font-weight: 600;
 }
 
 /* ---------- left rail ---------- */
@@ -48,16 +47,16 @@
   border: none; background: transparent; color: var(--text-soft); font-size: 13.5px; font-weight: 500; transition: background .12s, color .12s;
 }
 .rail-item:hover { background: var(--gray-100); color: var(--text); }
-.rail-item.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
-.rail-item.active svg { color: var(--accent); }
-.rail-count { font-size: 11px; font-family: var(--font-mono); color: var(--text-faint); background: var(--gray-100); padding: 1px 6px; border-radius: var(--radius-sm); }
+.rail-item.active { background: var(--gray-100); color: var(--text); font-weight: 600; box-shadow: inset 2px 0 0 var(--text); }
+.rail-item.active svg { color: var(--text-soft); }
+.rail-count { font-size: 11px; font-family: var(--font-mono); color: var(--text-faint); background: transparent; padding: 0; border-radius: var(--radius-sm); }
 .rail-alert-badge { font-size: 11px; font-family: var(--font-mono); font-weight: 700; color: #fff; background: var(--neg); padding: 1px 6px; border-radius: 999px; }
-.rail-item.active .rail-count { background: var(--surface); color: var(--accent-strong); }
+.rail-item.active .rail-count { background: transparent; color: var(--text-faint); }
 .rail-add {
   display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-top: 4px; border-radius: var(--radius-sm);
   border: 1px dashed var(--border-strong); background: transparent; color: var(--text-faint); font-size: 13px; font-weight: 500; transition: all .12s;
 }
-.rail-add:hover { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-softer); }
+.rail-add:hover { border-color: var(--gray-400); color: var(--text); }
 .rail-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
 
 /* board/group rows: a select area + a ⋮ menu button */
@@ -67,8 +66,8 @@
 .rail-row-menu { flex: none; width: 24px; height: 24px; border: none; background: transparent; color: var(--text-faint); border-radius: 6px; display: grid; place-items: center; cursor: pointer; transition: background .12s, color .12s; }
 .rail-row-menu:hover { background: var(--gray-200); color: var(--text); }
 .rail-rename-input { flex: 1; min-width: 0; border: 1px solid var(--accent); border-radius: 6px; padding: 3px 7px; font: inherit; font-size: 13px; background: var(--surface); color: var(--text); outline: none; }
-.rail-row-select.open { color: var(--accent-strong); }
-.rail-row-select.open svg { color: var(--accent); }
+.rail-row-select.open { color: var(--text); }
+.rail-row-select.open svg { color: var(--text-soft); }
 /* group boards flyout (portaled to body so the rail's overflow can't clip it) */
 .rail-flyout {
   position: fixed; z-index: 60; width: 232px; max-height: 70vh; overflow-y: auto;
@@ -103,7 +102,7 @@
   color: var(--text-soft); display: grid; place-items: center; box-shadow: var(--shadow-card);
 }
 .app-shell[data-chatside="left"] .chat-collapse { left: auto; right: -13px; }
-.chat-collapse:hover { color: var(--accent); border-color: var(--accent); }
+.chat-collapse:hover { color: var(--text); border-color: var(--border-strong); }
 
 /* ---------- settings popover ---------- */
 .settings-pop {
@@ -151,7 +150,7 @@
   font-size: 12px; font-weight: 500; padding: 6px 11px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
   background: var(--surface); color: var(--text-soft); transition: all .12s; white-space: nowrap; cursor: pointer;
 }
-.chip:hover { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-softer); }
+.chip:hover { border-color: var(--gray-400); color: var(--text); }
 .dots { display: inline-flex; gap: 4px; align-items: center; }
 .dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); display: block; animation: dot-bounce 1.2s infinite ease-in-out; }
 .dots i:nth-child(2) { animation-delay: .15s; }

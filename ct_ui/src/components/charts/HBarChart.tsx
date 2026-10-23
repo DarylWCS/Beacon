@@ -45,7 +45,7 @@ export function HBarChart({
         {rows.map((r, i) => {
           const top = padT + i * ROW_H
           const on = hover === i
-          const fill = r.rag ? RAG_COLOR[r.rag] : on || r.label === accentLabel ? 'var(--accent-strong)' : 'var(--accent)'
+          const fill = r.rag ? RAG_COLOR[r.rag] : on || r.label === accentLabel ? 'var(--data-strong)' : 'var(--data)'
           return (
             <g key={r.label + i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} data-bar={r.label}>
               <rect x={0} y={top} width={w} height={ROW_H} fill="transparent" />

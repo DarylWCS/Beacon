@@ -31,7 +31,7 @@ describe('Bullet', () => {
   it('colours only the value bar with RAG; the bands stay grey', () => {
     const { container } = render(<Bullet data={DATA} />)
     const bars = container.querySelectorAll('[data-testid="bullet-value"]')
-    expect(bars[0].getAttribute('fill')).toBe('var(--accent)')
+    expect(bars[0].getAttribute('fill')).toBe('var(--data)')
     expect(bars[1].getAttribute('fill')).toBe('var(--pos)')
     for (const band of container.querySelectorAll('[data-band]')) expect(band.getAttribute('fill')).toMatch(/--band-/)
   })

@@ -8,7 +8,7 @@ describe('tokens.css', () => {
     expect(tokens).toContain('--radius: 8px')
     expect(tokens).toContain('--radius-sm: 6px')
     expect(tokens).toContain('--shadow-card: none')
-    expect(tokens).toContain('--nav-h: 58px')
+    expect(tokens).toContain('--nav-h: 52px')
     expect(tokens).toContain('--gray-900: #161d27')
   })
   it('defines all three themes and the density override', () => {

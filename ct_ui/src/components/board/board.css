@@ -2,9 +2,10 @@
 .board-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .board-toolbar {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--surface);
+  padding: 12px 24px; border-bottom: 1px solid var(--border); background: var(--surface);
 }
-.board-scroll { flex: 1; overflow-y: auto; padding: 22px; }
+.board-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.board-scroll { flex: 1; overflow-y: auto; padding: 20px 24px; }
 .app-shell[data-dotgrid="true"] .board-scroll {
   background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
   background-size: 22px 22px;
@@ -36,12 +37,17 @@
   .board-grid > * { grid-column: span 1 !important; }
 }
 
-/* ---------- board variables (Date, Facility, ...) ---------- */
-.board-vars {
-  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  padding: 8px 22px; border-bottom: 1px solid var(--border); background: var(--surface);
-  color: var(--text-faint); font-size: var(--fs-sm);
+/* ---------- board variables (Date, Facility, ...): buttons in the toolbar ---------- */
+.board-vars { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.bv-btn, .bv-add {
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; white-space: nowrap;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface);
+  color: var(--text); font: inherit; font-size: var(--fs-md); cursor: pointer; transition: border-color .12s;
 }
+.bv-btn-name { color: var(--text-soft); }
+.bv-btn:not([data-set]) { color: var(--text-soft); }
+.bv-btn:hover, .bv-btn[aria-expanded="true"] { border-color: var(--gray-400); }
+.menu-pop.bv-pop { left: 0; right: auto; padding: 8px; }
 .bv-field {
   display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px;
   border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
@@ -61,11 +67,8 @@
 .bv-field .bv-remove { opacity: 0; transition: opacity .1s; }
 .bv-field:hover .bv-remove, .bv-field:focus-within .bv-remove { opacity: 1; }
 .bv-hint { color: var(--text-faint); font-size: var(--fs-sm); }
-.bv-add {
-  display: flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-sm); background: transparent; color: var(--text-soft); font-size: var(--fs-sm); cursor: pointer;
-}
-.bv-add:hover { color: var(--text); border-color: var(--text-faint); }
+.bv-add { border-style: dashed; background: transparent; color: var(--text-soft); }
+.bv-add:hover { color: var(--text); border-color: var(--gray-400); }
 .menu-pop.bv-menu { left: 0; right: auto; }
 .bv-custom { display: flex; gap: 4px; padding: 5px 4px 3px; border-top: 1px solid var(--border); margin-top: 3px; }
 .bv-custom input {

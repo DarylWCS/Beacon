@@ -32,6 +32,13 @@ describe('Board', () => {
     expect(screen.getByText(/1 card/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'On-time delivery' })).toBeInTheDocument()
   })
+  it('says in the toolbar what the board is showing, from its variables', () => {
+    const { rerender } = render(<Board board={BOARD} library={LIB} {...actions()} />)
+    expect(screen.getByTestId('board-meta')).toHaveTextContent('1 card · today')
+    const scoped = { ...BOARD, variables: [{ key: 'date', value: '2026-10-23' }, { key: 'facility', value: '1' }, { key: 'warehouse', value: null }] }
+    rerender(<Board board={scoped} library={LIB} {...actions()} />)
+    expect(screen.getByTestId('board-meta')).toHaveTextContent('1 card · Facility 1 · 23 Oct')
+  })
   it('opens AddCardMenu and adds a card', async () => {
     const a = actions()
     render(<Board board={BOARD} library={LIB} {...a} />)

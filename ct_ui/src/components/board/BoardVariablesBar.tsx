@@ -7,6 +7,19 @@ import { DATE_KEY, VARIABLE_CHOICES, variableLabel } from '../../lib/boardScope'
 import type { BoardVariable } from '../../types/board'
 
 const KEY_RE = /^[a-z][a-z0-9_]*$/
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/** "23 Oct" for a board Date (YYYY-MM-DD), read as written. */
+export function shortDay(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : iso
+}
+
+/** What a variable's button says after its name: the value, or what unset means. */
+function shown(variable: BoardVariable): string {
+  if (!variable.value) return variable.key === DATE_KEY ? 'Today' : 'All'
+  return variable.key === DATE_KEY ? shortDay(variable.value) : variable.value
+}
 
 /** One variable: a date picker for the Date, otherwise a value typed or picked from what
  *  the board's metrics hold. A text value is applied on Enter or when the field loses
@@ -65,6 +78,33 @@ function VariableField({ variable, suggest, onChange, onRemove }: {
   )
 }
 
+/** One variable in the toolbar: an outlined button (`Facility · 1`) that opens its field. */
+function VariableButton({ variable, suggest, onChange, onRemove }: {
+  variable: BoardVariable
+  suggest?: (key: string) => Promise<string[]>
+  onChange: (value: string | null) => void
+  onRemove: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
+  const close = useCallback(() => setOpen(false), [])
+  const label = variableLabel(variable)
+  return (
+    <div ref={anchor} style={{ position: 'relative' }}>
+      <button type="button" className="bv-btn" data-set={variable.value ? 'true' : undefined}
+        aria-expanded={open} aria-label={`${label}: ${shown(variable)}`} onClick={() => setOpen((o) => !o)}>
+        <span className="bv-btn-name">{label}</span> · {shown(variable)}
+      </button>
+      {open && (
+        <Popover onClose={close} triggerRef={anchor} className="menu-pop bv-pop">
+          <VariableField variable={variable} suggest={suggest} onChange={onChange}
+            onRemove={() => { setOpen(false); onRemove() }} />
+        </Popover>
+      )}
+    </div>
+  )
+}
+
 /** The board's variables (Date, Facility, ...): chosen once here, fed to every card.
  *  `metricIds` are the board's metrics; a variable suggests the values of the first one
  *  that is split that way. */
@@ -96,15 +136,15 @@ export function BoardVariablesBar({ variables, onChange, metricIds }: {
 
   return (
     <div className="board-vars" role="group" aria-label="Board variables">
-      <Icon name="filter" size={14} />
       {variables.map((v) => (
-        <VariableField key={v.key} variable={v} suggest={suggest}
+        <VariableButton key={v.key} variable={v} suggest={suggest}
           onChange={(value) => set(v.key, value)}
           onRemove={() => onChange(variables.filter((x) => x.key !== v.key))} />
       ))}
       <div ref={anchor} style={{ position: 'relative' }}>
-        <button type="button" className="bv-add" onClick={() => setAdding((o) => !o)}>
-          <Icon name="plus" size={13} />{variables.length ? 'Variable' : 'Add a board variable'}
+        <button type="button" className="bv-add" onClick={() => setAdding((o) => !o)}
+          title="Pick a date, facility or warehouse once and every card on the board follows it">
+          <Icon name="plus" size={13} />Variable
         </button>
         {adding && (
           <Popover onClose={() => setAdding(false)} triggerRef={anchor} className="menu-pop bv-menu">
@@ -119,9 +159,6 @@ export function BoardVariablesBar({ variables, onChange, metricIds }: {
           </Popover>
         )}
       </div>
-      {variables.length === 0 && (
-        <span className="bv-hint">Pick a date, facility or warehouse once and every card on the board follows it.</span>
-      )}
     </div>
   )
 }

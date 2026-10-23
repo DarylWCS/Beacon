@@ -8,11 +8,11 @@ import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
-import { BoardVariablesBar } from './BoardVariablesBar'
+import { BoardVariablesBar, shortDay } from './BoardVariablesBar'
 import { AskQuestionDialog } from './AskQuestionDialog'
 import { InsightPlanDrawer, InsightRunsDrawer } from '../cards/InsightEvidenceDrawer'
 import { useInsightRequests } from '../../lib/insight'
-import { BoardScopeContext, scopeOf } from '../../lib/boardScope'
+import { BoardScopeContext, DATE_KEY, scopeOf, variableLabel } from '../../lib/boardScope'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, BoardVariable, LibraryGroup } from '../../types/board'
@@ -57,6 +57,15 @@ export function Board({
   const cards = board.cards
   const variables = useMemo(() => board.variables ?? [], [board.variables])
   const scope = useMemo(() => scopeOf(variables), [variables])
+  // "6 cards · Facility 1 · today": what the board is showing. Each card carries its own time.
+  const meta = useMemo(() => {
+    const date = variables.find((v) => v.key === DATE_KEY)?.value
+    return [
+      `${cards.length} card${cards.length !== 1 ? 's' : ''}`,
+      ...variables.filter((v) => v.key !== DATE_KEY && v.value).map((v) => `${variableLabel(v)} ${v.value}`),
+      date ? shortDay(date) : 'today',
+    ].join(' · ')
+  }, [cards.length, variables])
   const metricIds = useMemo(
     () => [...new Set(cards.map((c) => c.metric_binding?.metric_id).filter((m): m is string => !!m))], [cards])
 
@@ -93,15 +102,16 @@ export function Board({
       <div className="board-toolbar">
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
           <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
-          <span style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap' }}>{cards.length} card{cards.length !== 1 ? 's' : ''} · updated just now</span>
+          <span data-testid="board-meta" style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</span>
         </div>
-        <div ref={addAnchor} style={{ position: 'relative' }}>
-          <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
-          {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
+        <div className="board-tools">
+          {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
+          <div ref={addAnchor} style={{ position: 'relative' }}>
+            <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
+            {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
+          </div>
         </div>
       </div>
-
-      {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
 
       <div className="board-scroll scroll">
         {cards.length === 0 ? (

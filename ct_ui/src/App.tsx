@@ -69,9 +69,9 @@ export default function App() {
     if (active && activeId !== ALERTS_BOARD_ID) writeUrl(active.id, active.variables)
   }, [active, activeId])
 
-  // apply persisted theme on first load
+  // apply the persisted density on first load
   useEffect(() => {
-    if (prefs) applyTheme({ theme: prefs.theme, accent: prefs.accent, density: prefs.density })
+    if (prefs) applyTheme({ density: prefs.density })
   }, [prefs])
 
   if (boardsQ.isLoading || libraryQ.isLoading || prefsQ.isLoading) {
@@ -89,9 +89,7 @@ export default function App() {
   const setPref = (patch: PrefsUpdate) => {
     const merged: Prefs = { ...prefs, ...patch }
     qc.setQueryData(['prefs'], merged)                       // optimistic — instant UI
-    if (patch.theme || patch.accent || patch.density) {
-      applyTheme({ theme: merged.theme, accent: merged.accent, density: merged.density })
-    }
+    if (patch.density) applyTheme({ density: merged.density })
     updatePrefs.mutate(patch, { onError: mutErr })
   }
 

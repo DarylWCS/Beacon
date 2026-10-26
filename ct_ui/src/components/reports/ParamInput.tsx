@@ -19,7 +19,7 @@ export function ParamInput({
   style?: CSSProperties
 }) {
   const field: CSSProperties = {
-    padding: '5px 8px', borderRadius: 7, border: '1px solid var(--border)', fontSize: 12.5,
+    padding: '5px 8px', borderRadius: 7, border: '1px solid var(--border)', fontSize: 13,
     background: 'var(--surface)', color: 'var(--text)', minWidth: 0, ...style,
   }
   const label = param.label

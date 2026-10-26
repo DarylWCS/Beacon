@@ -29,7 +29,7 @@ export function FormCard({ data }: { data: FormData }) {
           <Icon name="check" size={24} stroke={2.4} />
         </div>
         <div style={{ fontWeight: 600 }}>Saved successfully</div>
-        <div style={{ fontSize: 12.5, color: 'var(--text-soft)', maxWidth: 240 }}>The record was written to the operational system and will sync to connected views.</div>
+        <div style={{ fontSize: 13, color: 'var(--text-soft)', maxWidth: 240 }}>The record was written to the operational system and will sync to connected views.</div>
         <button onClick={() => { setDone(false); setVals({}) }} className="btn-ghost" style={{ marginTop: 4 }}>Add another</button>
       </div>
     )
@@ -53,7 +53,7 @@ export function FormCard({ data }: { data: FormData }) {
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
               {f.options?.map((o) => (
                 <button key={o} type="button" onClick={() => set(f.k, o)} style={{
-                  padding: '6px 11px', borderRadius: 'var(--radius-sm)', fontSize: 12.5, fontWeight: 500,
+                  padding: '6px 11px', borderRadius: 'var(--radius-sm)', fontSize: 13, fontWeight: 500,
                   border: '1px solid ' + (vals[f.k] === o ? 'var(--accent)' : 'var(--border-strong)'),
                   background: vals[f.k] === o ? 'var(--accent-soft)' : 'var(--surface)',
                   color: vals[f.k] === o ? 'var(--accent-strong)' : 'var(--text-soft)',

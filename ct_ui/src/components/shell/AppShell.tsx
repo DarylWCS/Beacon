@@ -33,7 +33,7 @@ export function AppShell({
 }) {
   return (
     <div className="app-shell" data-chat={prefs.chat_open ? 'open' : 'closed'}
-      data-chatside={prefs.chat_side} data-dotgrid={String(prefs.dotgrid)}>
+      data-chatside={prefs.chat_side}>
       <TopNav
         prefs={prefs} onPrefChange={onPrefChange} chatOpen={prefs.chat_open}
         onToggleRail={() => onPrefChange({ rail_open: !prefs.rail_open })}

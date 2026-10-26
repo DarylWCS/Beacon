@@ -21,86 +21,68 @@
   --accent-softer: oklch(0.975 0.018 252);
   --accent-ring: oklch(0.58 0.15 252 / 0.30);
 
+  /* data with no RAG meaning (a line, bars, a heatmap) is ink, not accent:
+     on a board colour means red, amber or green and nothing else */
+  --data: var(--gray-700);
+  --data-strong: var(--gray-900);
+
   /* bullet bands, poor to good: greys, so only the value bar carries RAG colour */
   --band-track: var(--gray-100);
   --band-poor: var(--gray-100);
   --band-mid: var(--gray-200);
   --band-good: var(--gray-300);
 
-  /* semantic */
-  --pos: oklch(0.62 0.13 155);
+  /* semantic: dark enough to read as text on white (4.5:1) */
+  --pos: oklch(0.50 0.12 155);
   --pos-soft: oklch(0.95 0.04 155);
-  --neg: oklch(0.60 0.17 25);
+  --neg: oklch(0.52 0.19 28);
   --neg-soft: oklch(0.96 0.035 25);
-  --warn: oklch(0.74 0.14 75);
+  --warn: oklch(0.56 0.13 75);
   --warn-soft: oklch(0.96 0.05 75);
 
   /* surfaces */
   --bg: var(--gray-50);
   --surface: var(--gray-0);
   --surface-2: var(--gray-50);
-  --border: var(--gray-150);
-  --border-strong: var(--gray-200);
+  --border: var(--gray-200);
+  --border-strong: var(--gray-300);
   --text: var(--gray-900);
-  --text-soft: var(--gray-500);
-  --text-faint: var(--gray-400);
+  --text-soft: var(--gray-600);
+  --text-faint: var(--gray-500);
 
-  /* shape + motion (theme-controlled) */
-  --radius: 12px;
-  --radius-sm: 8px;
-  --radius-lg: 16px;
-  --shadow-card: 0 1px 2px rgba(22,29,39,0.04), 0 1px 3px rgba(22,29,39,0.06);
+  /* shape: two radii, 8px for cards and modals and 6px for everything smaller.
+     Cards are flat; a shadow means something is lifted (menus, dragging). */
+  --radius: 8px;
+  --radius-sm: 6px;
+  --radius-lg: 8px;
+  --shadow-card: none;
   --shadow-pop: 0 8px 24px -6px rgba(22,29,39,0.16), 0 2px 6px rgba(22,29,39,0.08);
   --shadow-drag: 0 18px 40px -8px rgba(22,29,39,0.26);
   --card-border-w: 1px;
+
+  /* six text sizes and no others: kpi is the only large text; xs is for mono only
+     (axis labels, counts, keys); insight is the AI question card's headline */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-insight: 15px;
+  --fs-lg: 17px;
+  --fs-kpi: 32px;
 
   --font-ui: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   /* density */
   --space-unit: 1;
-  --board-gap: 18px;
-  --card-pad: 18px;
+  --board-gap: 16px;
+  --card-pad: 16px;
 
-  --nav-h: 58px;
+  --nav-h: 52px;
   --rail-w: 232px;
   --chat-w: 360px;
-
-  --label-transform: none;
-  --label-spacing: 0.01em;
-  --label-font: var(--font-ui);
-  --label-weight: 600;
-}
-
-/* ============ THEME: PRECISE (technical / grid-forward) ============ */
-[data-theme="precise"] {
-  --radius: 5px;
-  --radius-sm: 4px;
-  --radius-lg: 6px;
-  --shadow-card: 0 0 0 1px rgba(22,29,39,0.015);
-  --shadow-pop: 0 6px 18px -8px rgba(22,29,39,0.20);
-  --border: var(--gray-200);
-  --bg: var(--gray-100);
-  --label-transform: uppercase;
-  --label-spacing: 0.07em;
-  --label-font: var(--font-mono);
-  --label-weight: 500;
-  --board-gap: 14px;
-}
-/* ============ THEME: SOFT (rounded friendly SaaS) ============ */
-[data-theme="soft"] {
-  --radius: 18px;
-  --radius-sm: 12px;
-  --radius-lg: 24px;
-  --shadow-card: 0 2px 4px rgba(22,29,39,0.03), 0 6px 16px -6px rgba(22,29,39,0.10);
-  --shadow-pop: 0 14px 40px -8px rgba(22,29,39,0.18);
-  --bg: #f3f6fb;
-  --board-gap: 20px;
-  --card-pad: 20px;
 }
 
 [data-density="compact"] {
   --board-gap: 12px;
   --card-pad: 13px;
-  --nav-h: 52px;
 }

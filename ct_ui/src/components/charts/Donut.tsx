@@ -25,7 +25,7 @@ export function Donut({ segments, size = 132 }: { segments: DonutSegment[]; size
       </svg>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minWidth: 120 }}>
         {arcs.map((a, i) => (
-          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5 }}>
+          <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
             <span style={{ width: 9, height: 9, borderRadius: 3, background: a.col, flex: 'none' }} />
             <span style={{ color: 'var(--text-soft)', flex: 1 }}>{a.s.name}</span>
             <span className="mono" style={{ fontWeight: 600 }}>{a.s.value}%</span>

@@ -8,11 +8,11 @@ import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
-import { BoardVariablesBar } from './BoardVariablesBar'
+import { BoardVariablesBar, shortDay } from './BoardVariablesBar'
 import { AskQuestionDialog } from './AskQuestionDialog'
 import { InsightPlanDrawer, InsightRunsDrawer } from '../cards/InsightEvidenceDrawer'
 import { useInsightRequests } from '../../lib/insight'
-import { BoardScopeContext, scopeOf } from '../../lib/boardScope'
+import { BoardScopeContext, DATE_KEY, scopeOf, variableLabel } from '../../lib/boardScope'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, BoardVariable, LibraryGroup } from '../../types/board'
@@ -57,6 +57,15 @@ export function Board({
   const cards = board.cards
   const variables = useMemo(() => board.variables ?? [], [board.variables])
   const scope = useMemo(() => scopeOf(variables), [variables])
+  // "6 cards · Facility 1 · today": what the board is showing. Each card carries its own time.
+  const meta = useMemo(() => {
+    const date = variables.find((v) => v.key === DATE_KEY)?.value
+    return [
+      `${cards.length} card${cards.length !== 1 ? 's' : ''}`,
+      ...variables.filter((v) => v.key !== DATE_KEY && v.value).map((v) => `${variableLabel(v)} ${v.value}`),
+      date ? shortDay(date) : 'today',
+    ].join(' · ')
+  }, [cards.length, variables])
   const metricIds = useMemo(
     () => [...new Set(cards.map((c) => c.metric_binding?.metric_id).filter((m): m is string => !!m))], [cards])
 
@@ -91,30 +100,26 @@ export function Board({
     <BoardScopeContext.Provider value={scope}>
     <div className="board-wrap">
       <div className="board-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'grid', placeItems: 'center', flex: 'none' }}>
-            <Icon name={board.icon as never} size={16} />
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
-            <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{cards.length} card{cards.length !== 1 ? 's' : ''} · updated just now</div>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
+          <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
+          <span data-testid="board-meta" style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</span>
+        </div>
+        <div className="board-tools">
+          {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
+          <div ref={addAnchor} style={{ position: 'relative' }}>
+            <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
+            {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
           </div>
         </div>
-        <div ref={addAnchor} style={{ position: 'relative' }}>
-          <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
-          {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
-        </div>
       </div>
-
-      {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
 
       <div className="board-scroll scroll">
         {cards.length === 0 ? (
           <div className="board-empty">
-            <div style={{ width: 54, height: 54, borderRadius: 15, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center' }}>
+            <div style={{ width: 54, height: 54, borderRadius: 'var(--radius)', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center' }}>
               <Icon name="grid" size={26} stroke={1.6} />
             </div>
-            <div style={{ fontWeight: 700, fontSize: 15, marginTop: 14 }}>This board is empty</div>
+            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 14 }}>This board is empty</div>
             <p style={{ fontSize: 13, color: 'var(--text-soft)', maxWidth: 300, lineHeight: 1.5, margin: '6px 0 16px' }}>
               Add a card from the library, or ask the assistant to build one for you in plain language.
             </p>

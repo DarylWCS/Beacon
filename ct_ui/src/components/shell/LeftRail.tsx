@@ -61,7 +61,7 @@ function BoardRow({ board, activeId, groups, h }: { board: Board; activeId: stri
         {menu && (
           <Popover onClose={closeMenu} triggerRef={anchor} className="menu-pop">
             <button type="button" onClick={() => { setRenaming(true); closeMenu() }}><Icon name="notes" size={15} />Rename</button>
-            {groups.length > 0 && <div className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)', padding: '6px 10px 2px' }}>Move to group</div>}
+            {groups.length > 0 && <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)', padding: '6px 10px 2px' }}>Move to group</div>}
             {groups.map((g) => (
               <button key={g.id} type="button" disabled={g.id === board.group_id}
                 onClick={() => { h.onMoveBoard(board.id, g.id); closeMenu() }}>
@@ -203,7 +203,7 @@ export function LeftRail({
         {alertsUnread > 0 && <span className="rail-alert-badge">{alertsUnread}</span>}
       </button>
 
-      <div className="rail-section eyebrow" style={{ marginTop: 6 }}>Boards</div>
+      <div className="rail-section" style={{ marginTop: 6 }}>Boards</div>
       <div className="rail-list scroll">
         {groups.map((g) => (
           <GroupRow key={g.id} group={g} boards={inGroup(g.id)} activeId={activeId} groups={groups} h={h} />
@@ -220,7 +220,7 @@ export function LeftRail({
       </div>
 
       <div className="rail-foot">
-        <div className="rail-section eyebrow">Pinned</div>
+        <div className="rail-section">Pinned</div>
         {/* decorative placeholders (per design 01) */}
         <button type="button" className="rail-item"><Icon name="star" size={16} />Exec summary</button>
         <button type="button" className="rail-item"><Icon name="inbox" size={16} />Shared with me</button>

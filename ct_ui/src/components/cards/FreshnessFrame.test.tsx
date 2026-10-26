@@ -24,3 +24,11 @@ describe('FreshnessFrame', () => {
     expect(screen.getByText('body')).toBeTruthy()
   })
 })
+
+describe('FreshnessFrame without its stamp (KPI cards)', () => {
+  it('still greys a stale card but leaves the time to the card', () => {
+    render(<FreshnessFrame value={{ ...base, as_of: '2026-10-03T10:12:00', stale: true }} stamp={false}><span>body</span></FreshnessFrame>)
+    expect(screen.queryByTestId('freshness-stamp')).toBeNull()
+    expect(screen.getByTestId('freshness-body').style.opacity).toBe('0.45')
+  })
+})

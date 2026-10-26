@@ -1,22 +1,22 @@
 /* ---------- buttons ---------- */
 .btn-primary, .btn-outline, .btn-ghost {
   display: inline-flex; align-items: center; gap: 7px;
-  font-size: 13px; font-weight: 600; border-radius: var(--radius-sm);
+  font-size: var(--fs-md); font-weight: 600; border-radius: var(--radius-sm);
   padding: 8px 13px; border: 1px solid transparent; white-space: nowrap;
   transition: background .14s, border-color .14s, transform .06s, box-shadow .14s;
 }
-.btn-primary { background: var(--accent); color: #fff; box-shadow: 0 1px 2px rgba(22,29,39,.12); }
-.btn-primary:hover { background: var(--accent-strong); }
+.btn-primary { background: var(--gray-900); color: #fff; box-shadow: none; }
+.btn-primary:hover { background: var(--gray-800); }
 .btn-primary:active { transform: translateY(.5px); }
 .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
-.btn-outline:hover { border-color: var(--accent); color: var(--accent-strong); background: var(--accent-softer); }
+.btn-outline:hover { border-color: var(--gray-400); color: var(--text); background: var(--surface-2); }
 .btn-ghost { background: transparent; color: var(--text-soft); padding: 7px 11px; }
 .btn-ghost:hover { background: var(--gray-100); color: var(--text); }
-.btn-ghost.sm, .btn-primary.sm { padding: 7px 11px; font-size: 12.5px; }
+.btn-ghost.sm, .btn-primary.sm { padding: 7px 11px; font-size: var(--fs-md); }
 .btn-ghost.sm { color: var(--text-soft); }
 
 .icon-btn {
-  width: 34px; height: 34px; border-radius: var(--radius-sm); border: none; background: transparent;
+  width: 28px; height: 28px; border-radius: var(--radius-sm); border: none; background: transparent;
   color: var(--text-soft); display: grid; place-items: center; transition: background .14s, color .14s;
 }
 .icon-btn:hover { background: var(--gray-100); color: var(--text); }
@@ -24,9 +24,8 @@
 /* ---------- pill ---------- */
 .pill {
   display: inline-flex; align-items: center; gap: 4px;
-  font-size: 11px; font-weight: 600; line-height: 1; padding: 3px 8px; border-radius: 999px;
+  font-size: var(--fs-xs); font-weight: 600; line-height: 1; padding: 3px 8px; border-radius: var(--radius-sm);
 }
-[data-theme="precise"] .pill { border-radius: var(--radius-sm); }
 .pill-pos { background: var(--pos-soft); color: var(--pos); }
 .pill-neg { background: var(--neg-soft); color: var(--neg); }
 .pill-warn { background: var(--warn-soft); color: var(--warn); }
@@ -41,7 +40,7 @@
 }
 .menu-pop button {
   display: flex; align-items: center; gap: 10px; padding: 8px 9px; border: none; background: transparent;
-  color: var(--text); font-size: 13px; border-radius: 6px; text-align: left; transition: background .1s;
+  color: var(--text); font-size: var(--fs-md); border-radius: 6px; text-align: left; transition: background .1s;
 }
 .menu-pop button:hover { background: var(--gray-100); }
 .menu-pop button.danger { color: var(--neg); }
@@ -49,15 +48,15 @@
 .menu-pop button svg { color: var(--text-faint); }
 .menu-pop button.danger svg { color: var(--neg); }
 .menu-pop .menu-width {
-  display: flex; align-items: center; gap: 4px; padding: 5px 5px 5px 9px; font-size: 13px; color: var(--text);
+  display: flex; align-items: center; gap: 4px; padding: 5px 5px 5px 9px; font-size: var(--fs-md); color: var(--text);
 }
 .menu-pop .menu-width > svg { color: var(--text-faint); margin-right: 6px; }
 .menu-pop .menu-width > span { flex: 1; }
 .menu-pop .menu-width button {
-  width: 26px; height: 26px; padding: 0; justify-content: center; font-size: 12px;
+  width: 26px; height: 26px; padding: 0; justify-content: center; font-size: var(--fs-sm);
   font-family: var(--font-mono); color: var(--text-soft); border: 1px solid var(--border);
 }
-.menu-pop .menu-width button.is-on { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.menu-pop .menu-width button.is-on { background: var(--gray-900); color: #fff; border-color: var(--gray-900); }
 .lib-pop {
   position: absolute; right: 0; top: calc(100% + 8px); z-index: 45; width: 320px;
   background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-pop); overflow: hidden;
@@ -88,4 +87,4 @@
 
 /* ---------- toasts ---------- */
 .toast-stack { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; gap: 8px; align-items: center; }
-.toast { display: flex; align-items: center; gap: 9px; background: var(--gray-900); color: #fff; padding: 9px 14px 9px 11px; border-radius: 999px; font-size: 13px; font-weight: 500; box-shadow: var(--shadow-pop); }
+.toast { display: flex; align-items: center; gap: 9px; background: var(--gray-900); color: #fff; padding: 9px 14px 9px 11px; border-radius: var(--radius-sm); font-size: var(--fs-md); font-weight: 500; box-shadow: var(--shadow-pop); }

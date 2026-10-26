@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { niceMax, waterfallBars } from '../../lib/chartMath'
 import type { WaterfallData } from '../../types/card'
 
-const FILL = { up: 'var(--accent)', down: 'var(--gray-400)', total: 'var(--gray-900)' }
+const FILL = { up: 'var(--gray-600)', down: 'var(--gray-400)', total: 'var(--data-strong)' }
 
 /** Steps that add up: each delta floats from the running total, a total stands on zero,
  *  and a thin connector carries the level from one bar to the next. */
@@ -26,7 +26,7 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
   const barW = Math.min(band * 0.6, 56)
   const y = (v: number) => padT + (1 - Math.max(0, v) / max) * (height - padT - padB)
 
-  if (!bars.length) return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No steps</div>
+  if (!bars.length) return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No steps</div>
   return (
     <div ref={wrap} style={{ width: '100%', position: 'relative' }}>
       <svg width={w} height={height} viewBox={`0 0 ${w} ${height}`} style={{ display: 'block' }} data-testid="waterfall"
@@ -34,7 +34,7 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={y(t * max)} y2={y(t * max)} stroke="var(--border)" strokeWidth="1" />
-            <text x={padL - 8} y={y(t * max) + 3} textAnchor="end" fontSize="10" fill="var(--text-faint)"
+            <text x={padL - 8} y={y(t * max) + 3} textAnchor="end" fontSize="11" fill="var(--text-faint)"
               fontFamily="var(--font-mono)">{yfmt(Math.round(t * max * 10) / 10)}</text>
           </g>
         ))}
@@ -51,9 +51,9 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
                 <line data-testid="waterfall-connector" x1={cx + barW / 2} x2={cx + band - barW / 2} y1={y(b.to)} y2={y(b.to)}
                   stroke="var(--border-strong)" strokeWidth="1" strokeDasharray="2 2" />
               )}
-              <text x={cx} y={top - 4} textAnchor="middle" fontSize="10" fill="var(--text-soft)"
+              <text x={cx} y={top - 4} textAnchor="middle" fontSize="11" fill="var(--text-soft)"
                 fontFamily="var(--font-mono)">{yfmt(b.value)}</text>
-              <text x={cx} y={height - 20} textAnchor="middle" fontSize="10" fill="var(--text-soft)">
+              <text x={cx} y={height - 20} textAnchor="middle" fontSize="11" fill="var(--text-soft)">
                 {b.name.length > 14 ? `${b.name.slice(0, 13)}…` : b.name}
                 <title>{b.name}</title>
               </text>

@@ -32,7 +32,8 @@ export function HBarChart({
   const rows = sortBars(labels, values, rag, sort)
   const accentLabel = accent != null ? labels[accent] : undefined
   const labelW = Math.min(Math.max(...rows.map((r) => r.label.length), 4) * 6.4 + 8, w * 0.38)
-  const valueW = 56
+  // wide enough for the longest value at 11px mono (about 6.7px a character)
+  const valueW = Math.min(Math.max(...rows.map((r) => yfmt(r.value).length), 4) * 6.7 + 10, w * 0.3)
   const padT = target != null ? 16 : 4
   const plotL = labelW, plotR = w - valueW
   const max = niceMax(Math.max(...rows.map((r) => r.value), target ?? 0) * 1.05)
@@ -45,7 +46,7 @@ export function HBarChart({
         {rows.map((r, i) => {
           const top = padT + i * ROW_H
           const on = hover === i
-          const fill = r.rag ? RAG_COLOR[r.rag] : on || r.label === accentLabel ? 'var(--accent-strong)' : 'var(--accent)'
+          const fill = r.rag ? RAG_COLOR[r.rag] : on || r.label === accentLabel ? 'var(--data-strong)' : 'var(--data)'
           return (
             <g key={r.label + i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} data-bar={r.label}>
               <rect x={0} y={top} width={w} height={ROW_H} fill="transparent" />
@@ -64,7 +65,7 @@ export function HBarChart({
           <g data-testid="bar-target">
             <line x1={x(target)} x2={x(target)} y1={padT - 4} y2={h - 2} stroke="var(--gray-900)"
               strokeWidth="1.5" strokeDasharray="4 3" />
-            <text x={x(target)} y={10} textAnchor="middle" fontSize="10" fill="var(--text-soft)"
+            <text x={x(target)} y={10} textAnchor="middle" fontSize="11" fill="var(--text-soft)"
               fontFamily="var(--font-mono)">{yfmt(target)}</text>
           </g>
         )}

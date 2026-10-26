@@ -22,14 +22,14 @@ export function TopNav({
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
         <IconButton name="layers" label="Toggle boards" onClick={onToggleRail} />
         <div className="brand">
-          <img className="brand-mark" src="/wcs-globe.png" alt="" width={30} height={28} />
+          <img className="brand-mark" src="/wcs-globe.png" alt="" width={20} height={20} />
           <span className="brand-name">Beacon</span>
         </div>
       </div>
 
       <button type="button" className="cmd-bar" onClick={onOpenChat}>
-        <Icon name="sparkles" size={15} style={{ color: 'var(--accent)' }} />
-        <span>Ask Beacon to build a card, or search…</span>
+        <Icon name="search" size={15} style={{ color: 'var(--text-faint)' }} />
+        <span>Search or ask Beacon</span>
         <span className="kbd">⌘K</span>
       </button>
 

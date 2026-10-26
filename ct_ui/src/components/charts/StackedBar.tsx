@@ -28,7 +28,7 @@ export function StackedBar({ data, yfmt = (v) => String(v), height = 190 }: {
   const thick = Math.min(band * 0.62, across ? 16 : 48)
   const scale = (v: number) => (v / max) * (across ? w - padL - padR : h - padT - padB)
 
-  if (!n) return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No data</div>
+  if (!n) return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No data</div>
   return (
     <div ref={wrap} style={{ width: '100%', position: 'relative' }}>
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }} data-testid="stacked"
@@ -37,7 +37,7 @@ export function StackedBar({ data, yfmt = (v) => String(v), height = 190 }: {
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={h - padB - scale(t * max)} y2={h - padB - scale(t * max)}
               stroke="var(--border)" strokeWidth="1" />
-            <text x={padL - 8} y={h - padB - scale(t * max) + 3} textAnchor="end" fontSize="10"
+            <text x={padL - 8} y={h - padB - scale(t * max) + 3} textAnchor="end" fontSize="11"
               fill="var(--text-faint)" fontFamily="var(--font-mono)">{yfmt(Math.round(t * max))}</text>
           </g>
         ))}
@@ -60,7 +60,7 @@ export function StackedBar({ data, yfmt = (v) => String(v), height = 190 }: {
                       height={len} fill={segmentColor(s, si)} />
               })}
               <text x={across ? padL - 8 : mid} y={across ? mid + 4 : h - 7} textAnchor={across ? 'end' : 'middle'}
-                fontSize="10" fill="var(--text-soft)">{label}</text>
+                fontSize="11" fill="var(--text-soft)">{label}</text>
             </g>
           )
         })}

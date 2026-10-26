@@ -19,7 +19,7 @@ describe('AppShell', () => {
     expect(screen.getByText('BOARD-CONTENT')).toBeInTheDocument()
     expect(screen.getByText('Beacon Assistant')).toBeInTheDocument()
     expect(container.querySelector('.app-shell')).toHaveAttribute('data-chatside', 'right')
-    expect(container.querySelector('.app-shell')).toHaveAttribute('data-dotgrid', 'false')
+    expect(container.querySelector('.app-shell')).not.toHaveAttribute('data-dotgrid')
   })
   it('hides the chat dock when chat_open is false', () => {
     render(<AppShell {...props({ prefs: { ...PREFS, chat_open: false } })}><div /></AppShell>)

@@ -13,7 +13,7 @@ describe('HBarChart', () => {
     expect(getByTestId('bar-target')).toBeInTheDocument()
     const fill = (g: Element) => g.querySelectorAll('rect')[1].getAttribute('fill')
     expect(fill(bars[1])).toBe('var(--neg)')         // "Short" keeps its red after sorting
-    expect(fill(bars[0])).toBe('var(--accent)')
+    expect(fill(bars[0])).toBe('var(--data)')
   })
 })
 

@@ -13,7 +13,7 @@ export function ChatDock({ side, onCollapse, children }: {
           <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
             <span className="ai-orb"><img src="/beacon-ai.png" alt="" /></span>
             <div>
-              <div style={{ fontSize: 13.5, fontWeight: 600 }}>Beacon Assistant</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>Beacon Assistant</div>
               <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>Builds cards from plain language</div>
             </div>
           </div>

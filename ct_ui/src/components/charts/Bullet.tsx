@@ -12,7 +12,7 @@ function Row({ row, max, w, labelW, valueW, lowerIsBetter, yfmt, unit, onHover, 
   const plotL = labelW, plotR = w - valueW
   const x = (v: number) => plotL + (Math.min(Math.max(v, 0), max) / max) * (plotR - plotL)
   const clipped = row.value > max
-  const bar = row.rag ? RAG_COLOR[row.rag] : 'var(--accent)'
+  const bar = row.rag ? RAG_COLOR[row.rag] : 'var(--data)'
   return (
     <g onMouseEnter={() => onHover(true)} onMouseLeave={() => onHover(false)} data-row={row.label}>
       <rect x={0} y={0} width={w} height={ROW_H} fill="transparent" />
@@ -47,12 +47,14 @@ export function Bullet({ data, yfmt = (v) => String(v) }: { data: BulletData; yf
   const [hover, setHover] = useState<number | null>(null)
   const max = bulletMax(data)
   const labelW = Math.min(Math.max(4, ...data.rows.map((r) => r.label.length)) * 6.4 + 8, w * 0.32)
-  const valueW = Math.min(90, Math.max(56, w * 0.18))
+  // the longest "value unit ▸" at 11px mono (about 6.7px a character)
+  const chars = Math.max(4, ...data.rows.map((r) => yfmt(r.value).length)) + (data.unit ? data.unit.length + 1 : 0) + 2
+  const valueW = Math.min(chars * 6.7 + 8, w * 0.32)
   const h = data.rows.length * ROW_H
   const hv = hover != null ? data.rows[hover] : null
 
   if (!data.rows.length) {
-    return <div style={{ color: 'var(--text-faint)', fontSize: 12.5, textAlign: 'center', padding: 16 }}>No data</div>
+    return <div style={{ color: 'var(--text-faint)', fontSize: 13, textAlign: 'center', padding: 16 }}>No data</div>
   }
   return (
     <div ref={wrap} style={{ width: '100%', position: 'relative' }}>

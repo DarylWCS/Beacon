@@ -14,7 +14,7 @@ describe('TopNav', () => {
   it('renders the brand, command bar, and avatar', () => {
     render(<TopNav {...props()} />)
     expect(screen.getByText('Beacon')).toBeInTheDocument()
-    expect(screen.getByText(/Ask Beacon/)).toBeInTheDocument()
+    expect(screen.getByText('Search or ask Beacon')).toBeInTheDocument()
     expect(screen.getByText('MO')).toBeInTheDocument()
   })
   it('toggles the rail and the assistant', async () => {
@@ -31,9 +31,9 @@ describe('TopNav', () => {
   })
   it('opens the Settings popover from the settings button', async () => {
     render(<TopNav {...props()} />)
-    expect(screen.queryByRole('switch', { name: /dotted grid/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'compact' })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
-    expect(screen.getByRole('switch', { name: /dotted grid/i })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'compact' })).toBeInTheDocument()
   })
   it('renders the alerts slot', () => {
     render(<TopNav {...props({ alertsSlot: <button>BELL</button> })} />)

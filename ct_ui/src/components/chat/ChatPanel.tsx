@@ -53,8 +53,8 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
         {messages.length === 0 && (
           <div className="chat-empty">
             <span className="ai-orb lg"><img src="/beacon-ai.png" alt="" /></span>
-            <div style={{ fontWeight: 600, fontSize: 14, marginTop: 12 }}>Ask about your operation</div>
-            <p style={{ fontSize: 12.5, color: 'var(--text-soft)', lineHeight: 1.55, margin: '6px 0 0', maxWidth: 250 }}>
+            <div style={{ fontWeight: 600, fontSize: 13, marginTop: 12 }}>Ask about your operation</div>
+            <p style={{ fontSize: 13, color: 'var(--text-soft)', lineHeight: 1.55, margin: '6px 0 0', maxWidth: 250 }}>
               I can answer questions from the warehouse data, or build a card on this board.
               I will show you the query behind any number.
             </p>
@@ -83,7 +83,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
                     <Icon name="alert" size={13} />
                     <div>
                       <div style={{ fontWeight: 600 }}>{ERROR_COPY[m.error.kind] ?? 'Something went wrong.'}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--text-faint)', marginTop: 2 }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>
                         {m.error.message}
                       </div>
                     </div>
@@ -97,7 +97,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
                     </span>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.cardTitle}</div>
-                      <div style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>Added to board</div>
+                      <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>Added to board</div>
                     </div>
                     <Icon name="check" size={14} stroke={2.4} style={{ color: 'var(--pos)', marginLeft: 'auto' }} />
                   </div>
@@ -162,7 +162,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
             </button>
           )}
         </div>
-        <div style={{ fontSize: 10.5, color: 'var(--text-faint)', textAlign: 'center', marginTop: 7 }}>
+        <div style={{ fontSize: 12, color: 'var(--text-faint)', textAlign: 'center', marginTop: 7 }}>
           Answers come from your warehouse data · check the query on anything that matters
         </div>
       </div>

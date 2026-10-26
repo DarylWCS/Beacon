@@ -20,7 +20,7 @@ export function Drawer({ open, onClose, title, children, footer }: {
         tabIndex={-1} style={{ animation: 'slide-in-right .26s cubic-bezier(.2,.8,.2,1)' }}
       >
         <div className="drawer-head">
-          <div className="eyebrow" style={{ fontSize: 10.5, color: 'var(--text-faint)' }}>{title}</div>
+          <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>{title}</div>
           <IconButton name="x" label="Close" onClick={onClose} />
         </div>
         <div className="drawer-body scroll">{children}</div>

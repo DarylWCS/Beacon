@@ -1,16 +1,16 @@
 import { Sparkline } from '../charts/Sparkline'
 import { SparkBars } from '../charts/SparkBars'
-import { Pill, type PillTone } from '../ui/Pill'
 import type { TableData, TableCol } from '../../types/card'
 
-const PILL_TONE: Record<string, PillTone> = { ok: 'pos', low: 'warn', out: 'neg' }
+const STATUS_DOT: Record<string, string> = { ok: 'var(--pos)', low: 'var(--warn)', out: 'var(--neg)' }
 
-function StatusPill({ kind, label }: { kind: string; label: string }) {
+/** A status cell: a coloured dot and the word in plain text, not a filled pill. */
+function StatusCell({ kind, label }: { kind: string; label: string }) {
   return (
-    <Pill tone={PILL_TONE[kind] ?? 'neutral'}>
-      <span style={{ width: 6, height: 6, borderRadius: 999, background: 'currentColor', display: 'inline-block' }} />
+    <span data-status={kind} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+      <span style={{ width: 8, height: 8, borderRadius: 999, background: STATUS_DOT[kind] ?? 'var(--gray-300)', flex: 'none' }} />
       {label}
-    </Pill>
+    </span>
   )
 }
 
@@ -34,7 +34,7 @@ export function BreachedFooter({ shown, hidden, only, onToggle }: {
   shown: number; hidden?: number | null; only: 'breached' | 'all'; onToggle?: (next: 'breached' | 'all') => void
 }) {
   return (
-    <div data-testid="breached-footer" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5,
+    <div data-testid="breached-footer" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12,
       color: 'var(--text-faint)', marginTop: 8 }}>
       <span style={{ flex: 1 }}>
         {only === 'breached'
@@ -54,7 +54,7 @@ function cell(col: TableCol, row: Record<string, unknown>) {
   if (col.type === 'rag') return <RagCell value={row[col.k]} />
   if (col.type === 'pill') {
     const [kind, label] = row[col.k] as [string, string]
-    return <StatusPill kind={kind} label={label} />
+    return <StatusCell kind={kind} label={label} />
   }
   if (col.type === 'spark') {
     const values = Array.isArray(row[col.k]) ? (row[col.k] as unknown[]).map((v) => (typeof v === 'number' ? v : 0)) : []
@@ -82,9 +82,9 @@ export function TableCard({ data, onToggleOnly }: {
         <thead>
           <tr>
             {data.cols.map((c) => (
-              <th key={c.k} className="eyebrow" style={{
-                textAlign: c.align || 'left', padding: '0 10px 9px', fontSize: 10.5,
-                color: 'var(--text-faint)', fontWeight: 'var(--label-weight)', whiteSpace: 'nowrap',
+              <th key={c.k} style={{
+                textAlign: c.align || 'left', padding: '0 10px 9px', fontSize: 12,
+                color: 'var(--text-faint)', fontWeight: 500, whiteSpace: 'nowrap',
                 borderBottom: '1px solid var(--border)',
               }}>{c.label}</th>
             ))}

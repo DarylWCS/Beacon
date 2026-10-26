@@ -14,6 +14,8 @@ export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up',
     good,
     foot: mv.display_name,
     rag: mv.rag ?? null,
+    asOf: mv.as_of ?? null,
+    stale: Boolean(mv.stale),
     ...(mv.target != null ? {
       target: mv.target, variance: mv.variance ?? null, variancePct: mv.variance_pct ?? null,
       targetLabel: mv.target_label ?? 'Target', targetSpark: mv.target_series ?? null,
@@ -21,7 +23,7 @@ export function metricValueToKpi(mv: MetricValue, good: 'up' | 'down' = 'up',
     ...(mv.target_note ? { targetNote: mv.target_note } : {}),
     ...(progress ? {
       variant: 'value' as const, show: binding?.show ?? 'percent', raw: mv.value ?? null,
-      target: mv.target ?? null, targetFull: mv.target_full ?? null, asOf: mv.as_of ?? null,
+      target: mv.target ?? null, targetFull: mv.target_full ?? null,
       targetLabel: mv.target_label ?? null,
     } : {}),
   }

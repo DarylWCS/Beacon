@@ -11,7 +11,7 @@ describe('vertical bars: target line and RAG colours', () => {
       <BarChart labels={['a', 'b', 'c']} values={[5, 8, 2]} target={6} rag={['amber', null, 'red']} />)
     expect(getByTestId('bar-target')).toBeInTheDocument()
     const fills = [...container.querySelectorAll('rect[rx="3"]')].map((r) => r.getAttribute('fill'))
-    expect(fills).toEqual(['var(--warn)', 'var(--accent)', 'var(--neg)'])
+    expect(fills).toEqual(['var(--warn)', 'var(--data)', 'var(--neg)'])
   })
 
   it('keeps each bar\'s colour with it when sorted', () => {
@@ -24,7 +24,7 @@ describe('vertical bars: target line and RAG colours', () => {
   it('without a target or RAG it is drawn as before', () => {
     const { container } = render(<BarChart labels={['a']} values={[3]} />)
     expect(container.querySelector('[data-testid="bar-target"]')).toBeNull()
-    expect(container.querySelector('rect[rx="3"]')!.getAttribute('fill')).toBe('var(--accent)')
+    expect(container.querySelector('rect[rx="3"]')!.getAttribute('fill')).toBe('var(--data)')
   })
 })
 
@@ -33,7 +33,7 @@ describe('KPI says why there is no target', () => {
     const k = metricValueToKpi({ metric: 'p', display_name: 'Picks', unit: '', value: 5, delta: 2,
       target: null, target_note: 'No Budget picks for this period.' })
     render(<KpiCard data={k} />)
-    expect(screen.getByTestId('kpi-target-note')).toHaveTextContent('No Budget picks for this period.')
+    expect(screen.getByTitle(/No Budget picks for this period\./)).toBeInTheDocument()
   })
 
   it('shows a partial-coverage note beside a real target', () => {
@@ -41,11 +41,11 @@ describe('KPI says why there is no target', () => {
       variance_pct: 25, target_label: 'Budget picks', target_note: 'Budget picks covers 4 of 7 buckets in the window.' })
     render(<KpiCard data={k} />)
     expect(screen.getByText('vs budget picks')).toBeInTheDocument()
-    expect(screen.getByTestId('kpi-target-note')).toHaveTextContent('covers 4 of 7')
+    expect(screen.getByText('vs budget picks')).toHaveAttribute('title', expect.stringContaining('covers 4 of 7'))
   })
 
   it('no note without a target asked for', () => {
     render(<KpiCard data={metricValueToKpi({ metric: 'p', display_name: 'P', unit: '', value: 1 })} />)
-    expect(screen.queryByTestId('kpi-target-note')).toBeNull()
+    expect(screen.getByTestId('kpi-foot').querySelector('[title*="Budget"]')).toBeNull()
   })
 })

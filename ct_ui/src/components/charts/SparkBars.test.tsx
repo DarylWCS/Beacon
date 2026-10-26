@@ -5,11 +5,11 @@ import { TableCard } from '../cards/TableCard'
 import { sparkBarRects } from '../../lib/chartMath'
 
 describe('SparkBars', () => {
-  it('draws one bar per point in the theme accent', () => {
+  it('draws one bar per point in ink', () => {
     const { container } = render(<SparkBars values={[3, 5, 2, 8]} />)
     const bars = container.querySelectorAll('rect')
     expect(bars).toHaveLength(4)
-    for (const b of bars) expect(b.getAttribute('fill')).toBe('var(--accent)')
+    for (const b of bars) expect(b.getAttribute('fill')).toBe('var(--data)')
   })
 
   it('stands bars on zero, so a negative point hangs below the zero line', () => {
@@ -29,7 +29,7 @@ describe('SparkBars', () => {
 
 describe('table spark columns', () => {
   const cols = [{ k: 'section', label: 'Section' }]
-  it('a bar-style spark column draws bars; a plain one a line in the accent', () => {
+  it('a bar-style spark column draws bars; a plain one a line in ink', () => {
     const bar = render(<TableCard data={{ cols: [...cols, { k: 't', label: 'T', type: 'spark', spark_style: 'bar' }],
       rows: [{ section: '01', t: [1, 2, 3] }] }} />)
     expect(bar.getByTestId('spark-bars')).toBeInTheDocument()
@@ -37,6 +37,6 @@ describe('table spark columns', () => {
     const line = render(<TableCard data={{ cols: [...cols, { k: 't', label: 'T', type: 'spark' }],
       rows: [{ section: '01', t: [1, 2, 3] }] }} />)
     const path = line.container.querySelector('[data-testid="table-spark"] path:last-of-type')!
-    expect(path.getAttribute('stroke')).toBe('var(--accent)')
+    expect(path.getAttribute('stroke')).toBe('var(--data)')
   })
 })

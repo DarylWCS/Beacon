@@ -28,7 +28,7 @@ export function InsightEvidenceDrawer({ cardId, result, finding, onClose }: {
 
   return (
     <Drawer open onClose={onClose} title="Evidence">
-      {f && <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.45 }}>{f.text}</p>}
+      {f && <p style={{ margin: '0 0 12px', fontSize: 13, lineHeight: 1.45 }}>{f.text}</p>}
       {!result.run_id && <Muted>This answer has no run to show.</Muted>}
       {runQ.isLoading && <Muted>Loading…</Muted>}
       {runQ.isError && <Muted>Could not load the run.</Muted>}
@@ -84,10 +84,10 @@ export function InsightPlanDrawer({ plan, error, onReplan, onClose }: {
           <div style={{ fontSize: 11, color: 'var(--text-faint)', marginBottom: 10 }} className="tnum">
             Version {plan.version} · {plan.steps.length} step{plan.steps.length === 1 ? '' : 's'}
           </div>
-          {plan.notes && <p style={{ fontSize: 12.5, color: 'var(--text-soft)', marginTop: 0 }}>{plan.notes}</p>}
+          {plan.notes && <p style={{ fontSize: 13, color: 'var(--text-soft)', marginTop: 0 }}>{plan.notes}</p>}
           {plan.steps.map((s) => (
             <section key={s.id} style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 12.5, fontWeight: 600 }}>{s.purpose}</div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{s.purpose}</div>
               <div style={{ fontSize: 11, color: 'var(--text-faint)' }}>{s.id} · {s.kind}</div>
               {s.kind === 'sql'
                 ? <SqlDisclosure items={[{ sql: s.sql, rows: null, ms: null }]} />
@@ -103,7 +103,7 @@ export function InsightPlanDrawer({ plan, error, onReplan, onClose }: {
 }
 
 function Muted({ children }: { children: React.ReactNode }) {
-  return <p style={{ fontSize: 12.5, color: 'var(--text-faint)', margin: '6px 0' }}>{children}</p>
+  return <p style={{ fontSize: 13, color: 'var(--text-faint)', margin: '6px 0' }}>{children}</p>
 }
 
 /** Run history: the card's recent runs, newest first; a run opens its step results. */

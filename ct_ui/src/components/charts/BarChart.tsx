@@ -44,7 +44,7 @@ export function BarChart({
         {gridY.map((gv, i) => (
           <g key={i}>
             <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border)" strokeWidth="1" />
-            <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="10" fill="var(--text-faint)" fontFamily="var(--font-mono)">{yfmt(Math.round(gv))}</text>
+            <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="11" fill="var(--text-faint)" fontFamily="var(--font-mono)">{yfmt(Math.round(gv))}</text>
           </g>
         ))}
         {values.map((v, i) => {
@@ -55,10 +55,10 @@ export function BarChart({
             <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} style={{ cursor: 'default' }}>
               <rect x={cx - barW / 2} y={padT} width={barW} height={h - padT - padB} fill="transparent" />
               <rect x={cx - barW / 2} y={top} width={barW} height={Math.max(0, h - padB - top)} rx="3"
-                fill={rag?.[i] ? RAG_COLOR[rag[i]!] : on ? 'var(--accent-strong)' : 'var(--accent)'}
+                fill={rag?.[i] ? RAG_COLOR[rag[i]!] : on ? 'var(--data-strong)' : 'var(--data)'}
                 opacity={on ? 1 : 0.9} style={{ transition: 'fill .12s' }} />
               {on && <text x={cx} y={top - 6} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text)" fontFamily="var(--font-mono)">{yfmt(v)}</text>}
-              <text x={cx} y={h - 7} textAnchor="middle" fontSize="10" fill="var(--text-soft)">{labels[i]}</text>
+              <text x={cx} y={h - 7} textAnchor="middle" fontSize="11" fill="var(--text-soft)">{labels[i]}</text>
             </g>
           )
         })}
@@ -66,7 +66,7 @@ export function BarChart({
           <g data-testid="bar-target">
             <line x1={padL} x2={w - padR} y1={y(target)} y2={y(target)} stroke="var(--gray-900)"
               strokeWidth="1.5" strokeDasharray="4 3" />
-            <text x={w - padR} y={y(target) - 4} textAnchor="end" fontSize="10" fill="var(--text-soft)"
+            <text x={w - padR} y={y(target) - 4} textAnchor="end" fontSize="11" fill="var(--text-soft)"
               fontFamily="var(--font-mono)">{yfmt(target)}</text>
           </g>
         )}

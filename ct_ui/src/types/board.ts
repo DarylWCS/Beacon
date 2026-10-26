@@ -22,12 +22,14 @@ export interface LibraryGroup { group: string; items: LibraryItem[] }
 export interface ReorderItem { id: string; position: number }
 
 export interface Prefs {
+  /** Still stored by the API, no longer applied: Beacon has one theme and accent. */
   theme: 'calm' | 'precise' | 'soft'
   accent: string
   density: 'comfortable' | 'compact'
   chat_side: 'right' | 'left'
   rail_open: boolean
   chat_open: boolean
+  /** Still stored by the API, no longer applied: the dot grid was removed. */
   dotgrid: boolean
 }
 export type PrefsUpdate = Partial<Prefs>

@@ -4,7 +4,7 @@
 .bell-btn.has-unread { color: var(--text); }
 .bell-badge {
   position: absolute; top: 2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px;
-  background: var(--neg); color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center;
+  background: var(--neg); color: #fff; font-size: var(--fs-xs); font-weight: 700; display: grid; place-items: center;
   border: 2px solid var(--surface); font-family: var(--font-mono);
 }
 
@@ -13,7 +13,7 @@
 .alerts-list { max-height: 380px; overflow-y: auto; padding: 5px; }
 .alert-row { display: flex; align-items: center; gap: 11px; width: 100%; padding: 10px; border: none; background: transparent; border-radius: var(--radius-sm); text-align: left; transition: background .12s; cursor: pointer; }
 .alert-row:hover { background: var(--gray-100); }
-.alerts-pop-foot { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; padding: 12px; border: none; border-top: 1px solid var(--border); background: var(--surface-2); color: var(--accent-strong); font-size: 13px; font-weight: 600; cursor: pointer; }
+.alerts-pop-foot { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; padding: 12px; border: none; border-top: 1px solid var(--border); background: var(--surface-2); color: var(--accent-strong); font-size: var(--fs-md); font-weight: 600; cursor: pointer; }
 .alerts-pop-foot:hover { background: var(--accent-softer); }
 
 /* ---------- alert detail drawer (uses the shared .drawer* shell from ui.css) ---------- */
@@ -33,8 +33,8 @@
 .alert-card:hover { border-color: var(--accent-ring); box-shadow: var(--shadow-pop); }
 .alert-card-head { display: flex; align-items: center; gap: 8px; }
 .alert-card-chip { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; flex: none; }
-.alert-sev-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+.alert-sev-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: 700; }
 .alert-card-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--accent); margin-left: auto; flex: none; }
-.alert-card-title { font-size: 14px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; text-wrap: pretty; }
-.alert-card-summary { font-size: 12.5px; color: var(--text-soft); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.alert-card-meta { display: flex; align-items: center; gap: 7px; margin-top: auto; padding-top: 4px; font-size: 11px; color: var(--text-faint); }
+.alert-card-title { font-size: var(--fs-md); font-weight: 600; line-height: 1.35; letter-spacing: -.01em; text-wrap: pretty; }
+.alert-card-summary { font-size: var(--fs-md); color: var(--text-soft); line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.alert-card-meta { display: flex; align-items: center; gap: 7px; margin-top: auto; padding-top: 4px; font-size: var(--fs-xs); color: var(--text-faint); }

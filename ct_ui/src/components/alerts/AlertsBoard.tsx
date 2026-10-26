@@ -56,7 +56,7 @@ export function AlertsBoard() {
           </span>
           <div style={{ minWidth: 0 }}>
             <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em' }}>Alerts</h1>
-            <div style={{ fontSize: 11.5, color: 'var(--text-faint)' }}>{`${alerts.length} alert${alerts.length !== 1 ? 's' : ''} · ${unread} unread`}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{`${alerts.length} alert${alerts.length !== 1 ? 's' : ''} · ${unread} unread`}</div>
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={() => markAllRead.mutate()} disabled={unread === 0}>Mark all read</Button>
@@ -68,7 +68,7 @@ export function AlertsBoard() {
             <div style={{ width: 54, height: 54, borderRadius: 15, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center' }}>
               <Icon name="bell" size={26} stroke={1.6} />
             </div>
-            <div style={{ fontWeight: 700, fontSize: 15, marginTop: 14 }}>No alerts</div>
+            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 14 }}>No alerts</div>
             <p style={{ fontSize: 13, color: 'var(--text-soft)', maxWidth: 300, lineHeight: 1.5, margin: '6px 0 0' }}>
               You're all caught up. Operational alerts will appear here for review.
             </p>

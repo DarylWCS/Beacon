@@ -2,13 +2,10 @@
 .board-wrap { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .board-toolbar {
   flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
-  padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--surface);
+  padding: 12px 24px; border-bottom: 1px solid var(--border); background: var(--surface);
 }
-.board-scroll { flex: 1; overflow-y: auto; padding: 22px; }
-.app-shell[data-dotgrid="true"] .board-scroll {
-  background-image: radial-gradient(var(--border-strong) 1px, transparent 1px);
-  background-size: 22px 22px;
-}
+.board-tools { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.board-scroll { flex: 1; overflow-y: auto; padding: 20px 24px; }
 .board-grid {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--board-gap); align-items: stretch;
   max-width: 1500px; margin: 0 auto;
@@ -19,11 +16,11 @@
 }
 /* ---------- add-card library ---------- */
 .lib-search { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2); }
-.lib-search input { flex: 1; border: none; background: transparent; outline: none; font-family: inherit; font-size: 13px; color: var(--text); }
+.lib-search input { flex: 1; border: none; background: transparent; outline: none; font-family: inherit; font-size: var(--fs-md); color: var(--text); }
 .lib-list { max-height: 360px; overflow-y: auto; padding: 0 5px 8px; }
 .lib-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 7px; border: none; background: transparent; border-radius: var(--radius-sm); transition: background .12s; }
 .lib-item:hover { background: var(--gray-100); }
-.lib-item:hover svg:last-child { color: var(--accent); }
+.lib-item:hover svg:last-child { color: var(--text); }
 
 /* Target the direct grid child (the SortableCard wrapper, not the nested
    .opcard) so the responsive span override actually applies. */
@@ -36,20 +33,25 @@
   .board-grid > * { grid-column: span 1 !important; }
 }
 
-/* ---------- board variables (Date, Facility, ...) ---------- */
-.board-vars {
-  flex: none; display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  padding: 8px 22px; border-bottom: 1px solid var(--border); background: var(--surface);
-  color: var(--text-faint); font-size: 12px;
+/* ---------- board variables (Date, Facility, ...): buttons in the toolbar ---------- */
+.board-vars { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.bv-btn, .bv-add {
+  display: inline-flex; align-items: center; gap: 5px; height: 32px; padding: 0 10px; white-space: nowrap;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface);
+  color: var(--text); font: inherit; font-size: var(--fs-md); cursor: pointer; transition: border-color .12s;
 }
+.bv-btn-name { color: var(--text-soft); }
+.bv-btn:not([data-set]) { color: var(--text-soft); }
+.bv-btn:hover, .bv-btn[aria-expanded="true"] { border-color: var(--gray-400); }
+.menu-pop.bv-pop { left: 0; right: auto; padding: 8px; }
 .bv-field {
   display: flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px;
-  border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface);
 }
-.bv-field[data-set="true"] { border-color: var(--accent); background: var(--accent-softer); }
+.bv-field[data-set="true"] { border-color: var(--border-strong); background: var(--surface); }
 .bv-field label { font-weight: 600; color: var(--text-soft); }
 .bv-field input {
-  border: none; background: transparent; font: inherit; font-size: 12.5px; color: var(--text);
+  border: none; background: transparent; font: inherit; font-size: var(--fs-md); color: var(--text);
   width: 110px; padding: 2px 0; outline: none;
 }
 .bv-field input[type="date"] { width: 124px; }
@@ -60,16 +62,13 @@
 .bv-field button:hover { background: var(--gray-100); color: var(--text); }
 .bv-field .bv-remove { opacity: 0; transition: opacity .1s; }
 .bv-field:hover .bv-remove, .bv-field:focus-within .bv-remove { opacity: 1; }
-.bv-hint { color: var(--text-faint); font-size: 12px; }
-.bv-add {
-  display: flex; align-items: center; gap: 5px; padding: 4px 9px; border: 1px dashed var(--border-strong);
-  border-radius: 999px; background: transparent; color: var(--text-soft); font-size: 12px; cursor: pointer;
-}
-.bv-add:hover { color: var(--text); border-color: var(--text-faint); }
+.bv-hint { color: var(--text-faint); font-size: var(--fs-sm); }
+.bv-add { border-style: dashed; background: transparent; color: var(--text-soft); }
+.bv-add:hover { color: var(--text); border-color: var(--gray-400); }
 .menu-pop.bv-menu { left: 0; right: auto; }
 .bv-custom { display: flex; gap: 4px; padding: 5px 4px 3px; border-top: 1px solid var(--border); margin-top: 3px; }
 .bv-custom input {
-  flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; font-size: 12.5px;
+  flex: 1; min-width: 0; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; font-size: var(--fs-md);
 }
-.menu-pop .bv-custom button { padding: 5px 8px; font-size: 12px; }
+.menu-pop .bv-custom button { padding: 5px 8px; font-size: var(--fs-sm); }
 .menu-pop .bv-custom button:disabled { color: var(--text-faint); background: transparent; }

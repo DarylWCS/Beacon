@@ -1,10 +1,10 @@
 import { useId } from 'react'
 import { gappedPath } from '../../lib/chartMath'
 
-const ACCENT = 'var(--accent)'
+const INK = 'var(--data)'
 
 export function Sparkline({
-  values, w = 96, h = 30, color = ACCENT, fill = true, strokeW = 1.75, fluid = false, overlay,
+  values, w = 96, h = 30, color = INK, fill = true, strokeW = 1.75, fluid = false, overlay, dot,
 }: {
   values: number[]
   w?: number
@@ -16,6 +16,8 @@ export function Sparkline({
   fluid?: boolean
   /** A second series (a target) drawn dashed in grey on the same scale; nulls are gaps. */
   overlay?: (number | null)[] | null
+  /** The last point's colour, when it differs from the line (a KPI's RAG colour). */
+  dot?: string
 }) {
   const gid = 'sg' + useId().replace(/:/g, '')
   const width = fluid ? '100%' : w
@@ -52,7 +54,7 @@ export function Sparkline({
         strokeDasharray="3 3" vectorEffect={fluid ? 'non-scaling-stroke' : undefined} />}
       <path d={d} fill="none" stroke={color} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round"
         vectorEffect={fluid ? 'non-scaling-stroke' : undefined} />
-      <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.4" fill={color} />
+      <circle data-testid="spark-dot" cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.5" fill={dot ?? color} />
     </svg>
   )
 }

@@ -110,18 +110,18 @@ EXAMPLES_BOARD = "Chart examples"
 # The chart types bound to live metrics (chart-types plan 3.3, with the C1 names). A card
 # whose metric does not exist is left out; a target metric that does not exist is dropped.
 EXAMPLE_CARDS = [
-    ("kpi", "Picks vs budget", 1, {"metric_id": "pick_shippers", "window": "7d", "bucket": "1d",
+    ("kpi", "Picks vs budget", 1, {"metric_id": "pick_shippers_m", "window": "7d", "bucket": "1d",
                                    "target": {"kind": "metric", "metric_id": "budget_picks_m"}}),
-    ("line", "Picks, budget and last year", 2, {"metric_id": "pick_shippers", "window": "30d", "bucket": "1d",
+    ("line", "Picks, budget and last year", 2, {"metric_id": "pick_shippers_m", "window": "30d", "bucket": "1d",
                                                 "target": {"kind": "metric", "metric_id": "budget_picks_m"},
                                                 "compare_last_year": True}),
-    ("bullet", "Picks by section vs budget", 2, {"metric_id": "pick_shippers", "window": "7d", "bucket": "1d",
+    ("bullet", "Picks by section vs budget", 2, {"metric_id": "pick_shippers_m", "window": "7d", "bucket": "1d",
                                                   "group_by": "section",
                                                   "target": {"kind": "metric", "metric_id": "budget_picks_m"}}),
     ("bar", "Receipts by supplier", 2, {"metric_id": "received_shippers_m", "window": "30d", "bucket": "1d",
                                         "group_by": "header_from_trader", "horizontal": True, "sort": "desc"}),
     ("heatmap", "Pick rate by hour", 2, {"metric_id": "pick_rate", "window": "7d", "bucket": "1h"}),
-    ("stacked_bar", "Picks by section", 2, {"metric_id": "pick_shippers", "window": "14d", "bucket": "1d",
+    ("stacked_bar", "Picks by section", 2, {"metric_id": "pick_shippers_m", "window": "14d", "bucket": "1d",
                                             "group_by": "section"}),
     ("kpi", "Fill rate vs target", 1, {"metric_id": "fill_rate_qty", "window": "7d", "bucket": "1d",
                                        "target": {"kind": "threshold"}}),

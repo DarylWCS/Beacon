@@ -56,14 +56,14 @@ def test_every_new_type_has_a_sample_card_in_the_library():
 
 @pytest.mark.asyncio
 async def test_examples_board_binds_what_exists_once(client, db_session):
-    db_session.add_all([Metric(id="pick_shippers", display_name="Picks", formula="picks_shippers", unit=""),
+    db_session.add_all([Metric(id="pick_shippers_m", display_name="Picks", formula="picks_shippers", unit=""),
                         Metric(id="pick_rate", display_name="Rate", formula="a / b", unit="")])
     await db_session.commit()
     r = await client.post("/api/v1/boards/examples")
     assert r.status_code == 200, r.text
     board = r.json()
     types = [c["type"] for c in board["cards"]]
-    # pick_shippers cards, the heatmap on pick_rate, the samples; no receipts or fill-rate metric here
+    # pick_shippers_m cards, the heatmap on pick_rate, the samples; no receipts or fill-rate metric here
     assert types == ["kpi", "line", "bullet", "heatmap", "stacked_bar", "waterfall", "table"]
     kpi = board["cards"][0]["metric_binding"]
     assert kpi["target"] is None                      # budget_picks_m does not exist here: dropped

@@ -41,7 +41,7 @@ A target belongs to the card's binding, not to the chart: `MetricBinding.target`
 
 ## Examples
 
-Add Card → Charts has a sample of each type. **Chart examples** in the left rail (`POST /api/v1/boards/examples`) makes a board once with each type bound to the live metrics that exist (`pick_shippers` against `budget_picks_m`, `received_shippers_m` by supplier, `pick_rate` by hour, `fill_rate_qty` against its threshold), plus the waterfall and exception-table samples.
+Add Card → Charts has a sample of each type. **Chart examples** in the left rail (`POST /api/v1/boards/examples`) makes a board once with each type bound to the live metrics that exist (`pick_shippers_m` against `budget_picks_m`, `received_shippers_m` by supplier, `pick_rate` by hour, `fill_rate_qty` against its threshold), plus the waterfall and exception-table samples.
 
 ## Visual rules
 

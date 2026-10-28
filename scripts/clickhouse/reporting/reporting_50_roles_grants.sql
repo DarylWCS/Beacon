@@ -69,7 +69,7 @@ CREATE SETTINGS PROFILE IF NOT EXISTS ct_odata_profile SETTINGS
 -- SET DEFAULT ROLE ct_odata_reader_role TO ct_odata_reader;
 
 -- Measure views (ct_reporting.kv_<id>) and their support views (kv__catalog,
--- kv__status, kv__thresholds) are built by the Config API as ct_metric_builder,
+-- kv__status, kv__thresholds, kv__metrics) are built by the Config API as ct_metric_builder,
 -- which is created by control-tower-poc/clickhouse/access/ct_metric_builder.sql,
 -- not here. It is their definer, so the grants above already cover them. Its
 -- pre-aggregation tables live in ct_metric, which no consumer is granted.

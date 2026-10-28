@@ -35,7 +35,7 @@ works). A missing or bad login is `401` with `WWW-Authenticate: Basic realm="Con
 which is what makes Power BI ask for credentials. API clients are managed in ct-config.
 
 **Scopes** (ct-config → API Clients): `odata:measures` (the `kv_` tables and
-`kv__catalog` / `kv__status` / `kv__thresholds`), `odata:dimensions` (added with measures),
+`kv__catalog` / `kv__status` / `kv__thresholds` / `kv__metrics`), `odata:dimensions` (added with measures),
 `odata:detail:*` or `odata:detail:<table>` (fact `dv_` views and `rv_` replica tables).
 Per client: `odata_page_size` (10,000), `max_window_days` (92), `rate_limit_per_min`
 (counts pages; this service keeps its own count, apart from ct-query's).

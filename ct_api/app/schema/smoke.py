@@ -97,7 +97,7 @@ def step60(ch, measures: list) -> list[dict]:
     for v in sorted(measure_views):
         if v[3:] not in ids:
             problems.append(f"ct_reporting.{v}: no measure defines it")
-    for name in ("kv__catalog", "kv__status", "kv__thresholds"):
+    for name in ("kv__catalog", "kv__status", "kv__thresholds", "kv__metrics"):
         if name not in views:
             problems.append(f"ct_reporting.{name} is missing")
     for view, exception in ch.query(

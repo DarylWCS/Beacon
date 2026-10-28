@@ -144,7 +144,8 @@ class Bootstrap:
         if o.origin == "measure" and o.origin_ref is None:            # kv__ support views
             build = {"kv__catalog": lambda: catalog.build_catalog_sql(measures),
                      "kv__status": catalog.build_status_sql,
-                     "kv__thresholds": lambda: catalog.build_thresholds_sql(metrics)}.get(o.name)
+                     "kv__thresholds": lambda: catalog.build_thresholds_sql(metrics),
+                     "kv__metrics": lambda: catalog.build_metrics_sql(metrics, measures)}.get(o.name)
             # The measure builder writes these as ct_metric_builder, so CURRENT_USER is that
             # user on every other server; bootstrap runs as the target's own user, so it names
             # the definer outright (a bootstrapped container had `ct`, 20 Oct 2026).

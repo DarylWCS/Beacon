@@ -23,6 +23,7 @@ SUPPORT_TEXT = {
     "kv__catalog": "Every measure and metric: name, unit, breakdowns and source.",
     "kv__status": "Freshness of each pre-aggregated measure; stale after two refresh intervals.",
     "kv__thresholds": "Red and amber rules for each metric, plus per-company overrides.",
+    "kv__metrics": "Every metric: its formula, the measures it uses, breakdowns, unit and thresholds.",
 }
 
 

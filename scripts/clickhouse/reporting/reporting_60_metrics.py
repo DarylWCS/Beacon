@@ -112,7 +112,7 @@ def cmd_check(_args) -> int:
     for v in sorted(measure_views):
         if v[3:] not in by_id:
             problems.append(f"{REPORTING_DB}.{v}: no measure defines it (orphan)")
-    for name in ("kv__catalog", "kv__status", "kv__thresholds"):
+    for name in ("kv__catalog", "kv__status", "kv__thresholds", "kv__metrics"):
         if name not in views:
             problems.append(f"{REPORTING_DB}.{name} is missing")
 

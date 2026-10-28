@@ -18,7 +18,7 @@ Excel: Data → Get Data → From Other Sources → **From OData Feed**, same UR
 
 | Tables | Scope on the API client | Notes |
 |---|---|---|
-| `kv_<measure>`, `kv__catalog`, `kv__status`, `kv__thresholds` | Measures | Measure values per bucket and breakdown; catalogue, freshness and thresholds |
+| `kv_<measure>`, `kv__catalog`, `kv__status`, `kv__thresholds`, `kv__metrics` | Measures | Measure values per bucket and breakdown; catalogue, freshness, thresholds and metric formulas |
 | `dv_*` dimensions, `dv_calendar` | Dimensions (comes with Measures) | Read whole |
 | `dv_*` fact views, `rv_*` replica tables | Detail (all, or chosen tables) | Filtered on their date column, at most the client's max window (92 days by default); `rv_` reference tables without a date column (OData Views says "read whole") load whole |
 

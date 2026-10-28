@@ -65,7 +65,8 @@ class MetricBase(BaseModel):
     benchmarks: list[BenchmarkSchema] = []
     compare_last_year: bool = False
     owner: str | None = Field(default=None, max_length=100)
-    standard_ref: str | None = Field(default=None, pattern=r"^[A-Z]{1,4}-\d{3,4}$")
+    standard_ref: str | None = Field(default=None, max_length=20,  # one ref, or several joined by "/"
+                                     pattern=r"^[A-Z]{1,4}-\d{3,4}(/[A-Z]{1,4}-\d{3,4})*$")
 
     @field_validator("company_thresholds", mode="before")
     @classmethod
@@ -96,7 +97,8 @@ class MetricUpdate(BaseModel):
     benchmarks: list[BenchmarkSchema] | None = None
     compare_last_year: bool | None = None
     owner: str | None = Field(default=None, max_length=100)
-    standard_ref: str | None = Field(default=None, pattern=r"^[A-Z]{1,4}-\d{3,4}$")
+    standard_ref: str | None = Field(default=None, max_length=20,  # one ref, or several joined by "/"
+                                     pattern=r"^[A-Z]{1,4}-\d{3,4}(/[A-Z]{1,4}-\d{3,4})*$")
 
     @field_validator("display_name")
     @classmethod

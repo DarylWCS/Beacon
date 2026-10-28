@@ -292,7 +292,7 @@ export function AccumulatorForm({ defaultValues, copyFrom, isEditing, onSubmit, 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="flex" style={{ gap: 12, flexWrap: 'wrap' }}>
             <div style={{ flex: 2, minWidth: 200 }}><Input label="Owner" {...register('owner')} placeholder="Who answers questions about it" /></div>
-            <div style={{ flex: 1, minWidth: 140 }}><Input label="Standard reference" error={errors.standard_ref?.message} {...register('standard_ref')} placeholder="e.g. M-073" /></div>
+            <div style={{ flex: 1, minWidth: 140 }}><Input label="Standard reference" error={errors.standard_ref?.message} {...register('standard_ref')} placeholder="e.g. M-073 or M-001/M-044" /></div>
           </div>
           <TextArea label="Definition" {...register('definition')} rows={2} placeholder="In plain words: what is counted, and when" />
           {defaultValues && (

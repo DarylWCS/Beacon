@@ -52,6 +52,46 @@ def test_empty_catalog_still_has_its_columns():
     assert "built_at Nullable(DateTime)" in sql
 
 
+def test_metric_rows_copy_the_definition():
+    measures = [
+        acc(id="pick_minutes", group_by=[{"field": "facility_code", "as": "facility"},
+                                         {"field": "warehouse_code", "as": "warehouse"},
+                                         {"field": "shift_code", "as": "shift"}]),
+        acc(id="picks_shippers", group_by=[{"field": "facility_code", "as": "facility"},
+                                           {"field": "warehouse_code", "as": "warehouse"},
+                                           {"field": "employee_code", "as": "employee"}]),
+    ]
+    rows = catalog.metric_rows([
+        Metric(id="pick_rate", display_name="Pick rate", description="Shippers an hour",
+               formula="IF(pick_minutes > 0, picks_shippers / (pick_minutes / 60), 0)", unit="shippers / hr",
+               thresholds={"red": "< 100", "amber": "", "green": ">= 100"},
+               company_thresholds=[{"tenant_id": 1, "company_code": "02", "red": "< 80"}],
+               compare_last_year=True, owner="Daryl", standard_ref="M-010", definition_version=2,
+               changed_at=datetime(2026, 10, 20, 8, 0, tzinfo=timezone.utc)),
+        Metric(id="broken", display_name="Broken", formula="nope(", unit=""),
+        Metric(id="orphan", display_name="Orphan", formula="gone", unit=""),
+    ], measures)
+    assert [r[0] for r in rows] == ["broken", "orphan", "pick_rate"]
+    broken, orphan, rate = rows
+    assert rate[3].startswith("IF(pick_minutes")
+    assert rate[4] == "pick_minutes, picks_shippers"
+    assert rate[5] == "company_code, facility, warehouse"       # shared by both measures, company implied
+    assert rate[6:11] == ("shippers / hr", "< 100", "", ">= 100", "02")
+    assert rate[11:15] == (True, "Daryl", "M-010", 2)
+    assert rate[17] == datetime(2026, 10, 20, 8, 0, tzinfo=timezone.utc)
+    assert broken[4:6] == ("", "")                                # formula does not parse
+    assert orphan[4:6] == ("gone", "")                            # names a measure that does not exist
+
+
+def test_metrics_sql_is_a_values_view():
+    sql = catalog.build_metrics_sql([Metric(id="m", display_name="M", formula="a", unit="")], [acc(id="a")])
+    assert sql.startswith("CREATE OR REPLACE VIEW ct_reporting.kv__metrics\nDEFINER = CURRENT_USER")
+    assert "metric_id String, display_name String, description String, formula String" in sql
+    empty = catalog.build_metrics_sql([], [])
+    assert empty.endswith("WHERE 0") and "compare_last_year UInt8" in empty
+    assert ", 0, '', '', 0, NULL, NULL, NULL)" in empty           # UInt8 and Int64 placeholders are 0
+
+
 def test_threshold_rows_are_parsed():
     rows = catalog.threshold_rows([
         Metric(id="fill", display_name="Fill", formula="a", definition_version=2,
@@ -90,7 +130,7 @@ def test_status_view_joins_refreshes_onto_every_measure():
 
 
 @pytest.mark.asyncio
-async def test_regenerate_writes_three_views(db_session):
+async def test_regenerate_writes_four_views(db_session):
     fake = FakeClickHouse()
     db_session.add(acc())
     await db_session.commit()
@@ -98,7 +138,8 @@ async def test_regenerate_writes_three_views(db_session):
     names = [s.split("\n")[0] for s in fake.support]
     assert names == ["CREATE OR REPLACE VIEW ct_reporting.kv__catalog",
                      "CREATE OR REPLACE VIEW ct_reporting.kv__status",
-                     "CREATE OR REPLACE VIEW ct_reporting.kv__thresholds"]
+                     "CREATE OR REPLACE VIEW ct_reporting.kv__thresholds",
+                     "CREATE OR REPLACE VIEW ct_reporting.kv__metrics"]
 
 
 @pytest.mark.asyncio

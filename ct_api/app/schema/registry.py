@@ -50,7 +50,7 @@ GENERATORS = {
     "event": "app.schema.generators.events",
     "tenant": "app.schema.generators.tenant_scope",
 }
-SUPPORT_VIEWS = ("kv__catalog", "kv__status", "kv__thresholds")
+SUPPORT_VIEWS = ("kv__catalog", "kv__status", "kv__thresholds", "kv__metrics")
 TENANT_DICTIONARY = "dictionary:ct_admin.tenant_of_user"    # every tenant_scope policy calls it
 
 # Tables a service creates for itself on start (`origin = service`): (database, name,

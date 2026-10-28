@@ -25,6 +25,7 @@ SUPPORT_KEYS = {
     "kv__catalog": ["measure_id"],
     "kv__status": ["measure_id"],
     "kv__thresholds": ["metric_id", "tenant_id", "company_code", "warehouse_key", "effective_from"],
+    "kv__metrics": ["metric_id"],
 }
 
 COLUMNS_SQL = (

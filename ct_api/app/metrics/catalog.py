@@ -1,12 +1,13 @@
-"""The three support views every consumer can read beside the kv_ measure views.
+"""The four support views every consumer can read beside the kv_ measure views.
 
     ct_reporting.kv__catalog     one row per measure: what it is, who owns it, how it is built
     ct_reporting.kv__status      one row per measure: last refresh, age, stale flag, last error
     ct_reporting.kv__thresholds  one row per metric with thresholds, parsed (`<`, 95, ...)
+    ct_reporting.kv__metrics     one row per metric: its formula, measures, breakdowns, unit
 
 Power BI and ct-query read these instead of reaching into ct_config; Beacon reads the
-same through the API. The catalogue and thresholds are VALUES-backed views replaced in
-one statement, so a reader never sees a half-written list. They are regenerated after
+same through the API. The catalogue, thresholds and metrics are VALUES-backed views
+replaced in one statement, so a reader never sees a half-written list. They are regenerated after
 every build, delete and metric save (plan Task 5). A failure is logged, never raised:
 a measure that built must not be reported as failed because its catalogue row lagged.
 """
@@ -20,6 +21,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.metrics import ddl
+from app.metrics.definition import breakdown_names
+from app.metrics.formula import FormulaError, referenced_accumulator_ids
 from app.metrics.thresholds import BANDS, ThresholdError, parse_thresholds
 from app.models.accumulator import Accumulator
 from app.models.metric import Metric
@@ -29,6 +32,7 @@ log = logging.getLogger("ct_api.metrics.catalog")
 CATALOG = "kv__catalog"
 STATUS = "kv__status"
 THRESHOLDS = "kv__thresholds"
+METRICS = "kv__metrics"
 
 _CATALOG_COLUMNS = [
     ("measure_id", "String"), ("display_name", "String"), ("aggregate", "String"),
@@ -45,6 +49,16 @@ _THRESHOLD_COLUMNS = [
     ("amber_op", "String"), ("amber_value", "Nullable(Float64)"),
     ("green_op", "String"), ("green_value", "Nullable(Float64)"),
     ("definition_version", "Int64"),
+]
+# Lists are comma-separated text, not Array: ct-odata and Power BI cannot read an Array.
+_METRIC_COLUMNS = [
+    ("metric_id", "String"), ("display_name", "String"), ("description", "String"),
+    ("formula", "String"), ("measures", "String"), ("breakdowns", "String"), ("unit", "String"),
+    ("red", "String"), ("amber", "String"), ("green", "String"),
+    ("company_overrides", "String"), ("compare_last_year", "UInt8"), ("owner", "String"),
+    ("standard_ref", "String"), ("definition_version", "Int64"),
+    ("created_at", "Nullable(DateTime)"), ("updated_at", "Nullable(DateTime)"),
+    ("changed_at", "Nullable(DateTime)"),
 ]
 
 
@@ -69,7 +83,7 @@ def _values_view(name: str, columns: list[tuple[str, str]], rows: list[tuple], d
         select_sql = f"SELECT * FROM VALUES('{structure}',\n    {body})"
     else:
         # VALUES needs a row: give it typed placeholders and keep none of them.
-        blank = tuple(None if t.startswith("Nullable") else 0 if t == "Int64"
+        blank = tuple(None if t.startswith("Nullable") else 0 if "Int" in t
                       else "1970-01-01" if t == "Date" else "" for _, t in columns)
         select_sql = f"SELECT * FROM VALUES('{structure}', ({', '.join(lit(v) for v in blank)})) WHERE 0"
     return (f"CREATE OR REPLACE VIEW {db}.{name}\n"
@@ -120,12 +134,45 @@ def threshold_rows(metrics: list[Metric]) -> list[tuple]:
     return rows
 
 
+def metric_rows(metrics: list[Metric], measures: list[Accumulator]) -> list[tuple]:
+    """One row per metric, a copy of ct_config.metrics. `breakdowns` are the names every
+    measure in the formula shares (as GET /metrics reports them, company_code included);
+    a formula that does not parse, or names a missing measure, gets none."""
+    by_id = {a.id: a for a in measures}
+    rows = []
+    for m in sorted(metrics, key=lambda x: x.id):
+        try:
+            ids = sorted(referenced_accumulator_ids(m.formula))
+        except FormulaError:
+            ids = []
+        shared: set[str] | None = None
+        for i in ids:
+            a = by_id.get(i)
+            names = breakdown_names(a.group_by, slug_fields=a.source_kind == "event") if a else set()
+            shared = names if shared is None else shared & names
+        th = m.thresholds or {}
+        companies = sorted({str(c.get("company_code") or "") for c in m.company_thresholds or []})
+        rows.append((
+            m.id, m.display_name, m.description or "", m.formula, ", ".join(ids),
+            ", ".join(sorted(shared or ())), m.unit or "",
+            th.get("red") or "", th.get("amber") or "", th.get("green") or "",
+            ", ".join(companies), bool(m.compare_last_year), m.owner or "", m.standard_ref or "",
+            int(m.definition_version or 1), m.created_at, m.updated_at, m.changed_at,
+        ))
+    return rows
+
+
 def build_catalog_sql(measures: list[Accumulator], db: str = ddl.REPORTING_DB) -> str:
     return _values_view(CATALOG, _CATALOG_COLUMNS, catalog_rows(measures), db)
 
 
 def build_thresholds_sql(metrics: list[Metric], db: str = ddl.REPORTING_DB) -> str:
     return _values_view(THRESHOLDS, _THRESHOLD_COLUMNS, threshold_rows(metrics), db)
+
+
+def build_metrics_sql(metrics: list[Metric], measures: list[Accumulator],
+                      db: str = ddl.REPORTING_DB) -> str:
+    return _values_view(METRICS, _METRIC_COLUMNS, metric_rows(metrics, measures), db)
 
 
 def build_status_sql(db: str = ddl.REPORTING_DB, metric_db: str = ddl.METRIC_DB) -> str:
@@ -162,12 +209,13 @@ LEFT JOIN
 
 
 async def regenerate(db: AsyncSession, builder) -> bool:
-    """Rewrite the three views from ct_config. Returns False (and logs) on failure."""
+    """Rewrite the four views from ct_config. Returns False (and logs) on failure."""
     try:
         measures = (await db.execute(select(Accumulator))).scalars().all()
         metrics = (await db.execute(select(Metric))).scalars().all()
         statements = [build_catalog_sql(list(measures)), build_status_sql(),
-                      build_thresholds_sql(list(metrics))]
+                      build_thresholds_sql(list(metrics)),
+                      build_metrics_sql(list(metrics), list(measures))]
         for stmt in statements:
             await asyncio.to_thread(builder.command, stmt)
     except Exception:  # noqa: BLE001
@@ -177,5 +225,5 @@ async def regenerate(db: AsyncSession, builder) -> bool:
     from app.schema import record
     from app.schema.build import event_connection_id
     await record.record_quietly(db, await event_connection_id(db),
-                                [f"view:{ddl.REPORTING_DB}.{v}" for v in (CATALOG, STATUS, THRESHOLDS)])
+                                [f"view:{ddl.REPORTING_DB}.{v}" for v in (CATALOG, STATUS, THRESHOLDS, METRICS)])
     return True

@@ -242,9 +242,9 @@ WHERE database = 'ct_reporting' AND startsWith(table, 'kv_')
   AND (type LIKE '%UInt64%' OR type LIKE '%Decimal%' OR type LIKE '%Int128%' OR type LIKE '%Int256%')
 ORDER BY view_name, column_name;
 
--- ASSERT: the three support views exist.
+-- ASSERT: the four support views exist.
 SELECT v AS missing_view
-FROM (SELECT arrayJoin(['kv__catalog', 'kv__status', 'kv__thresholds']) AS v)
+FROM (SELECT arrayJoin(['kv__catalog', 'kv__status', 'kv__thresholds', 'kv__metrics']) AS v)
 WHERE v NOT IN (SELECT name FROM system.tables WHERE database = 'ct_reporting')
 ORDER BY v;
 

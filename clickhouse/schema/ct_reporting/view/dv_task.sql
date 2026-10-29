@@ -41,8 +41,9 @@ SELECT
     1                            AS task_count,
 
     -- flags as UInt8 so percentage-complete is sum(is_complete)/sum(task_count)
-    toUInt8(t.complete_date > toDate('1970-01-01'))  AS is_complete,
-    toUInt8(t.complete_date = toDate('1970-01-01'))  AS is_open,
+    -- CSnx writes 1980-01-01 for "no date" (1970-01-01 is an unset date clamped on load)
+    toUInt8(t.complete_date >  toDate('1980-01-01')) AS is_complete,
+    toUInt8(t.complete_date <= toDate('1980-01-01')) AS is_open,
 
     -- assembled timestamps (NULL-safe); date parts kept for grouping
     t.create_date                AS created_date,

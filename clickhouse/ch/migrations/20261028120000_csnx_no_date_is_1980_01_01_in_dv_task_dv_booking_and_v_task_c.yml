@@ -1,0 +1,220 @@
+version: "20261028120000"
+name: CSnx no-date is 1980-01-01 in dv_task, dv_booking and v_task_cycle_times
+table: ct_reporting.dv_task
+development: &development
+  up: |
+    CREATE OR REPLACE VIEW ct_reporting.dv_task
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    SELECT
+        t.tenant_id                  AS tenant_id,
+        t.cpy_cd                     AS company_code,
+        t.task_facl                  AS facility_code,
+        t.task_whse                  AS warehouse_code,
+        t.task_id                    AS task_id,
+        t.assignment                 AS assignment_id,
+        t.whse_dept                  AS department_code,
+
+        t.task_type                  AS task_type_code,
+        dictGet('ct_reporting.task_type_dict', 'task_desc',
+                tuple(t.tenant_id, t.cpy_cd, t.task_facl, t.task_whse,
+                      t.task_type))  AS task_type_description,
+        t.task_status                AS task_status_code,
+        t.employee_code              AS employee_code,
+        dictGet('ct_reporting.employee_dict', 'employee_name',
+                tuple(t.tenant_id, t.cpy_cd, t.employee_code)) AS employee_name,
+        t.item_owner                 AS item_owner,
+        t.item_code                  AS item_code,
+        dictGet('ct_reporting.item_dict', 'item_desc',
+                tuple(t.tenant_id, t.cpy_cd, t.item_owner,
+                      t.item_code))  AS item_description,
+        t.from_location              AS from_location,
+        t.to_location                AS to_location,
+
+        t.pallet_qty                 AS pallet_qty,
+        1                            AS task_count,
+
+        toUInt8(t.complete_date >  toDate('1980-01-01')) AS is_complete,
+        toUInt8(t.complete_date <= toDate('1980-01-01')) AS is_open,
+
+        t.create_date                AS created_date,
+        parseDateTimeBestEffortOrNull(concat(toString(t.create_date), ' ',
+            replaceAll(t.create_time, '.', ':')))        AS created_ts,
+        parseDateTimeBestEffortOrNull(concat(toString(t.start_date), ' ',
+            replaceAll(t.start_time, '.', ':')))         AS started_ts,
+        parseDateTimeBestEffortOrNull(concat(toString(t.complete_date), ' ',
+            replaceAll(t.complete_time, '.', ':')))      AS completed_ts,
+
+        dateDiff('minute',
+            parseDateTimeBestEffortOrNull(concat(toString(t.create_date), ' ',
+                replaceAll(t.create_time, '.', ':'))),
+            parseDateTimeBestEffortOrNull(concat(toString(t.complete_date), ' ',
+                replaceAll(t.complete_time, '.', ':')))) AS cycle_time_minutes,
+
+        t.total_act_time             AS total_act_time,
+        t.total_std_time             AS total_std_time,
+
+        parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
+            replaceAll(t.maint_time, '.', ':')))         AS as_at
+    FROM ct_master.v_scwt_task AS t;
+    CREATE OR REPLACE VIEW ct_reporting.dv_booking
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    SELECT
+        t.tenant_id                  AS tenant_id,
+        t.cpy_cd                     AS company_code,
+        t.facl                       AS facility_code,
+        t.whse                       AS warehouse_code,
+        t.booking_id                 AS booking_id,
+        t.trader_code                AS trader_code,
+        t.trader_type                AS trader_type_code,
+        t.trader_name                AS trader_name,
+        t.schedule_date              AS scheduled_date,
+        parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
+            replaceAll(ifNull(t.schedule_time, ''), '.', ':'))) AS scheduled_ts,
+        parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',
+            replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':'))) AS truck_arrived_ts,
+        t.total_prs                  AS planned_receipts,
+        t.total_pallets              AS planned_pallets,
+        1                            AS booking_count,
+        toUInt8(t.truck_arrive_date IS NOT NULL
+            AND t.truck_arrive_date > toDate('1980-01-01')) AS is_arrived,
+        toUInt8(t.truck_arrive_date > toDate('1980-01-01')
+            AND abs(dateDiff('minute',
+                parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
+                    replaceAll(ifNull(t.schedule_time, ''), '.', ':'))),
+                parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',
+                    replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':')))))
+                <= coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num',
+                                tuple(t.tenant_id, t.facl, '', 'arrival_tolerance_min')),
+                            dictGetOrNull('ct_reporting.param_dict', 'value_num',
+                                tuple(t.tenant_id, '', '', 'arrival_tolerance_min')), 30)) AS is_on_time,
+        parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
+            replaceAll(t.maint_time, '.', ':')))         AS as_at
+    FROM ct_master.v_scwt_booking AS t;
+    CREATE OR REPLACE VIEW ct_master.v_task_cycle_times AS
+    SELECT
+        cpy_cd,
+        task_facl,
+        task_whse,
+        task_id,
+        task_type,
+        task_status,
+        employee_code,
+        assignment,
+        parseDateTimeBestEffortOrNull(concat(toString(ready_date), ' ', ready_time))       AS ready_at,
+        parseDateTimeBestEffortOrNull(concat(toString(start_date), ' ', start_time))       AS started_at,
+        parseDateTimeBestEffortOrNull(concat(toString(complete_date), ' ', complete_time)) AS completed_at,
+        dateDiff('second', ready_at, started_at)     AS wait_seconds,
+        dateDiff('second', started_at, completed_at) AS work_seconds,
+        dateDiff('second', ready_at, completed_at)   AS cycle_seconds
+    FROM ct_master.v_scwt_task
+    WHERE complete_date > toDate('1980-01-01') AND complete_date < toDate('2149-06-06')
+      AND ready_date    > toDate('1980-01-01');
+  down: |
+    CREATE OR REPLACE VIEW ct_reporting.dv_task
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    SELECT
+        t.tenant_id                  AS tenant_id,
+        t.cpy_cd                     AS company_code,
+        t.task_facl                  AS facility_code,
+        t.task_whse                  AS warehouse_code,
+        t.task_id                    AS task_id,
+        t.assignment                 AS assignment_id,
+        t.whse_dept                  AS department_code,
+
+        t.task_type                  AS task_type_code,
+        dictGet('ct_reporting.task_type_dict', 'task_desc',
+                tuple(t.tenant_id, t.cpy_cd, t.task_facl, t.task_whse,
+                      t.task_type))  AS task_type_description,
+        t.task_status                AS task_status_code,
+        t.employee_code              AS employee_code,
+        dictGet('ct_reporting.employee_dict', 'employee_name',
+                tuple(t.tenant_id, t.cpy_cd, t.employee_code)) AS employee_name,
+        t.item_owner                 AS item_owner,
+        t.item_code                  AS item_code,
+        dictGet('ct_reporting.item_dict', 'item_desc',
+                tuple(t.tenant_id, t.cpy_cd, t.item_owner,
+                      t.item_code))  AS item_description,
+        t.from_location              AS from_location,
+        t.to_location                AS to_location,
+
+        t.pallet_qty                 AS pallet_qty,
+        1                            AS task_count,
+
+        toUInt8(t.complete_date > toDate('1970-01-01'))  AS is_complete,
+        toUInt8(t.complete_date = toDate('1970-01-01'))  AS is_open,
+
+        t.create_date                AS created_date,
+        parseDateTimeBestEffortOrNull(concat(toString(t.create_date), ' ',
+            replaceAll(t.create_time, '.', ':')))        AS created_ts,
+        parseDateTimeBestEffortOrNull(concat(toString(t.start_date), ' ',
+            replaceAll(t.start_time, '.', ':')))         AS started_ts,
+        parseDateTimeBestEffortOrNull(concat(toString(t.complete_date), ' ',
+            replaceAll(t.complete_time, '.', ':')))      AS completed_ts,
+
+        dateDiff('minute',
+            parseDateTimeBestEffortOrNull(concat(toString(t.create_date), ' ',
+                replaceAll(t.create_time, '.', ':'))),
+            parseDateTimeBestEffortOrNull(concat(toString(t.complete_date), ' ',
+                replaceAll(t.complete_time, '.', ':')))) AS cycle_time_minutes,
+
+        t.total_act_time             AS total_act_time,
+        t.total_std_time             AS total_std_time,
+
+        parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
+            replaceAll(t.maint_time, '.', ':')))         AS as_at
+    FROM ct_master.v_scwt_task AS t;
+    CREATE OR REPLACE VIEW ct_reporting.dv_booking
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    SELECT
+        t.tenant_id                  AS tenant_id,
+        t.cpy_cd                     AS company_code,
+        t.facl                       AS facility_code,
+        t.whse                       AS warehouse_code,
+        t.booking_id                 AS booking_id,
+        t.trader_code                AS trader_code,
+        t.trader_type                AS trader_type_code,
+        t.trader_name                AS trader_name,
+        t.schedule_date              AS scheduled_date,
+        parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
+            replaceAll(ifNull(t.schedule_time, ''), '.', ':'))) AS scheduled_ts,
+        parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',
+            replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':'))) AS truck_arrived_ts,
+        t.total_prs                  AS planned_receipts,
+        t.total_pallets              AS planned_pallets,
+        1                            AS booking_count,
+        toUInt8(t.truck_arrive_date IS NOT NULL
+            AND t.truck_arrive_date > toDate('1970-01-01')) AS is_arrived,
+        toUInt8(t.truck_arrive_date > toDate('1970-01-01')
+            AND abs(dateDiff('minute',
+                parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
+                    replaceAll(ifNull(t.schedule_time, ''), '.', ':'))),
+                parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',
+                    replaceAll(ifNull(t.truck_arrive_time, ''), '.', ':')))))
+                <= coalesce(dictGetOrNull('ct_reporting.param_dict', 'value_num',
+                                tuple(t.tenant_id, t.facl, '', 'arrival_tolerance_min')),
+                            dictGetOrNull('ct_reporting.param_dict', 'value_num',
+                                tuple(t.tenant_id, '', '', 'arrival_tolerance_min')), 30)) AS is_on_time,
+        parseDateTimeBestEffortOrNull(concat(toString(t.maint_date), ' ',
+            replaceAll(t.maint_time, '.', ':')))         AS as_at
+    FROM ct_master.v_scwt_booking AS t;
+    CREATE OR REPLACE VIEW ct_master.v_task_cycle_times AS
+    SELECT
+        cpy_cd,
+        task_facl,
+        task_whse,
+        task_id,
+        task_type,
+        task_status,
+        employee_code,
+        assignment,
+        parseDateTimeBestEffortOrNull(concat(toString(ready_date), ' ', ready_time))       AS ready_at,
+        parseDateTimeBestEffortOrNull(concat(toString(start_date), ' ', start_time))       AS started_at,
+        parseDateTimeBestEffortOrNull(concat(toString(complete_date), ' ', complete_time)) AS completed_at,
+        dateDiff('second', ready_at, started_at)     AS wait_seconds,
+        dateDiff('second', started_at, completed_at) AS work_seconds,
+        dateDiff('second', ready_at, completed_at)   AS cycle_seconds
+    FROM ct_master.v_scwt_task
+    WHERE complete_date > toDate('1970-01-01') AND complete_date < toDate('2149-06-06')
+      AND ready_date    > toDate('1970-01-01');
+test: *development
+production: *development

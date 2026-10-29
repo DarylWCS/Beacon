@@ -134,7 +134,7 @@ Rules:
 1. **Never store a percentage or an average.** Store the parts. Averaging a daily percentage gives the wrong weekly figure.
 2. **Distinct counts keep the key.** The DISTINCT view is grouped by bucket, breakdowns and `distinct_key`. Counting distinct keys over any set of rows is then correct. The view is still far smaller than the source.
 3. **Snapshots take the last date.** For `is_snapshot = true`, Beacon and Power BI sum over breakdowns but take only the latest `bucket_date` in the period.
-4. **Rows with no date are left out.** The generator always adds `<time_column> IS NOT NULL`. For a Date column it also adds `<time_column> > toDate('1970-01-01')`, because CSnx empty dates import as that date. In the examples below this is the first `WHERE` line.
+4. **Rows with no date are left out.** The generator always adds `<time_column> IS NOT NULL`. For a replica-view column it also adds `<time_column> > toDate('1980-01-01')` (a DateTime column: `> toDateTime('1980-01-01 23:59:59')`), because CSnx writes 1980-01-01 for "no date" and unset dates import as 1970-01-01, and `< toDate('2149-06-06')` for DB2 sentinels clamped on load. In the examples below this is the first `WHERE` line.
 
 Example — SUM, one source (the numerator of M-073 Fill Rate by Qty):
 
@@ -149,7 +149,7 @@ SELECT
     sum(shipped_qty)                                           AS total,
     count()                                                    AS n
 FROM ct_reporting.dv_shipment_line
-WHERE header_ship_date > toDate('1970-01-01')
+WHERE header_ship_date > toDate('1980-01-01')
 GROUP BY bucket, bucket_date, company_code, facility_code, warehouse_code, customer_code;
 ```
 
@@ -166,7 +166,7 @@ SELECT
     order_number                                               AS distinct_key,
     count()                                                    AS n
 FROM ct_reporting.dv_shipment_line
-WHERE header_ship_date > toDate('1970-01-01')
+WHERE header_ship_date > toDate('1980-01-01')
   AND (shipped_qty > 0)                                        -- the measure's filter
 GROUP BY bucket, bucket_date, company_code, facility_code, warehouse_code, distinct_key;
 ```

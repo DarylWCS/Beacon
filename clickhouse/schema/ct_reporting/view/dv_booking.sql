@@ -26,11 +26,11 @@ SELECT
     t.total_pallets              AS planned_pallets,
     1                            AS booking_count,
     toUInt8(t.truck_arrive_date IS NOT NULL
-        AND t.truck_arrive_date > toDate('1970-01-01')) AS is_arrived,
+        AND t.truck_arrive_date > toDate('1980-01-01')) AS is_arrived,
     -- M-069: arrived within the arrival tolerance either side of the scheduled time.
     -- The tolerance is the parameter arrival_tolerance_min (seeded at 30, the literal
     -- this used to be); 30 still stands in if the parameter is deleted.
-    toUInt8(t.truck_arrive_date > toDate('1970-01-01')
+    toUInt8(t.truck_arrive_date > toDate('1980-01-01')
         AND abs(dateDiff('minute',
             parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
                 replaceAll(ifNull(t.schedule_time, ''), '.', ':'))),

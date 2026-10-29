@@ -84,7 +84,7 @@ def test_date_column_forces_day_and_guards_placeholders():
     sql = sel(acc, SHIP)
     assert "toDateTime(header_ship_date) AS _b" in sql
     assert "toStartOfHour" not in sql
-    assert "header_ship_date > toDate('1970-01-01') AND header_ship_date < toDate('2149-06-06')" in sql
+    assert "header_ship_date > toDate('1980-01-01') AND header_ship_date < toDate('2149-06-06')" in sql
     spec = ddl.spec_from_accumulator(acc, tz=TZ)
     assert ddl.effective_detail_level(spec, "Date") == "1d"
 
@@ -94,7 +94,7 @@ def test_nullable_datetime_is_not_null_and_unwrapped():
                    detail_level="15m"), TASK)
     assert "toStartOfFifteenMinutes(assumeNotNull(completed_ts)) AS _b" in sql
     assert "completed_ts IS NOT NULL" in sql
-    assert "completed_ts > toDateTime('1970-01-02 00:00:00')" in sql
+    assert "completed_ts > toDateTime('1980-01-01 23:59:59')" in sql
     assert "completed_ts < toDateTime('2106-02-07 06:28:15')" in sql
 
 
@@ -104,7 +104,7 @@ def test_event_source_buckets_in_local_wallclock():
             "CAST([1] AS Array(UInt16)), CAST([7200] AS Array(Int32)), toInt32(0))))) AS _b") in sql
     assert "FROM ct_events.perform_a_pick_raw FINAL" in sql
     assert "WHERE timestamp IS NOT NULL AND tenant_id IN (1)" in sql
-    assert "1970" not in sql                       # placeholder guards are for replica views only
+    assert "1980" not in sql                       # placeholder guards are for replica views only
 
 
 def test_event_one_minute_detail():

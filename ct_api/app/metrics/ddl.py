@@ -188,13 +188,16 @@ def bucket_expr(spec: MeasureSpec, time_type: str) -> str:
     return f"{_TRUNC[level]}({_time_value(spec, time_type)})"
 
 
-# Placeholder values, not real times. CSnx empty dates import as the epoch; DB2 sentinel
-# dates (9999-12-31) are clamped to the top of the ClickHouse range on load, so they
-# arrive as 2149-06-06 (Date) or 2106-02-07 06:28:15 (DateTime). Left in, they put a
-# measure's rows on 1 Jan 1970 or in 2106 and stretch every date axis. Checked against
-# dv_task.completed_ts on 2026-10-03: 5 epoch-day rows and 4 clamped rows.
-_DATE_GUARD = ("toDate('1970-01-01')", "toDate('2149-06-06')")
-_DATETIME_GUARD = ("toDateTime('1970-01-02 00:00:00')", "toDateTime('2106-02-07 06:28:15')")
+# Placeholder values, not real times. CSnx writes 1980-01-01 for "no date", and unset
+# dates import as the epoch; DB2 sentinel dates (9999-12-31) are clamped to the top of
+# the ClickHouse range on load, so they arrive as 2149-06-06 (Date) or 2106-02-07
+# 06:28:15 (DateTime). Left in, they put a measure's rows in 1970, 1980 or 2106 and
+# stretch every date axis. The low guard takes out the whole of 1 Jan 1980. Checked on
+# Cloud on 2026-10-28: 15,767 dv_assignment.completed_ts rows, 237,025
+# dv_assignment_line.ship_date rows and 66,528 dv_receipt_line.header_received_date
+# rows were on 1980-01-01.
+_DATE_GUARD = ("toDate('1980-01-01')", "toDate('2149-06-06')")
+_DATETIME_GUARD = ("toDateTime('1980-01-01 23:59:59')", "toDateTime('2106-02-07 06:28:15')")
 
 
 def time_where(spec: MeasureSpec, time_type: str) -> str:

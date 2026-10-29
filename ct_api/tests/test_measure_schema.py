@@ -5,6 +5,7 @@ from app.metrics.definition import (
     MEASURE_NUMBER_FIELDS, bump_version, normalise_breakdowns,
 )
 from app.schemas.accumulator import AccumulatorCreate, AccumulatorDefinition
+from app.schemas.metric import MetricCreate, MetricUpdate
 
 EVENT = {"id": "pick_qty", "display_name": "Pick Qty", "type": "SUM",
          "event_sources": [{"event_type": "Perform a Pick", "field": "Pick Qty"}]}
@@ -52,6 +53,22 @@ def test_event_measure_rejects(change, message):
     with pytest.raises(ValidationError) as e:
         AccumulatorCreate(**{**EVENT, **change})
     assert message in str(e.value)
+
+
+@pytest.mark.parametrize("ref", ["M-073", "M-001/M-044", "M-001/M-044/M-045"])
+def test_standard_ref_takes_one_or_several(ref):
+    assert AccumulatorCreate(**EVENT, standard_ref=ref).standard_ref == ref
+    assert MetricCreate(id="m", display_name="M", formula="a", standard_ref=ref).standard_ref == ref
+    assert MetricUpdate(standard_ref=ref).standard_ref == ref
+
+
+@pytest.mark.parametrize("ref", ["M-001/", "M-001, M-044", "M-001/M-044/M-045/M-047", "m-001"])
+def test_standard_ref_rejects(ref):
+    for build in (lambda: AccumulatorCreate(**EVENT, standard_ref=ref),
+                  lambda: MetricCreate(id="m", display_name="M", formula="a", standard_ref=ref),
+                  lambda: MetricUpdate(standard_ref=ref)):
+        with pytest.raises(ValidationError):
+            build()
 
 
 @pytest.mark.parametrize("change,message", [

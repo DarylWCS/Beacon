@@ -40,7 +40,7 @@ export const accumulatorSchema = z.object({
   refresh_minutes: z.string().regex(/^(\d{0,4})$/, 'Minutes, 1 to 1440'),
   owner: z.string().max(100),
   definition: z.string(),
-  standard_ref: z.string().regex(/^([A-Z]{1,4}-\d{3,4})?$/, 'Like M-073'),
+  standard_ref: z.string().max(20, 'At most 20 characters').regex(/^([A-Z]{1,4}-\d{3,4}(\/[A-Z]{1,4}-\d{3,4})*)?$/, 'Like M-073, or M-001/M-044'),
 }).superRefine((v, ctx) => {
   const isEvent = v.source === 'event';
   if (isEvent) {

@@ -54,7 +54,8 @@ class AccumulatorDefinition(BaseModel):
     refresh_minutes: int | None = Field(default=None, ge=1, le=1440)
     owner: str | None = Field(default=None, max_length=100)
     definition: str | None = None
-    standard_ref: str | None = Field(default=None, pattern=r"^[A-Z]{1,4}-\d{3,4}$")
+    standard_ref: str | None = Field(default=None, max_length=20,  # one ref, or several joined by "/"
+                                     pattern=r"^[A-Z]{1,4}-\d{3,4}(/[A-Z]{1,4}-\d{3,4})*$")
 
     @field_validator("group_by", mode="before")
     @classmethod

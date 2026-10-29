@@ -184,7 +184,7 @@ export function MetricForm({ defaultValues, isEditing, onSubmit, loading }: Metr
           </label>
           <div className="flex" style={{ gap: 12, flexWrap: 'wrap' }}>
             <div style={{ flex: 2, minWidth: 200 }}><Input label="Owner" {...register('owner')} placeholder="Who answers questions about it" /></div>
-            <div style={{ flex: 1, minWidth: 140 }}><Input label="Standard reference" error={errors.standard_ref?.message} {...register('standard_ref')} placeholder="e.g. M-073" /></div>
+            <div style={{ flex: 1, minWidth: 140 }}><Input label="Standard reference" error={errors.standard_ref?.message} {...register('standard_ref')} placeholder="e.g. M-073 or M-001/M-044" /></div>
           </div>
           {defaultValues && (
             <p style={{ fontSize: 12, color: 'var(--c-text-label)', margin: 0 }}>

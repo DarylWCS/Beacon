@@ -34,7 +34,7 @@ export const metricSchema = z.object({
   thresholds_green: z.string().regex(THRESHOLD_RULE, THRESHOLD_HINT).optional().default(''),
   compare_last_year: z.boolean().optional().default(false),
   owner: z.string().max(100).optional().default(''),
-  standard_ref: z.string().regex(/^([A-Z]{1,4}-\d{3,4})?$/, 'Like M-073').optional().default(''),
+  standard_ref: z.string().max(20, 'At most 20 characters').regex(/^([A-Z]{1,4}-\d{3,4}(\/[A-Z]{1,4}-\d{3,4})*)?$/, 'Like M-073, or M-001/M-044').optional().default(''),
   tags: z.array(z.string()).optional().default([]),
   benchmarks: z.array(benchmarkSchema).optional().default([]),
   company_thresholds: z

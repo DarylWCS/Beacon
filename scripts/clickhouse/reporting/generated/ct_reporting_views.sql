@@ -7,9 +7,6 @@
 -- Generated 2026-11-03 from 120 enabled CDC feeds.
 -- 236 views. Source of truth for the column lists: system.columns on the
 -- ct_master v_/vh_ views, so this file matches what is really there.
--- (3 Nov 2026: the four rv_/rh_scwt_ship_hdr|lin views removed by hand ahead of
--- the ship-into-plan change; run step 8 regenerates the file, which also adds the
--- ship-only columns to rv_/rh_scwt_plan_ship_*.)
 --
 -- A column added to a source table is invisible here until this is re-run.
 -- Re-run it in the same step that restarts ct-replica-raw / ct-replica-current.
@@ -5382,7 +5379,12 @@ SELECT
     `packing_profile`,
     `packing_status`,
     `packing_hold_reason`,
-    `first_release`
+    `first_release`,
+    `seal`,
+    `original_route`,
+    `original_ship_date`,
+    `compl_ship_xml_intf`,
+    `update_event`
 FROM `ct_master`.`v_scwt_plan_ship_hdr`;
 
 CREATE OR REPLACE VIEW `ct_reporting`.`rh_scwt_plan_ship_hdr`
@@ -5457,7 +5459,12 @@ SELECT
     `packing_profile`,
     `packing_status`,
     `packing_hold_reason`,
-    `first_release`
+    `first_release`,
+    `seal`,
+    `original_route`,
+    `original_ship_date`,
+    `compl_ship_xml_intf`,
+    `update_event`
 FROM `ct_master`.`vh_scwt_plan_ship_hdr`;
 
 CREATE OR REPLACE VIEW `ct_reporting`.`rv_scwt_plan_ship_lin`
@@ -5518,7 +5525,13 @@ SELECT
     `customer_on_order`,
     `customer_mdq`,
     `customer_on_promotion`,
-    `auto_apportion`
+    `auto_apportion`,
+    `ref_plan_ship`,
+    `ref_plan_ship_line`,
+    `xdoc_pr`,
+    `xdoc_pr_ref`,
+    `xdoc_trader`,
+    `xdoc_trader_type`
 FROM `ct_master`.`v_scwt_plan_ship_lin`;
 
 CREATE OR REPLACE VIEW `ct_reporting`.`rh_scwt_plan_ship_lin`
@@ -5582,7 +5595,13 @@ SELECT
     `customer_on_order`,
     `customer_mdq`,
     `customer_on_promotion`,
-    `auto_apportion`
+    `auto_apportion`,
+    `ref_plan_ship`,
+    `ref_plan_ship_line`,
+    `xdoc_pr`,
+    `xdoc_pr_ref`,
+    `xdoc_trader`,
+    `xdoc_trader_type`
 FROM `ct_master`.`vh_scwt_plan_ship_lin`;
 
 CREATE OR REPLACE VIEW `ct_reporting`.`rv_scwt_pr_header`

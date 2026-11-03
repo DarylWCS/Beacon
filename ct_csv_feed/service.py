@@ -141,6 +141,42 @@ class CsvFeedService:
         except Exception:
             logger.warning("Failed to write status for feed %s", feed.name, exc_info=True)
 
+    def prune_status(self) -> int:
+        """Drop ct.csv.status entries whose feed is gone: deleted, or renamed (the entry
+        is keyed by name, so a rename leaves the old one behind). Returns how many went.
+
+        Asks ct-api for every feed, not just the enabled csv ones the loader keeps, so a
+        disabled feed keeps its last status. Does nothing if ct-api cannot be read or
+        returns no feeds at all: an empty answer is far more likely a fault than a
+        system with every feed deleted, and pruning on it would wipe the hash.
+        """
+        try:
+            names = self._loader.feed_names()
+        except Exception:
+            logger.warning("Status prune skipped: could not list feeds", exc_info=True)
+            return 0
+        if not names:
+            logger.warning("Status prune skipped: ct-api returned no feeds")
+            return 0
+        try:
+            entries = self._r.hgetall(self._cfg.status_key)
+        except Exception:
+            logger.warning("Status prune skipped: could not read %s", self._cfg.status_key, exc_info=True)
+            return 0
+        stale = []
+        for field_name, raw in entries.items():
+            field_name = field_name.decode() if isinstance(field_name, bytes) else field_name
+            try:
+                feed_id = str(json.loads(raw)["feed_id"])
+            except (ValueError, KeyError, TypeError):
+                continue  # not ours to judge
+            if names.get(feed_id) != field_name:
+                stale.append(field_name)
+        if stale:
+            self._r.hdel(self._cfg.status_key, *stale)
+            logger.info("Removed status of %d deleted or renamed feed(s): %s", len(stale), ", ".join(sorted(stale)))
+        return len(stale)
+
     # -- startup ---
 
     # Left in the state dir by an interrupted run before staging moved to the work dir,
@@ -499,7 +535,11 @@ class CsvFeedService:
             d = self._dispatcher(ex, self._cfg.workers, functools.partial(_run_feed, self._cfg), stop_event,
                                  retry_after_s=self._cfg.scan_interval_s)
             next_scan = 0.0
+            next_prune = 0.0
             while self.running:
+                if time.monotonic() >= next_prune:
+                    self.prune_status()
+                    next_prune = time.monotonic() + self._cfg.status_prune_interval_s
                 # Look for new drops every scan interval, and as soon as a worker frees
                 # a slot -- without globbing the drop folder every second.
                 if time.monotonic() >= next_scan or d.any_done():

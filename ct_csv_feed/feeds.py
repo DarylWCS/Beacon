@@ -145,6 +145,13 @@ class FeedLoader:
         resp.raise_for_status()
         return parse_feeds(resp.json())
 
+    def feed_names(self) -> dict[str, str]:
+        """Every feed's id -> name, whatever its mode or enabled flag: what decides
+        whether a ct.csv.status entry still belongs to a feed. Raises on any failure."""
+        resp = requests.get(f"{self._api_url}/batch-feeds", headers=self._headers, timeout=30)
+        resp.raise_for_status()
+        return {str(item["id"]): item["name"] for item in resp.json()}
+
     def refresh(self) -> bool:
         """True if the fetch succeeded, even if nothing changed."""
         try:

@@ -1,0 +1,25 @@
+version: "20261103120100"
+name: Drop the ship tables now the ship feeds write the plan tables
+table: ct_master.scwt_ship_hdr_current
+development: &development
+  up: |
+    DROP VIEW IF EXISTS ct_reporting.rv_scwt_ship_hdr;
+    DROP VIEW IF EXISTS ct_reporting.rh_scwt_ship_hdr;
+    DROP VIEW IF EXISTS ct_reporting.rv_scwt_ship_lin;
+    DROP VIEW IF EXISTS ct_reporting.rh_scwt_ship_lin;
+    DROP VIEW IF EXISTS ct_master.v_scwt_ship_hdr;
+    DROP VIEW IF EXISTS ct_master.vh_scwt_ship_hdr;
+    DROP VIEW IF EXISTS ct_master.v_scwt_ship_lin;
+    DROP VIEW IF EXISTS ct_master.vh_scwt_ship_lin;
+    DROP ROW POLICY IF EXISTS tenant_scope ON ct_master.scwt_ship_hdr_current;
+    DROP ROW POLICY IF EXISTS tenant_scope ON ct_master.scwt_ship_hdr_raw;
+    DROP ROW POLICY IF EXISTS tenant_scope ON ct_master.scwt_ship_lin_current;
+    DROP ROW POLICY IF EXISTS tenant_scope ON ct_master.scwt_ship_lin_raw;
+    DROP TABLE IF EXISTS ct_master.scwt_ship_hdr_current;
+    DROP TABLE IF EXISTS ct_master.scwt_ship_hdr_raw;
+    DROP TABLE IF EXISTS ct_master.scwt_ship_lin_current;
+    DROP TABLE IF EXISTS ct_master.scwt_ship_lin_raw;
+  down: |
+    SELECT 1
+test: *development
+production: *development

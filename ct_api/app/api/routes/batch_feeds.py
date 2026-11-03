@@ -6,6 +6,7 @@ from app.db import get_db
 from app.models.batch_feed import BatchFeed, BatchFeedColumn, BatchFeedRun
 from app.models.connection import Connection
 from app.schema.build import get_build_scheduler
+from app.schema.shared_tables import check_can_share
 from app.schemas.batch_feed import (
     BatchFeedCreate,
     BatchFeedUpdate,
@@ -22,6 +23,33 @@ VALID_SOURCE_TYPES = ("db2", "csv")
 # A csv source is a daily snapshot file; it only makes sense as the source of a cdc replica
 # (docs/superpowers/specs/2026-09-29-csv-snapshot-feeds-design.md).
 CSV_LOAD_MODES = ("cdc",)
+
+
+def _check_source_config(cfg: dict | None) -> None:
+    """source_config.final_state puts every load of a csv feed in ct_csv_feed's FINAL_BAND,
+    so its rows win over another feed's on the same target table (the CSnx ship tables
+    over the plan tables). It must be a real boolean, and an audit feed mints its own
+    versions, so the two cannot be combined."""
+    if not cfg or "final_state" not in cfg:
+        return
+    if not isinstance(cfg["final_state"], bool):
+        raise HTTPException(400, "source_config.final_state must be true or false")
+    if cfg["final_state"] and cfg.get("audit"):
+        raise HTTPException(400, "source_config.final_state cannot be used on an audit-sourced feed")
+
+
+async def _check_shared_table(db: AsyncSession, *, feed_id: str | None, load_mode: str, enabled: bool,
+                              connection_id: str | None, schema: str, table: str,
+                              primary_key: list[str], columns: list[dict]) -> None:
+    """A cdc feed may write a table another enabled cdc feed writes (the ship feeds write
+    the plan tables) only if both agree on the key and on every shared column's type."""
+    if load_mode != "cdc" or not enabled:
+        return
+    problems = await check_can_share(db, feed_id=feed_id, connection_id=connection_id, schema=schema,
+                                     table=table, primary_key=primary_key, columns=columns)
+    if problems:
+        raise HTTPException(422, f"{schema}.{table} is written by another feed and they do not agree: "
+                                 + "; ".join(problems))
 
 
 def _columns_from_payload(items: list[dict]) -> list[BatchFeedColumn]:
@@ -87,6 +115,7 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
         raise HTTPException(400, f"source_type {source_type!r} is not a valid batch-feed source type")
     if source_type == "csv" and data.load_mode not in CSV_LOAD_MODES:
         raise HTTPException(400, "a csv source is only supported with load_mode='cdc'")
+    _check_source_config(data.source_config)
     if target_type not in VALID_TARGET_TYPES:
         raise HTTPException(400, f"target_type {target_type!r} is not a valid batch-feed target type")
     if data.load_mode == "snapshot_append" and target_type not in ("snowflake", "clickhouse"):
@@ -94,6 +123,11 @@ async def create_batch_feed(data: BatchFeedCreate, db: AsyncSession = Depends(ge
             400,
             "load_mode='snapshot_append' is only supported with target_type='snowflake' or target_type='clickhouse'",
         )
+
+    await _check_shared_table(
+        db, feed_id=None, load_mode=data.load_mode, enabled=data.enabled,
+        connection_id=data.target_connection_id, schema=data.target_schema, table=data.target_table,
+        primary_key=list(data.primary_key_columns or []), columns=[c.model_dump() for c in data.columns])
 
     feed = BatchFeed(
         name=data.name,
@@ -153,6 +187,8 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
         raise HTTPException(400, f"source_type {new_source_type!r} is not a valid batch-feed source type")
     if new_source_type == "csv" and new_load_mode not in CSV_LOAD_MODES:
         raise HTTPException(400, "a csv source is only supported with load_mode='cdc'")
+    if "source_config" in update_data:
+        _check_source_config(update_data["source_config"])
     if new_target_type not in VALID_TARGET_TYPES:
         raise HTTPException(400, f"target_type {new_target_type!r} is not a valid batch-feed target type")
     if new_load_mode == "incremental" and new_watermark:
@@ -180,6 +216,16 @@ async def update_batch_feed(feed_id: str, data: BatchFeedUpdate, db: AsyncSessio
         )
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+    await _check_shared_table(
+        db, feed_id=feed.id, load_mode=new_load_mode, enabled=update_data.get("enabled", feed.enabled),
+        connection_id=update_data.get("target_connection_id", feed.target_connection_id),
+        schema=update_data.get("target_schema", feed.target_schema),
+        table=update_data.get("target_table", feed.target_table),
+        primary_key=list(update_data.get("primary_key_columns", feed.primary_key_columns) or []),
+        columns=columns_data if columns_data is not None else [
+            {"target_column": c.target_column, "target_type": c.target_type, "nullable": c.nullable}
+            for c in feed.columns])
 
     for key, value in update_data.items():
         setattr(feed, key, value)

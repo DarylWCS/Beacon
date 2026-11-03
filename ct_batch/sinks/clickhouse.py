@@ -417,6 +417,18 @@ class ClickHouseSink:
                 f"cdc seed: {db}.{', '.join(missing)} do(es) not exist yet. Enable the feed and wait "
                 f"for ct-replica-current/ct-replica-raw to create the tables, then seed."
             )
+        if (getattr(feed, "source_config", None) or {}).get("final_state") is True:
+            # Seed rows carry version 0. A final_state feed shares its table with another
+            # feed (the CSnx ship tables write over the plan tables), so on a table that
+            # already has rows a seed would lose to every one of them and change nothing.
+            current = f"{_q(db)}.{_q(feed.target_table + '_current')}"
+            if int(self._client.command(f"SELECT count() FROM {current}") or 0) > 0:
+                raise RuntimeError(
+                    f"cdc seed: {feed.name} is a final_state feed and {db}.{feed.target_table}_current "
+                    f"already has rows. Seed rows are version 0 and would lose to all of them. "
+                    f"Backfill with a final-band copy instead (see "
+                    f"docs/superpowers/plans/2026-11-03-ship-into-plan-tables.md)."
+                )
         ctx.seed_at = datetime.now(tz=timezone.utc)
         logger.info("ClickHouse cdc seed: %s.%s ready (tables=%s)", db, feed.target_table, self._cdc_tables(feed))
 

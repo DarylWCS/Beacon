@@ -7,6 +7,9 @@
 -- onto the line under a header_ prefix and NEVER summed at this grain
 -- (sum(header_total_cases) multiplies by the line count — spec §7.5).
 -- Feeds the fill-rate components: order_qty and shipped_qty are additive.
+-- Shipped shipments only (header status 4). Since 3 Nov 2026 the SCWT_SHIP_* feeds
+-- write the plan tables, a ship row always winning over the plan row for the same key
+-- (docs/superpowers/plans/2026-11-03-ship-into-plan-tables.md); the ship tables are gone.
 CREATE OR REPLACE VIEW ct_reporting.dv_shipment_line
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT
@@ -47,10 +50,11 @@ SELECT
 
     parseDateTimeBestEffortOrNull(concat(toString(l.maint_date), ' ',
         replaceAll(l.maint_time, '.', ':')))         AS as_at
-FROM ct_master.v_scwt_ship_lin AS l
-INNER JOIN ct_master.v_scwt_ship_hdr AS h
+FROM ct_master.v_scwt_plan_ship_lin AS l
+INNER JOIN ct_master.v_scwt_plan_ship_hdr AS h
     ON  h.tenant_id     = l.tenant_id
     AND h.cpy_cd        = l.cpy_cd
     AND h.ship_facl     = l.ship_facl
     AND h.ship_whse     = l.ship_whse
-    AND h.plan_shipment = l.plan_shipment;
+    AND h.plan_shipment = l.plan_shipment
+WHERE h.shipment_status = '4';

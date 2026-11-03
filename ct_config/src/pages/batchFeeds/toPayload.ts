@@ -1,13 +1,27 @@
 import type { BatchFeedFormValues } from '../../lib/schemas/batchFeed';
 import type { BatchFeedCreate } from '../../types/batchFeed';
 
-export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate {
+// source_config keys this form edits. Every other key on an existing feed (audit,
+// trim_char, converted_from_db2, ...) is set elsewhere and must survive a save.
+const FORM_SOURCE_KEYS = new Set([
+  'schema', 'table', 'where',
+  'file', 'delimiter', 'encoding', 'null_token', 'business_date_from', 'missing_rows', 'final_state',
+]);
+
+export function formToCreatePayload(
+  data: BatchFeedFormValues,
+  existingSourceConfig?: Record<string, unknown> | null,
+): BatchFeedCreate {
+  const preserved = Object.fromEntries(
+    Object.entries(existingSourceConfig ?? {}).filter(([k]) => !FORM_SOURCE_KEYS.has(k)),
+  );
   // A csv source is a file spec, not a schema/table. The schema and table keys are
   // still written as labels -- they are stamped on the ct.replica envelope -- but the
   // poller ignores the feed entirely, keyed on source_type.
   const sourceConfig: Record<string, unknown> =
     data.source_type === 'csv'
       ? {
+          ...preserved,
           file: data.source_file.trim(),
           delimiter: data.source_delimiter || ',',
           encoding: data.source_encoding || 'utf-8-sig',
@@ -16,7 +30,12 @@ export function formToCreatePayload(data: BatchFeedFormValues): BatchFeedCreate 
           schema: data.source_schema?.trim() || 'CSV',
           table: data.source_table?.trim() || data.target_table,
         }
-      : { schema: data.source_schema, table: data.source_table };
+      : { ...preserved, schema: data.source_schema, table: data.source_table };
+  if (data.source_type === 'csv') {
+    // Written only when not the default, so a save leaves an untouched feed's config as it was.
+    if (data.source_missing_rows === 'delete') sourceConfig.missing_rows = 'delete';
+    if (data.source_final_state) sourceConfig.final_state = true;
+  }
   if (data.source_type !== 'csv' && data.source_where && data.source_where.trim()) {
     sourceConfig.where = data.source_where.trim();
   }

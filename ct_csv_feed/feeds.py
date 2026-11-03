@@ -44,6 +44,10 @@ class CsvFeed:
     # source_config.audit: the change source is a CSnx audit file, not the drop diff;
     # `file` (the drop) is then the snapshot that seeds the first load and checks it.
     audit: AuditSpec | None = None
+    # source_config.final_state: this feed's rows are the final state of rows another
+    # feed on the same target table also writes, so every load goes in FINAL_BAND and
+    # outranks that feed's loads whatever order they publish in (sequence.py).
+    final_state: bool = False
 
     @property
     def slug(self) -> str:
@@ -97,6 +101,13 @@ def parse_feeds(items: list[dict]) -> dict[str, CsvFeed]:
             logger.warning("csv feed %s: %s; skipping", name, exc)
             continue
 
+        final_state = cfg.get("final_state") is True
+        if final_state and audit is not None:
+            # An audit feed mints its own versions (audit.py), outside FINAL_BAND, so
+            # the setting would silently do nothing.
+            logger.warning("csv feed %s: final_state cannot be used with audit; skipping", name)
+            continue
+
         out[item["id"]] = CsvFeed(
             id=item["id"],
             name=name,
@@ -112,6 +123,7 @@ def parse_feeds(items: list[dict]) -> dict[str, CsvFeed]:
             keep_missing=str(cfg.get("missing_rows") or "keep").lower() != "delete",
             trim_char=bool(cfg.get("trim_char")),
             audit=audit,
+            final_state=final_state,
         )
     return out
 

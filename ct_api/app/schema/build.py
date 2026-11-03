@@ -25,7 +25,7 @@ from app.models.batch_feed import BatchFeed
 from app.models.connection import Connection
 from app.models.event_type import EventType
 from app.models.schema import SchemaObject
-from app.schema import record, registry
+from app.schema import record, registry, shared_tables
 from app.schema.generators import events as ev_gen
 from app.schema.generators import replica, reporting_views, tenant_scope
 from app.schema.targets import TargetClient, TargetError, connection_params
@@ -65,17 +65,28 @@ def feed_is_built_here(feed: BatchFeed) -> bool:
 
 
 async def build_feed(db: AsyncSession, feed: BatchFeed, say=lambda _: None, ch=None) -> dict:
-    """Build the feed's objects and record them. Returns what was built and what was not."""
+    """Build the objects of the feed's target table and record them. When other enabled cdc
+    feeds write the same table (shared_tables.py), each of them is built too, so the table
+    holds every feed's columns before the views over it are made once. Returns what was
+    built and what was not."""
     connection_id = feed.target_connection_id or await event_connection_id(db)
     ch = ch or await client_for_connection(db, connection_id)
-    f = replica.feed_from_row(feed)
+    others = await shared_tables.feeds_on_table(db, feed.target_connection_id, feed.target_schema,
+                                                feed.target_table, exclude=feed.id)
+    group = sorted([feed, *others], key=shared_tables.owner_order)
+    feeds = [replica.feed_from_row(g) for g in group]
 
     def run() -> tuple[list, list[str]]:
-        built = replica.build(ch, f, say)
-        views, missing = reporting_views.build(ch, f, say)
-        tables = [f"{s.database}.{s.name}" for s in built if s.kind == "table"]
+        built: dict[str, object] = {}
+        for f in feeds:
+            for s in replica.build(ch, f, say):
+                built.setdefault(s.id, s)
+        # The rv_/rh_ views read the live columns, so one pass after every feed has added
+        # its own covers them all; rh_ exists if any feed keeps history.
+        views, missing = reporting_views.build(ch, next((f for f in feeds if f.keep_history), feeds[0]), say)
+        tables = [f"{s.database}.{s.name}" for s in built.values() if s.kind == "table"]
         policies = tenant_scope.build(ch, tables, say)
-        return built + views + policies, missing
+        return list(built.values()) + views + policies, missing
     built, missing = await asyncio.to_thread(run)
     # A new feed's objects are not in the registry until it is synced, and the objects
     # panel lists registered objects only (found in the live test, 20 Oct 2026).
@@ -180,11 +191,18 @@ async def reporting_views_all(db: AsyncSession, ch) -> tuple[list, list[str], in
     """Every enabled cdc feed's rv_/rh_ statements on `ch` (reporting step 10)."""
     feeds = (await db.execute(select(BatchFeed).where(
         BatchFeed.load_mode == "cdc", BatchFeed.enabled.is_(True)))).scalars().all()
-    feeds = sorted(feeds, key=lambda f: (f.target_schema, f.target_table))
+    # One rv_/rh_ pair per target table, however many feeds write it (shared_tables.py);
+    # rh_ when any of them keeps history.
+    by_table: dict[tuple[str, str], BatchFeed] = {}
+    for f in sorted(feeds, key=shared_tables.owner_order):
+        key = (f.target_schema, f.target_table)
+        if key not in by_table or (f.keep_history and not by_table[key].keep_history):
+            by_table[key] = f
+    tables = [by_table[k] for k in sorted(by_table)]
 
     def run():
         stmts, missing = [], []
-        for f in feeds:
+        for f in tables:
             s, m = reporting_views.statements(ch, f)
             stmts += s
             missing += m

@@ -27,6 +27,11 @@ export const batchFeedSchema = z
     source_encoding: z.string().optional().default('utf-8-sig'),
     source_null_token: z.string().optional().default(''),
     source_business_date_from: z.enum(['filename', 'mtime']).default('filename'),
+    // source_config.missing_rows: keep a row a later drop no longer contains, or delete it.
+    source_missing_rows: z.enum(['keep', 'delete']).default('keep'),
+    // source_config.final_state: this feed's rows win over another feed's on the same
+    // target table, whatever order their files load in (ship rows over plan rows).
+    source_final_state: z.boolean().default(false),
 
     // Destination
     destination_type: z.enum(['postgres', 'snowflake', 'clickhouse']).default('postgres'),

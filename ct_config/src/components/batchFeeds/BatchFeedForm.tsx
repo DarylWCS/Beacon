@@ -75,6 +75,9 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         source_null_token: (defaultValues.source_config?.null_token as string) ?? '',
         source_business_date_from:
           (defaultValues.source_config?.business_date_from as string) === 'mtime' ? 'mtime' : 'filename',
+        source_missing_rows:
+          String(defaultValues.source_config?.missing_rows ?? 'keep').toLowerCase() === 'delete' ? 'delete' : 'keep',
+        source_final_state: defaultValues.source_config?.final_state === true,
         destination_type: defaultValues.target_type ?? 'postgres',
         target_connection_id: defaultValues.target_connection_id ?? '',
         target_schema: defaultValues.target_schema,
@@ -114,6 +117,8 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
         source_encoding: 'utf-8-sig',
         source_null_token: '',
         source_business_date_from: 'filename',
+        source_missing_rows: 'keep',
+        source_final_state: false,
         destination_type: 'postgres',
         target_connection_id: '',
         target_schema: 'public',
@@ -318,6 +323,29 @@ export function BatchFeedForm({ defaultValues, isEditing, onSubmit, loading }: B
             <p style={hintStyle}>
               The date the snapshot describes. History is partitioned and expired by it, so a
               wrong value ages rows out early.
+            </p>
+            <Select
+              label="Rows missing from a later drop"
+              options={[
+                { value: 'keep', label: 'Keep them (a drop may hold only new and changed rows)' },
+                { value: 'delete', label: 'Delete them (every drop is a full snapshot)' },
+              ]}
+              {...register('source_missing_rows')}
+            />
+            <div className="flex items-center" style={{ gap: 10 }}>
+              <Controller
+                control={control}
+                name="source_final_state"
+                render={({ field }) => <Toggle value={field.value} onChange={field.onChange} />}
+              />
+              <span style={{ fontSize: 13, color: 'var(--c-text-secondary)' }}>
+                Final state: rows from this feed always win over another feed writing the same table
+              </span>
+            </div>
+            <p style={hintStyle}>
+              For a feed that carries the final version of rows another feed also writes, such as the
+              ship tables over the plan tables: a later file from the other feed can then never
+              overwrite them. Not for audit-sourced feeds.
             </p>
           </>
         )}

@@ -109,3 +109,24 @@ def test_missing_rows_defaults_to_keep():
 def test_missing_rows_delete_is_honoured():
     f = feed(source_config={"file": "SCWT_TASK.csv", "missing_rows": "delete"})
     assert parse_feeds([f])["f1"].keep_missing is False
+
+
+def test_final_state_defaults_to_false():
+    assert parse_feeds([feed()])["f1"].final_state is False
+
+
+def test_final_state_is_honoured():
+    f = feed(source_config={"file": "SCWT_SHIP_HDR.csv", "final_state": True})
+    assert parse_feeds([f])["f1"].final_state is True
+
+
+def test_final_state_must_be_a_real_boolean():
+    """A string "false" must not switch the band on."""
+    f = feed(source_config={"file": "SCWT_SHIP_HDR.csv", "final_state": "false"})
+    assert parse_feeds([f])["f1"].final_state is False
+
+
+def test_final_state_with_audit_is_skipped():
+    f = feed(source_config={"file": "SCWT_PALLET.csv", "final_state": True,
+                            "audit": {"file": "SCWA_PALLET.csv"}})
+    assert parse_feeds([f]) == {}

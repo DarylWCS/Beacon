@@ -142,11 +142,16 @@ def generate(args) -> int:
     made = 0
     missing: list[str] = []
 
-    for f in sorted(fs, key=lambda x: (x["target_schema"], x["target_table"])):
-        db, table = f["target_schema"], f["target_table"]
+    # Several feeds may write one table (the ship feeds write the plan tables): one pair
+    # of views per table, with rh_ when any of its feeds keeps history.
+    tables: dict[tuple[str, str], bool] = {}
+    for f in fs:
+        key = (f["target_schema"], f["target_table"])
+        tables[key] = tables.get(key, False) or bool(f.get("keep_history", True))
 
+    for (db, table), keep_history in sorted(tables.items()):
         pairs = [(f"v_{table}", CURRENT_PREFIX + table, False)]
-        if f.get("keep_history", True):
+        if keep_history:
             pairs.append((f"vh_{table}", HISTORY_PREFIX + table, True))
 
         for source_view, target, history in pairs:

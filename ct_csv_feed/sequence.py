@@ -28,14 +28,22 @@ from datetime import datetime, timezone
 # ~2**100 of headroom above.
 CSV_BAND = 1 << 100
 
+# 2**101. A feed whose rows are the *final* state of a row another feed also writes
+# (source_config.final_state -- the CSnx ship tables written over the plan tables, where
+# a planned shipment moves to SCWT_SHIP_* once it ships) loads above every ordinary CSV
+# load, so a plan file published after a ship file can never overwrite a shipped row.
+# Final loads still order among themselves by load time. See
+# docs/superpowers/plans/2026-11-03-ship-into-plan-tables.md.
+FINAL_BAND = 1 << 101
+
 # Widest value the ClickHouse column can hold. Asserted rather than assumed: a bad clock
 # (or a caller passing milliseconds as microseconds) should fail here, not silently wrap
 # inside the ReplacingMergeTree version.
 UINT128_MAX = (1 << 128) - 1
 
 
-def load_commitseq(load_time: datetime) -> int:
-    """The single commitseq every row of one load carries.
+def load_commitseq(load_time: datetime, final: bool = False) -> int:
+    """The single commitseq every row of one load carries. `final` adds FINAL_BAND.
 
     Microsecond resolution: two loads of the same table in the same microsecond would
     tie, which in practice means the same file loaded twice in a tight loop. That case
@@ -47,7 +55,7 @@ def load_commitseq(load_time: datetime) -> int:
     micros = int(load_time.astimezone(timezone.utc).timestamp() * 1_000_000)
     if micros <= 0:
         raise ValueError(f"load_time {load_time!r} is at or before the epoch")
-    seq = CSV_BAND | micros
+    seq = CSV_BAND | (FINAL_BAND if final else 0) | micros
     if seq > UINT128_MAX:
         raise ValueError(f"commitseq {seq} does not fit UInt128")
     return seq
@@ -65,3 +73,8 @@ def is_csv_sequence(commitseq: int) -> bool:
     """True for a commitseq minted by this module. The predicate the operator runbook
     and the rollback script use to tell the two sources apart."""
     return commitseq >= CSV_BAND
+
+
+def is_final_sequence(commitseq: int) -> bool:
+    """True for a commitseq from a final_state load (or the one-off ship backfill)."""
+    return commitseq >= FINAL_BAND

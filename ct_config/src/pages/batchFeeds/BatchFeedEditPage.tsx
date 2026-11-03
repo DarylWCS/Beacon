@@ -33,7 +33,7 @@ export function BatchFeedEditPage() {
   async function handleSubmit(data: BatchFeedFormValues) {
     if (!id) return;
     try {
-      await updateMutation.mutateAsync({ id, data: formToCreatePayload(data) });
+      await updateMutation.mutateAsync({ id, data: formToCreatePayload(data, feed?.source_config) });
       addNotification({ type: 'success', message: `Replication "${data.name}" updated.` });
     } catch (err) {
       addNotification({ type: 'error', message: err instanceof Error ? err.message : 'Failed to update replication.' });

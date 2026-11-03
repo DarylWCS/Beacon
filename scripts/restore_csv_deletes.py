@@ -24,7 +24,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from rebuild_replica_tables import client, feeds  # noqa: E402
+from rebuild_replica_tables import client, feeds, refuse_shared  # noqa: E402
 
 CSV_BAND = "bitShiftLeft(toUInt128(1), 100)"
 CURRENT_META = {"_commitseq", "is_deleted", "_commit_ts", "_captured_at"}
@@ -58,6 +58,9 @@ def main() -> int:
     ap.add_argument("--since", default="2026-10-04", help="restore deletes committed on/after this date (UTC)")
     ap.add_argument("--only", nargs="+", help="feed names")
     ap.add_argument("--apply", action="store_true", help="write; without it only count")
+    ap.add_argument("--shared-ok", action="store_true",
+                    help="also touch tables more than one feed writes; a restored row is stamped "
+                         "below FINAL_BAND, so a shipped row it restores loses to the next plan load")
     args = ap.parse_args()
 
     ch = client()
@@ -70,6 +73,8 @@ def main() -> int:
         fs = [f for f in fs if f["name"] in names]
     if not fs:
         print("no csv feeds matched")
+        return 1
+    if refuse_shared(fs, args.shared_ok, "restore"):
         return 1
 
     total_found = total_restored = 0

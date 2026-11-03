@@ -152,3 +152,24 @@ def test_coerce_row_leaves_other_values_as_strings(tmp_path):
     """Decimals, dates and times stay text: the sink's coercers and ClickHouse parse
     them from the target column's type, exactly as they do for DB2."""
     assert coerce_row({"D": "12.3400", "T": "2026-09-29"}, "") == {"D": "12.3400", "T": "2026-09-29"}
+
+
+# -- trim_char (CSNX-15279: location codes padded to 14 characters) ---
+
+
+def test_trim_char_right_trims_text_values(tmp_path):
+    cfg = write(tmp_path, "t.csv", "LOCATION,AISLE\nAE26A         ,AE  \n")
+    cfg["trim_char"] = True
+    assert list(src(tmp_path).fetch(cfg, None, None, 10))[0][0] == {"LOCATION": "AE26A", "AISLE": "AE"}
+
+
+def test_without_trim_char_padding_is_kept(tmp_path):
+    cfg = write(tmp_path, "t.csv", "LOCATION\nAE26A   \n")
+    assert list(src(tmp_path).fetch(cfg, None, None, 10))[0][0] == {"LOCATION": "AE26A   "}
+
+
+def test_trim_char_keeps_leading_spaces_and_nulls(tmp_path):
+    cfg = write(tmp_path, "t.csv", "A,B\n  x  ,(null)\n")
+    cfg["trim_char"] = True
+    cfg["null_token"] = "(null)"
+    assert list(src(tmp_path).fetch(cfg, None, None, 10))[0][0] == {"A": "  x", "B": None}

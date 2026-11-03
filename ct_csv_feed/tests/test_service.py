@@ -36,6 +36,13 @@ class FakeRedis:
     def hset(self, key, field, value):
         self.hashes.setdefault(key, {})[field] = value
 
+    def hgetall(self, key):
+        return dict(self.hashes.get(key, {}))
+
+    def hdel(self, key, *fields):
+        h = self.hashes.get(key, {})
+        return sum(1 for f in fields if h.pop(f, None) is not None)
+
 
 class FakePipeline:
     def __init__(self, parent):
@@ -51,8 +58,14 @@ class FakePipeline:
 
 
 class FakeLoader:
-    def __init__(self, feeds):
+    def __init__(self, feeds, names=None):
         self._feeds = feeds
+        self._names = names
+
+    def feed_names(self):
+        if isinstance(self._names, Exception):
+            raise self._names
+        return dict(self._names or {})
 
     def refresh(self):
         return True
@@ -557,3 +570,34 @@ def test_adopt_marks_the_feed_running_then_adopted(env, monkeypatch):
     svc.adopt(feed)
     assert during == ["running"]
     assert json.loads(r.hashes[svc._cfg.status_key][feed.name])["action"] == "adopt"
+
+
+# -- status prune ---
+
+
+def _status(r, name, feed_id):
+    r.hset("ct.csv.status", name, json.dumps({"feed_id": feed_id, "at": "2026-10-20T02:39:59+00:00",
+                                              "action": "error", "error": "no baseline"}))
+
+
+def _prune_svc(names):
+    r = FakeRedis()
+    _status(r, "kept", "a")             # enabled feed
+    _status(r, "disabled", "b")         # disabled feed: still in ct-api's full list
+    _status(r, "zz_test", "gone")       # deleted feed
+    _status(r, "old_name", "c")         # feed c renamed to new_name
+    r.hset("ct.csv.status", "odd", "not json")
+    return CsvFeedService(Config(), r, FakeLoader({}, names)), r
+
+
+def test_prune_drops_deleted_and_renamed_feeds_only():
+    svc, r = _prune_svc({"a": "kept", "b": "disabled", "c": "new_name"})
+    assert svc.prune_status() == 2
+    assert set(r.hashes["ct.csv.status"]) == {"kept", "disabled", "odd"}
+
+
+@pytest.mark.parametrize("names", [{}, RuntimeError("ct-api down")])
+def test_prune_does_nothing_when_feeds_cannot_be_listed(names):
+    svc, r = _prune_svc(names)
+    assert svc.prune_status() == 0
+    assert len(r.hashes["ct.csv.status"]) == 5

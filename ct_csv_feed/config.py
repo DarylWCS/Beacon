@@ -24,6 +24,9 @@ class Config:
     # Must match cdc-service, which publishes to the same stream.
     replica_stream_maxlen: int = field(default_factory=lambda: int(os.getenv("REPLICA_STREAM_MAXLEN", "1000000")))
     status_key: str = field(default_factory=lambda: os.getenv("STATUS_KEY", "ct.csv.status"))
+    # How often to drop ct.csv.status entries of deleted (or renamed) feeds. A disabled
+    # feed keeps its entry.
+    status_prune_interval_s: float = field(default_factory=lambda: float(os.getenv("STATUS_PRUNE_INTERVAL_S", "600")))
 
     # Publish pacing. high_water is deliberately well under maxlen: the point is to stop
     # long before the stream would trim anything unconsumed.

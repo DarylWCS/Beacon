@@ -646,6 +646,7 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
     series: dict[str, list[float]] = {}
     series_ly: dict[str, list[float]] = {}
     has_data = [False] * n
+    has_ly = [False] * n
     series_rows = None
     latest = None
     try:
@@ -666,6 +667,7 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
                     view, acc.type, bkt, ly_start, ly_start + (bounds.cur_end - bounds.cur_start),
                     is_snapshot=snap, cache=cache, filters=flt, tenant=tenant))
                 series_ly[aid] = to_spark(ly_rows, n)
+                has_ly = [x or y for x, y in zip(has_ly, to_has_data(ly_rows, n))]
             rows = await _run(ch, build_series_sql(view, acc.type, bkt, bounds.cur_start,
                                                    bounds.cur_end, is_snapshot=snap, cache=cache,
                                                    filters=flt, tenant=tenant))
@@ -707,9 +709,17 @@ async def _series(m, by_id, ch, bounds, bkt, n, window, with_ly, cache, flt, ten
         "rag": thresholds.evaluate(value, thresholds.thresholds_for(m, tenant, _company_of(flt))),
     }
     if with_ly:
-        out["value_ly"] = value_ly
-        out["delta_yoy"] = pct_change(value, value_ly)
-        out["series_ly"] = [s if s is not None else 0.0 for s in spark_ly]
+        # Nothing at all a year earlier (history starts this year) is no history, not a
+        # year of zeros: no value, no YoY, and an empty series so a line draws no "Last
+        # year". A bucket a year earlier without rows is a gap (null), not a zero.
+        if not any(has_ly) and not any(ly.values()):
+            out["value_ly"] = None
+            out["delta_yoy"] = None
+            out["series_ly"] = []
+        else:
+            out["value_ly"] = value_ly
+            out["delta_yoy"] = pct_change(value, value_ly)
+            out["series_ly"] = [s if h else None for s, h in zip(spark_ly, has_ly)]
     if baseline:
         try:
             base = await _baseline(m, by_id, ch, bounds, bkt, n, cache, flt, tenant)

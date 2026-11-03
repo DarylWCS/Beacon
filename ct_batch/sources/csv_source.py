@@ -107,6 +107,11 @@ def coerce_row(row: dict, null_token: str) -> dict:
     return {k: (None if v == null_token else v) for k, v in row.items()}
 
 
+def trim_row(row: dict) -> dict:
+    """Right-trim CHAR padding from every text value (source_config.trim_char)."""
+    return {k: v.rstrip(" ") if isinstance(v, str) else v for k, v in row.items()}
+
+
 class CSVSource:
     def __init__(self, config) -> None:
         self._config = config
@@ -166,8 +171,13 @@ class CSVSource:
         self.open()
         path = self._path(source_config)
         delimiter, encoding, null_token = self._dialect(source_config)
+        # source_config.trim_char: right-trim CHAR padding from every text value, the
+        # same way ct-csv-feed does it (audit.trim_row: nulls first, then rstrip " "), so
+        # the seed and the daily diff's baseline agree and the first drop is not a
+        # change to every padded row.
+        trim = bool(source_config.get("trim_char"))
 
-        logger.info("CSV fetch: %s (delimiter=%r encoding=%s)", path, delimiter, encoding)
+        logger.info("CSV fetch: %s (delimiter=%r encoding=%s trim_char=%s)", path, delimiter, encoding, trim)
         with open_text(path, encoding) as fh:
             reader = csv.DictReader(fh, delimiter=delimiter)
             if not reader.fieldnames:
@@ -181,7 +191,10 @@ class CSVSource:
                     raise CSVConfigError(
                         f"{path}: line {lineno} has a different number of fields than the header"
                     )
-                batch.append(coerce_row(row, null_token))
+                row = coerce_row(row, null_token)
+                if trim:
+                    row = trim_row(row)
+                batch.append(row)
                 if len(batch) >= batch_size:
                     yield batch
                     batch = []

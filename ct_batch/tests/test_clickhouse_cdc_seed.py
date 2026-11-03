@@ -24,6 +24,7 @@ class _CdcFeedStub:
     snapshot_date_column: str | None = None
     keep_history: bool = True
     retention_months: int | None = 36
+    source_config: dict = field(default_factory=dict)
 
 
 def _feed(**over):
@@ -159,3 +160,31 @@ def test_out_of_range_dates_are_clamped_like_clickhouse_saturates():
     assert rows[1][2:4] == (date(2149, 6, 6), datetime(2299, 12, 31, 23, 59, 59, 999000))
     assert rows[2][2:4] == (date(2026, 8, 25), datetime(2026, 8, 25, 14, 3, 11))
     assert rows[3][2:4] == (None, None)
+
+
+def test_final_state_seed_refused_onto_a_table_with_rows():
+    client = _client_with_tables("scwt_task_current", "scwt_task_raw")
+    client.query_results["SELECT count() FROM `ct_master`.`scwt_task_current`"] = 5
+    sink = _new_sink_with_client(client)
+    try:
+        sink.begin_run(_feed(source_config={"final_state": True}), RunContext())
+    except RuntimeError as e:
+        assert "final_state" in str(e) and "version 0" in str(e)
+    else:
+        raise AssertionError("expected RuntimeError")
+
+
+def test_final_state_seed_allowed_onto_an_empty_table():
+    client = _client_with_tables("scwt_task_current", "scwt_task_raw")
+    client.query_results["SELECT count() FROM `ct_master`.`scwt_task_current`"] = 0
+    sink = _new_sink_with_client(client)
+    ctx = RunContext()
+    sink.begin_run(_feed(source_config={"final_state": True}), ctx)
+    assert ctx.seed_at is not None
+
+
+def test_ordinary_seed_does_not_count_rows():
+    client = _client_with_tables("scwt_task_current", "scwt_task_raw")
+    sink = _new_sink_with_client(client)
+    sink.begin_run(_feed(), RunContext())
+    assert not any(c.startswith("SELECT count()") for c in client.commands)

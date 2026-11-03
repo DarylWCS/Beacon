@@ -59,6 +59,38 @@ def feeds() -> list[dict]:
     return [f for f in r.json() if f.get("enabled")]
 
 
+def shared_tables(fs: list[dict]) -> dict[tuple[str, str], list[str]]:
+    """(database, table) -> feed names, for every table more than one feed writes.
+
+    The CSnx ship feeds write the plan tables (3 Nov 2026). Such a table's state cannot
+    be rebuilt by reseeding: seed rows are all version 0, so the plan and ship seeds tie
+    and whichever lands last wins, where the ship row must always win (it carries
+    ct_csv_feed's FINAL_BAND). Restore it with a final-band copy instead -- see
+    scripts/clickhouse/oneoff/20261103_ship_into_plan.sql.
+    """
+    by: dict[tuple[str, str], list[str]] = {}
+    for f in fs:
+        by.setdefault((f["target_schema"], f["target_table"]), []).append(f["name"])
+    return {k: sorted(v) for k, v in by.items() if len(v) > 1}
+
+
+def refuse_shared(fs: list[dict], shared_ok: bool, what: str) -> bool:
+    """Print the shared tables. True means stop: there are some and --shared-ok was not given."""
+    shared = shared_tables(fs)
+    if not shared:
+        return False
+    print(f"{len(shared)} table(s) are written by more than one feed:")
+    for (db, t), names in sorted(shared.items()):
+        print(f"  {db}.{t}: {', '.join(names)}")
+    if shared_ok:
+        print(f"--shared-ok given: {what} goes ahead for them too.")
+        return False
+    print(f"Refusing to {what} them: reseeding cannot restore which feed's row wins. "
+          "Leave them out with --only, or pass --shared-ok if you mean it "
+          "(docs/superpowers/plans/2026-11-03-ship-into-plan-tables.md).")
+    return True
+
+
 def tables_of(feed: dict) -> list[tuple[str, str]]:
     """(database, name) for everything this feed owns, views before tables."""
     db, t = feed["target_schema"], feed["target_table"]
@@ -197,6 +229,7 @@ def cmd_plan(args) -> int:
     data_tables = [(db, n) for (db, n) in have if not n.startswith(("v_", "vh_"))]
 
     print(f"{len(fs)} enabled cdc feeds -> {len(wanted)} objects, {len(have)} of them exist")
+    refuse_shared(fs, True, "a drop")     # plan only reports them
 
     live = 0
     for db, name in sorted(data_tables):
@@ -218,6 +251,8 @@ def cmd_drop(args) -> int:
         print("Refusing to drop without --yes. Run `plan` first.")
         return 1
     fs = feeds()
+    if refuse_shared(fs, args.shared_ok, "drop"):
+        return 1
     ch = client()
     objs = {t for f in fs for t in tables_of(f)}
     deps = dependents(ch, objs)
@@ -230,12 +265,12 @@ def cmd_drop(args) -> int:
         for db, name in deps:
             print(f"  {db}.{name}")
     dropped = 0
-    for f in fs:
-        for db, name in tables_of(f):
-            kind = "VIEW" if name.startswith(("v_", "vh_")) else "TABLE"
-            ch.command(f"DROP {kind} IF EXISTS {db}.`{name}`",
-                       settings={"check_table_dependencies": 0})
-            dropped += 1
+    # Each feed lists views before tables; a table two feeds share is dropped once.
+    for db, name in dict.fromkeys(t for f in fs for t in tables_of(f)):
+        kind = "VIEW" if name.startswith(("v_", "vh_")) else "TABLE"
+        ch.command(f"DROP {kind} IF EXISTS {db}.`{name}`",
+                   settings={"check_table_dependencies": 0})
+        dropped += 1
     print(f"Dropped {dropped} objects across {len(fs)} feeds.")
     print("Now restart the writers so they re-create them:")
     print("  docker compose up -d --build cdc-service ct-replica-raw ct-replica-current ct-batch")
@@ -284,6 +319,8 @@ def cmd_seed(args) -> int:
         if not fs:
             print(f"No enabled cdc feed matches {sorted(names)}")
             return 1
+    if refuse_shared(fs, args.shared_ok, "seed"):
+        return 1
     print(f"Seeding {len(fs)} feeds, {args.concurrency} at a time")
 
     failed: list[tuple[str, str]] = []
@@ -401,6 +438,8 @@ def main() -> int:
 
     p = sub.add_parser("drop", help="drop every replica table and view")
     p.add_argument("--yes", action="store_true", help="actually drop")
+    p.add_argument("--shared-ok", action="store_true",
+                   help="also drop tables more than one feed writes (they cannot be reseeded)")
 
     p = sub.add_parser("wait", help="wait for the writers to re-create them")
     p.add_argument("--timeout", type=int, default=300)
@@ -411,6 +450,8 @@ def main() -> int:
     p.add_argument("--timeout", type=int, default=1800, help="seconds to wait per wave")
     p.add_argument("--interval", type=float, default=5)
     p.add_argument("--only", nargs="+", help="feed names, for a single-table retry")
+    p.add_argument("--shared-ok", action="store_true",
+                   help="also seed tables more than one feed writes (the seeds tie at version 0)")
 
     sub.add_parser("verify", help="check engine, partition key, sorting key and tenant")
     sub.add_parser("reload", help="reload the dictionaries that read the replica views")

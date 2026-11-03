@@ -31,6 +31,7 @@ from app.models.accumulator import Accumulator
 from app.models.batch_feed import BatchFeed
 from app.models.event_type import EventType
 from app.models.schema import KINDS, SchemaObject, object_id
+from app.schema import shared_tables
 
 # Every database the schema manager owns. Confirmed on Cloud 19 Oct 2026; `ct` (the old
 # pallet snapshot, CLAUDE.md) is on neither server, so it is not here (plan P2).
@@ -231,7 +232,10 @@ async def generated_objects(db: AsyncSession) -> list[Wanted]:
     out: list[Wanted] = []
     feeds = (await db.execute(select(BatchFeed).where(
         BatchFeed.load_mode == "cdc", BatchFeed.enabled.is_(True)))).scalars().all()
-    for f in feeds:
+    # Several feeds may write one table (shared_tables.py). wanted_objects keeps the first
+    # origin for each object id, so list the oldest feed first: the table's objects then
+    # always belong to it, rather than to whichever feed the query returned first.
+    for f in sorted(feeds, key=shared_tables.owner_order):
         out += feed_objects(f)
     measures = (await db.execute(select(Accumulator).where(
         Accumulator.build_status == "live"))).scalars().all()

@@ -313,6 +313,22 @@ def test_nothing_dropped_yet_is_not_an_error(glob_env):
     assert "ct.csv.status" not in r.hashes
 
 
+def test_final_state_feed_publishes_in_the_final_band(env):
+    """A ship feed (final_state) must land above every plan load on the shared table."""
+    import dataclasses
+    from sequence import FINAL_BAND
+    svc, feed, r, root, _ = env
+    feed = dataclasses.replace(feed, final_state=True)
+    svc._loader = FakeLoader({"f1": feed})
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,a\n")
+    svc.adopt(feed)
+    drop(root, "T_2026-09-29.csv", "K,NAME\n1,z\n")
+    svc.process(feed)
+
+    seqs = {int(json.loads(e["data"])["commitseq"], 16) for e in r.entries}
+    assert len(seqs) == 1 and seqs.pop() >= FINAL_BAND
+
+
 # -- missing_rows = keep (the default for converted feeds) ---
 
 

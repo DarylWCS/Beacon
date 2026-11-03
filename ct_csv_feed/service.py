@@ -351,7 +351,7 @@ class CsvFeedService:
             )
 
         started = time.monotonic()
-        stamp = LoadStamp.for_load(business_date(feed, src))
+        stamp = LoadStamp.for_load(business_date(feed, src), final=feed.final_state)
         stats = DiffStats()
         self._write_running(feed, src)
 

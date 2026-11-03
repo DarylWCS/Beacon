@@ -51,3 +51,30 @@ async def test_csv_source_refused_outside_cdc(client):
         name="csv-not-cdc", source_type="csv", load_mode="snapshot_append",
         schedule_cron="0 1 * * *", snapshot_date_column="snapshot_date"))
     assert r.status_code == 400, r.text
+
+
+def _csv_feed(name, **cfg):
+    return _cdc_feed(name=name, source_type="csv",
+                     source_config={"file": "SCWT_SHIP_HDR.csv", **cfg})
+
+
+async def test_final_state_is_stored(client):
+    r = await client.post("/api/v1/batch-feeds", json=_csv_feed("ship-final", final_state=True))
+    assert r.status_code == 201, r.text
+    assert r.json()["source_config"]["final_state"] is True
+
+
+async def test_final_state_must_be_a_boolean(client):
+    r = await client.post("/api/v1/batch-feeds", json=_csv_feed("ship-final-str", final_state="yes"))
+    assert r.status_code == 400, r.text
+
+
+async def test_final_state_refused_on_an_audit_feed(client):
+    r = await client.post("/api/v1/batch-feeds", json=_csv_feed(
+        "pallet-final", final_state=True, audit={"file": "SCWA_PALLET.csv"}))
+    assert r.status_code == 400, r.text
+    feed_id = (await client.post("/api/v1/batch-feeds", json=_csv_feed(
+        "pallet-audit", audit={"file": "SCWA_PALLET.csv"}))).json()["id"]
+    r = await client.put(f"/api/v1/batch-feeds/{feed_id}", json={"source_config": {
+        "file": "SCWT_PALLET.csv", "audit": {"file": "SCWA_PALLET.csv"}, "final_state": True}})
+    assert r.status_code == 400, r.text

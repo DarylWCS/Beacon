@@ -152,3 +152,127 @@ async def test_record_stores_expected_hashes(db_session):
     assert n == 1
     state = await db_session.get(SchemaObjectState, (t.id, "view:ct_master.v_things"))
     assert state.status == "ok" and state.expected_ddl_hash == state.live_ddl_hash
+
+
+
+# --- several feeds on one table (ship feeds over the plan tables, 3 Nov 2026) -------------
+
+def _cols(*specs):
+    return [BatchFeedColumn(source_column=n.upper(), target_column=n, target_type=t, nullable=nl,
+                            is_primary_key=(n == "a"), ordinal=i) for i, (n, t, nl) in enumerate(specs)]
+
+
+async def _seed_shared(db):
+    import datetime as dt
+    db.add(Connection(id="c-cloud", name="Clickhouse-Cloud", conn_type="clickhouse",
+                      params={"host": "cloud", "port": "8443", "user": "default"}))
+    plan = BatchFeed(id="f-plan", name="PLAN", source_type="csv", source_config={}, target_type="clickhouse",
+                     target_schema="ct_master", target_table="things", load_mode="cdc", enabled=True,
+                     keep_history=True, retention_months=36, primary_key_columns=["a"],
+                     target_connection_id="c-cloud", created_at=dt.datetime(2026, 9, 1))
+    plan.columns = _cols(("a", "INTEGER", False), ("b", "VARCHAR", True))
+    ship = BatchFeed(id="f-ship", name="SHIP", source_type="csv", source_config={"final_state": True},
+                     target_type="clickhouse", target_schema="ct_master", target_table="things", load_mode="cdc",
+                     enabled=True, keep_history=True, retention_months=36, primary_key_columns=["a"],
+                     target_connection_id="c-cloud", created_at=dt.datetime(2026, 10, 1))
+    ship.columns = _cols(("a", "INTEGER", False), ("b", "VARCHAR", True), ("seal", "VARCHAR", True))
+    db.add_all([plan, ship])
+    await db.commit()
+
+
+async def test_shared_table_builds_every_feed_and_one_set_of_views(client, db_session, monkeypatch):
+    await _seed_shared(db_session)
+    ch = BuildCH({("ct_master", "v_things"): ["tenant_id", "a", "b", "seal"],
+                  ("ct_master", "vh_things"): ["tenant_id", "a", "b", "seal", "_op", "_commitseq", "_commit_ts"]})
+
+    async def factory(db, connection_id):
+        return ch
+    app.dependency_overrides[get_build_client_factory] = lambda: factory
+
+    async def fake_record(db, connection_id, ids, client_factory=None):
+        pass
+    monkeypatch.setattr("app.schema.record.record_quietly", fake_record)
+
+    r = await client.post("/api/v1/schema/feeds/f-ship/build")
+    assert r.status_code == 200, r.text
+    built = r.json()["built"]
+    assert len(built) == len(set(built))
+    assert sum(b == "view:ct_reporting.rv_things" for b in built) == 1
+    # both feeds' columns were ensured: the ship feed's seal is ALTERed in
+    assert any("ADD COLUMN IF NOT EXISTS `seal`" in c for c in ch.commands)
+    assert sum(c.startswith("CREATE OR REPLACE VIEW `ct_reporting`.`rv_things`") for c in ch.commands) == 1
+
+
+async def test_reporting_views_file_has_one_pair_per_table(client, db_session):
+    await _seed_shared(db_session)
+    ch = BuildCH({("ct_master", "v_things"): ["tenant_id", "a", "b", "seal"],
+                  ("ct_master", "vh_things"): ["tenant_id", "a", "b", "seal", "_op", "_commitseq", "_commit_ts"]})
+
+    async def factory(db, connection_id):
+        return ch
+    app.dependency_overrides[get_build_client_factory] = lambda: factory
+    from app.schema import build
+    stmts, missing, n_feeds = await build.reporting_views_all(db_session, ch)
+    assert [s.id for s in stmts] == ["view:ct_reporting.rv_things", "view:ct_reporting.rh_things"]
+    assert n_feeds == 2 and missing == []
+
+
+async def test_registry_gives_a_shared_table_to_the_oldest_feed(db_session):
+    from app.schema import registry
+    await _seed_shared(db_session)
+    every = await registry.wanted_objects(db_session, root="/nonexistent")
+    by_id = {w.id: w for w in every}
+    assert len(by_id) == len(every)                     # no object listed twice
+    assert by_id["table:ct_master.things_current"].origin_ref == "f-plan"
+    assert by_id["view:ct_reporting.rv_things"].origin_ref == "f-plan"
+
+
+def _feed_body(name, cols, pk=("a",), **over):
+    body = {
+        "name": name, "source_type": "csv", "source_config": {"file": f"{name}.csv"},
+        "target_type": "clickhouse", "target_schema": "ct_master", "target_table": "things",
+        "target_connection_id": "c-cloud", "load_mode": "cdc", "primary_key_columns": list(pk),
+        "columns": [{"source_column": n.upper(), "source_type": "VARCHAR", "target_column": n, "target_type": t,
+                     "nullable": nl, "is_primary_key": n in pk, "ordinal": i}
+                    for i, (n, t, nl) in enumerate(cols)],
+    }
+    body.update(over)
+    return body
+
+
+async def test_save_refuses_a_second_feed_with_another_key(client, db_session):
+    app.dependency_overrides[get_build_scheduler] = lambda: (lambda kind, ref: None)
+    await _seed_shared(db_session)
+    r = await client.post("/api/v1/batch-feeds", json=_feed_body(
+        "THIRD", [("a", "INTEGER", False), ("b", "VARCHAR", True)], pk=("a", "b")))
+    assert r.status_code == 422 and "primary key" in r.text
+
+
+async def test_save_refuses_a_shared_column_of_another_type(client, db_session):
+    app.dependency_overrides[get_build_scheduler] = lambda: (lambda kind, ref: None)
+    await _seed_shared(db_session)
+    r = await client.post("/api/v1/batch-feeds", json=_feed_body(
+        "THIRD", [("a", "INTEGER", False), ("b", "INTEGER", True)]))
+    assert r.status_code == 422 and "column b" in r.text
+
+
+async def test_save_accepts_a_compatible_feed_and_a_retarget(client, db_session):
+    app.dependency_overrides[get_build_scheduler] = lambda: (lambda kind, ref: None)
+    await _seed_shared(db_session)
+    r = await client.post("/api/v1/batch-feeds", json=_feed_body(
+        "THIRD", [("a", "INTEGER", False), ("extra", "DATE", True)]))
+    assert r.status_code == 201, r.text
+    # moving a feed onto a table it conflicts with is refused too
+    r = await client.post("/api/v1/batch-feeds", json=_feed_body(
+        "ELSEWHERE", [("a", "VARCHAR", False)], target_table="others"))
+    assert r.status_code == 201, r.text
+    r = await client.put(f"/api/v1/batch-feeds/{r.json()['id']}", json={"target_table": "things"})
+    assert r.status_code == 422 and "column a" in r.text
+
+
+async def test_a_disabled_feed_does_not_block(client, db_session):
+    app.dependency_overrides[get_build_scheduler] = lambda: (lambda kind, ref: None)
+    await _seed_shared(db_session)
+    r = await client.post("/api/v1/batch-feeds", json=_feed_body(
+        "OFF", [("a", "VARCHAR", False)], enabled=False))
+    assert r.status_code == 201, r.text

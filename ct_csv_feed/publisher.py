@@ -49,10 +49,11 @@ class LoadStamp:
     captured_at: datetime
 
     @classmethod
-    def for_load(cls, business_date: datetime, load_time: datetime | None = None) -> "LoadStamp":
+    def for_load(cls, business_date: datetime, load_time: datetime | None = None,
+                 final: bool = False) -> "LoadStamp":
         load_time = load_time or datetime.now(timezone.utc)
         return cls(
-            commitseq=load_commitseq(load_time),
+            commitseq=load_commitseq(load_time, final=final),
             commit_ts=business_date,
             captured_at=load_time,
         )

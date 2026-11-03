@@ -188,3 +188,11 @@ def test_stops_when_asked_to():
     msgs = messages("f", "CSV", "T", (change() for _ in range(100)), STAMP)
     sent = Publisher(r, Cfg()).publish(msgs, should_continue=lambda: len(r.added) < 4)
     assert sent < 100
+
+
+def test_final_stamp_is_in_the_final_band():
+    from sequence import FINAL_BAND
+    final = LoadStamp.for_load(BUSINESS_DATE, LOAD_TIME, final=True)
+    assert final.commitseq >= FINAL_BAND
+    assert STAMP.commitseq < FINAL_BAND
+    assert final.commit_ts == STAMP.commit_ts and final.captured_at == STAMP.captured_at

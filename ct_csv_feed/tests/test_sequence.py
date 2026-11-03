@@ -10,7 +10,9 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sequence import CSV_BAND, UINT128_MAX, is_csv_sequence, load_commitseq, to_hex  # noqa: E402
+from sequence import (  # noqa: E402
+    CSV_BAND, FINAL_BAND, UINT128_MAX, is_csv_sequence, is_final_sequence, load_commitseq, to_hex,
+)
 
 # A realistic IBMSNAP_COMMITSEQ off CLICKS: 10 bytes, so < 2**80 by construction.
 DB2_COMMITSEQ = int("0000000000d6e8a41f2c", 16)
@@ -86,3 +88,38 @@ def test_hex_is_fixed_width_so_it_sorts_as_text_too():
 def test_negative_is_rejected():
     with pytest.raises(ValueError):
         to_hex(-1)
+
+
+# --- final_state loads (ship rows over plan rows) ---------------------------------------
+
+
+def test_final_load_beats_a_later_ordinary_load():
+    """The point of the band: a plan file published after a ship file must not win."""
+    ship = load_commitseq(at("2026-11-03T01:00:00"), final=True)
+    later_plan = load_commitseq(at("2036-11-03T01:00:00"))
+    assert ship > later_plan
+
+
+def test_final_loads_still_order_by_time():
+    a = load_commitseq(at("2026-11-03T01:00:00"), final=True)
+    b = load_commitseq(at("2026-11-04T01:00:00"), final=True)
+    assert b > a
+
+
+def test_final_load_is_still_a_csv_sequence_and_fits_uint128():
+    seq = load_commitseq(at("2026-11-03T01:00:00"), final=True)
+    assert is_csv_sequence(seq) and is_final_sequence(seq)
+    assert seq <= UINT128_MAX
+    assert len(to_hex(seq)) == 32
+
+
+def test_ordinary_load_is_not_final():
+    seq = load_commitseq(at("2026-11-03T01:00:00"))
+    assert is_csv_sequence(seq) and not is_final_sequence(seq)
+    assert seq < FINAL_BAND
+
+
+def test_final_band_matches_the_backfill_sql():
+    """scripts/clickhouse/oneoff/20261103_ship_into_plan.sql bands the copied rows with
+    bitShiftLeft(toUInt128(1), 101); the two must be the same bit."""
+    assert FINAL_BAND == 1 << 101 and FINAL_BAND > CSV_BAND

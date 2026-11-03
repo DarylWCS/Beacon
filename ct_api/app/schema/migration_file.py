@@ -3,8 +3,8 @@
 A file is clickhouse/ch/migrations/<version>_<slug>.yml:
 
     version: "20261019153000"
-    name: ttl_on_scwt_task_raw
-    table: ct_master.scwt_task_raw
+    name: "TTL on scwt_task_raw"
+    table: "ct_master.scwt_task_raw"
     development: &development
       up: |
         ALTER TABLE ...;
@@ -19,9 +19,14 @@ Houseplant takes the version from the file name, reads the section named by
 HOUSEPLANT_ENV, passes `up`/`down` through Python str.format (so every literal brace is
 written doubled) and splits on every `;`. The writer escapes; the validator proves a
 file round-trips and will not be split wrongly before it is saved.
+
+`name` and `table` are written as double-quoted strings. Unquoted, a change title such as
+"dv_received_pallet: one row per pallet" is not valid YAML (`: ` starts a mapping), and
+Houseplant failed on it at apply time (3 Nov 2026).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 from dataclasses import dataclass, field
@@ -52,6 +57,12 @@ def unescape(sql: str) -> str:
     return sql.replace("{{", "{").replace("}}", "}")
 
 
+def quoted(text: str) -> str:
+    """`text` as a YAML double-quoted string. JSON's string form is one: it escapes
+    quotes, backslashes and line breaks, so `: `, `#` or a leading `-` stay text."""
+    return json.dumps(text, ensure_ascii=False)
+
+
 @dataclass
 class Sections:
     """The SQL of one migration, unescaped. `test` inherits development unless given."""
@@ -76,7 +87,7 @@ def _section(sql_up: str, sql_down: str, settings: dict | None) -> str:
 def render(version: str, name: str, table: str, s: Sections) -> str:
     """The file text. `test` is an alias of development unless it has SQL of its own."""
     dev_up, dev_down = s.up.get("development", ""), s.down.get("development", "")
-    text = (f'version: "{version}"\nname: {name}\ntable: {table}\n'
+    text = (f'version: "{version}"\nname: {quoted(name)}\ntable: {quoted(table)}\n'
             f"development: &development\n{_section(dev_up, dev_down, s.query_settings.get('development'))}")
     if "test" in s.up and (s.up["test"] != dev_up or s.down.get("test") != dev_down):
         text += f"test:\n{_section(s.up['test'], s.down.get('test', ''), s.query_settings.get('test'))}"

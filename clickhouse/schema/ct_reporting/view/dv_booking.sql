@@ -27,11 +27,12 @@ SELECT
     1                            AS booking_count,
     toUInt8(t.truck_arrive_date IS NOT NULL
         AND t.truck_arrive_date > toDate('1980-01-01')) AS is_arrived,
-    -- M-069: arrived within the arrival tolerance either side of the scheduled time.
-    -- The tolerance is the parameter arrival_tolerance_min (seeded at 30, the literal
-    -- this used to be); 30 still stands in if the parameter is deleted.
+    -- M-069: arrived no later than the scheduled time plus the arrival tolerance; an
+    -- early truck is on time (Daryl, 3 Nov 2026, CSNX-15278). The tolerance is the
+    -- parameter arrival_tolerance_min (seeded at 30, the literal this used to be); 30
+    -- still stands in if the parameter is deleted.
     toUInt8(t.truck_arrive_date > toDate('1980-01-01')
-        AND abs(dateDiff('minute',
+        AND (dateDiff('minute',
             parseDateTimeBestEffortOrNull(concat(toString(t.schedule_date), ' ',
                 replaceAll(ifNull(t.schedule_time, ''), '.', ':'))),
             parseDateTimeBestEffortOrNull(concat(toString(t.truck_arrive_date), ' ',

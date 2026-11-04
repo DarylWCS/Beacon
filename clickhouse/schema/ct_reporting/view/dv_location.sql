@@ -16,7 +16,9 @@ WITH latest_snapshot AS (
     SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod
 ),
 slots_with_item AS (
-    SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, pick_slot
+    -- 2026-11-03 (CSNX-15279): item_pickslot.pick_slot can carry a trailing
+    -- space (769 rows), so trim both sides of the join
+    SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, trimRight(pick_slot) AS slot
     FROM ct_master.v_scwt_item_pickslot
 ),
 slots_with_pallet AS (
@@ -45,7 +47,7 @@ SELECT
     l.pick_positions             AS pick_positions,
     l.res_positions              AS reserve_positions,
     -- a LEFT JOIN miss gives '' in ClickHouse (join_use_nulls = 0), not NULL
-    toUInt8(i.pick_slot != '')              AS has_item_assigned,
+    toUInt8(i.slot != '')                   AS has_item_assigned,
     toUInt8(p.current_location != '')       AS has_pallet,
     1                            AS location_count,
     toDate(now())                AS as_at,
@@ -54,7 +56,7 @@ FROM ct_master.v_location AS l
 LEFT JOIN slots_with_item AS i
     ON  i.tenant_id = l.tenant_id AND i.cpy_cd = l.cpy_cd
     AND i.loc_facl  = l.loc_facl  AND i.loc_whse = l.loc_whse
-    AND i.pick_slot = l.location
+    AND i.slot      = trimRight(l.location)
 LEFT JOIN slots_with_pallet AS p
     ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
     AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse

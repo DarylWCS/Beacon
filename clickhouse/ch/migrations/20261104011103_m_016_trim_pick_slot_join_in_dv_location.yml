@@ -1,0 +1,194 @@
+version: "20261104011103"
+name: M-016 trim pick slot join in dv_location
+table: ct_reporting.dv_location
+development: &development
+  up: |
+    CREATE OR REPLACE VIEW ct_reporting.dv_location
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    WITH latest_snapshot AS (
+        SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod
+    ),
+    slots_with_item AS (
+        SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, trimRight(pick_slot) AS slot
+        FROM ct_master.v_scwt_item_pickslot
+    ),
+    slots_with_pallet AS (
+        SELECT DISTINCT tenant_id, cpy_cd, facl, whse, current_location
+        FROM ct_master.pallet_detail_eod FINAL
+        WHERE snapshot_date = (SELECT d FROM latest_snapshot)
+    )
+    SELECT
+        l.tenant_id                  AS tenant_id,
+        l.cpy_cd                     AS company_code,
+        l.loc_facl                   AS facility_code,
+        l.loc_whse                   AS warehouse_code,
+        l.location                   AS location_code,
+        l.location_type              AS location_type_code,
+        l.aisle                      AS aisle,
+        l.bay                        AS bay,
+        l.whse_sect                  AS section_code,
+        l.slot_type                  AS slot_type_code,
+        l.slot_stat                  AS slot_status_code,
+        l.slot_size                  AS slot_size_code,
+        l.access_area                AS access_area_code,
+        toUInt8(l.pick_positions > 0) AS is_pick_face,
+        toUInt8(l.res_positions  > 0) AS is_reserve,
+        l.pick_positions             AS pick_positions,
+        l.res_positions              AS reserve_positions,
+        toUInt8(i.slot != '')                   AS has_item_assigned,
+        toUInt8(p.current_location != '')       AS has_pallet,
+        1                            AS location_count,
+        toDate(now())                AS as_at,
+        (SELECT d FROM latest_snapshot) AS snapshot_date
+    FROM ct_master.v_location AS l
+    LEFT JOIN slots_with_item AS i
+        ON  i.tenant_id = l.tenant_id AND i.cpy_cd = l.cpy_cd
+        AND i.loc_facl  = l.loc_facl  AND i.loc_whse = l.loc_whse
+        AND i.slot      = trimRight(l.location)
+    LEFT JOIN slots_with_pallet AS p
+        ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
+        AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse
+        AND p.current_location = trimRight(l.location);
+  down: |
+    CREATE OR REPLACE VIEW ct_reporting.dv_location
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    WITH latest_snapshot AS (
+        SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod
+    ),
+    slots_with_item AS (
+        SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, pick_slot
+        FROM ct_master.v_scwt_item_pickslot
+    ),
+    slots_with_pallet AS (
+        SELECT DISTINCT tenant_id, cpy_cd, facl, whse, current_location
+        FROM ct_master.pallet_detail_eod FINAL
+        WHERE snapshot_date = (SELECT d FROM latest_snapshot)
+    )
+    SELECT
+        l.tenant_id                  AS tenant_id,
+        l.cpy_cd                     AS company_code,
+        l.loc_facl                   AS facility_code,
+        l.loc_whse                   AS warehouse_code,
+        l.location                   AS location_code,
+        l.location_type              AS location_type_code,
+        l.aisle                      AS aisle,
+        l.bay                        AS bay,
+        l.whse_sect                  AS section_code,
+        l.slot_type                  AS slot_type_code,
+        l.slot_stat                  AS slot_status_code,
+        l.slot_size                  AS slot_size_code,
+        l.access_area                AS access_area_code,
+        toUInt8(l.pick_positions > 0) AS is_pick_face,
+        toUInt8(l.res_positions  > 0) AS is_reserve,
+        l.pick_positions             AS pick_positions,
+        l.res_positions              AS reserve_positions,
+        toUInt8(i.pick_slot != '')              AS has_item_assigned,
+        toUInt8(p.current_location != '')       AS has_pallet,
+        1                            AS location_count,
+        toDate(now())                AS as_at,
+        (SELECT d FROM latest_snapshot) AS snapshot_date
+    FROM ct_master.v_location AS l
+    LEFT JOIN slots_with_item AS i
+        ON  i.tenant_id = l.tenant_id AND i.cpy_cd = l.cpy_cd
+        AND i.loc_facl  = l.loc_facl  AND i.loc_whse = l.loc_whse
+        AND i.pick_slot = l.location
+    LEFT JOIN slots_with_pallet AS p
+        ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
+        AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse
+        AND p.current_location = trimRight(l.location);
+test: *development
+production:
+  up: |
+    CREATE OR REPLACE VIEW ct_reporting.dv_location
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    WITH latest_snapshot AS (
+        SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod
+    ),
+    slots_with_item AS (
+        SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, trimRight(pick_slot) AS slot
+        FROM ct_master.v_scwt_item_pickslot
+    ),
+    slots_with_pallet AS (
+        SELECT DISTINCT tenant_id, cpy_cd, facl, whse, current_location
+        FROM ct_master.pallet_detail_eod FINAL
+        WHERE snapshot_date = (SELECT d FROM latest_snapshot)
+    )
+    SELECT
+        l.tenant_id                  AS tenant_id,
+        l.cpy_cd                     AS company_code,
+        l.loc_facl                   AS facility_code,
+        l.loc_whse                   AS warehouse_code,
+        l.location                   AS location_code,
+        l.location_type              AS location_type_code,
+        l.aisle                      AS aisle,
+        l.bay                        AS bay,
+        l.whse_sect                  AS section_code,
+        l.slot_type                  AS slot_type_code,
+        l.slot_stat                  AS slot_status_code,
+        l.slot_size                  AS slot_size_code,
+        l.access_area                AS access_area_code,
+        toUInt8(l.pick_positions > 0) AS is_pick_face,
+        toUInt8(l.res_positions  > 0) AS is_reserve,
+        l.pick_positions             AS pick_positions,
+        l.res_positions              AS reserve_positions,
+        toUInt8(i.slot != '')                   AS has_item_assigned,
+        toUInt8(p.current_location != '')       AS has_pallet,
+        1                            AS location_count,
+        toDate(now())                AS as_at,
+        (SELECT d FROM latest_snapshot) AS snapshot_date
+    FROM ct_master.v_location AS l
+    LEFT JOIN slots_with_item AS i
+        ON  i.tenant_id = l.tenant_id AND i.cpy_cd = l.cpy_cd
+        AND i.loc_facl  = l.loc_facl  AND i.loc_whse = l.loc_whse
+        AND i.slot      = trimRight(l.location)
+    LEFT JOIN slots_with_pallet AS p
+        ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
+        AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse
+        AND p.current_location = trimRight(l.location);
+  down: |
+    CREATE OR REPLACE VIEW ct_reporting.dv_location
+    DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
+    WITH latest_snapshot AS (
+        SELECT max(snapshot_date) AS d FROM ct_master.pallet_detail_eod
+    ),
+    slots_with_item AS (
+        SELECT DISTINCT tenant_id, cpy_cd, loc_facl, loc_whse, pick_slot
+        FROM ct_master.v_scwt_item_pickslot
+    ),
+    slots_with_pallet AS (
+        SELECT DISTINCT tenant_id, cpy_cd, facl, whse, current_location
+        FROM ct_master.pallet_detail_eod FINAL
+        WHERE snapshot_date = (SELECT d FROM latest_snapshot)
+    )
+    SELECT
+        l.tenant_id                  AS tenant_id,
+        l.cpy_cd                     AS company_code,
+        l.loc_facl                   AS facility_code,
+        l.loc_whse                   AS warehouse_code,
+        l.location                   AS location_code,
+        l.location_type              AS location_type_code,
+        l.aisle                      AS aisle,
+        l.bay                        AS bay,
+        l.whse_sect                  AS section_code,
+        l.slot_type                  AS slot_type_code,
+        l.slot_stat                  AS slot_status_code,
+        l.slot_size                  AS slot_size_code,
+        l.access_area                AS access_area_code,
+        toUInt8(l.pick_positions > 0) AS is_pick_face,
+        toUInt8(l.res_positions  > 0) AS is_reserve,
+        l.pick_positions             AS pick_positions,
+        l.res_positions              AS reserve_positions,
+        toUInt8(i.pick_slot != '')              AS has_item_assigned,
+        toUInt8(p.current_location != '')       AS has_pallet,
+        1                            AS location_count,
+        toDate(now())                AS as_at,
+        (SELECT d FROM latest_snapshot) AS snapshot_date
+    FROM ct_master.v_location AS l
+    LEFT JOIN slots_with_item AS i
+        ON  i.tenant_id = l.tenant_id AND i.cpy_cd = l.cpy_cd
+        AND i.loc_facl  = l.loc_facl  AND i.loc_whse = l.loc_whse
+        AND i.pick_slot = l.location
+    LEFT JOIN slots_with_pallet AS p
+        ON  p.tenant_id = l.tenant_id AND p.cpy_cd = l.cpy_cd
+        AND p.facl      = l.loc_facl  AND p.whse   = l.loc_whse
+        AND p.current_location = trimRight(l.location);

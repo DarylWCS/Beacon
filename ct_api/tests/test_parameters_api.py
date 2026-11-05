@@ -39,6 +39,7 @@ def test_values_are_normalised_by_kind():
     assert normalise("shift_end", "6:05") == ("06:05", 365.0)
     assert normalise("arrival_tolerance_min", " 30 ") == ("30", 30.0)
     assert normalise("receipt_variance_red_pct", "2.50") == ("2.5", 2.5)
+    assert normalise("receipt_turnaround_target_min", "480") == ("480", 480.0)
     for key, bad in [("shift_end", "25:00"), ("putaway_backlog_red", "1.5"),
                      ("receipt_variance_red_pct", "-1"), ("nope", "1")]:
         with pytest.raises(ParameterValueError):

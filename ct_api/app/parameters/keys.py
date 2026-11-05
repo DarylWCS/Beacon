@@ -34,6 +34,9 @@ KEYS: dict[str, ParameterKey] = {k.key: k for k in [
     ParameterKey("arrival_tolerance_min", "Arrival tolerance", "minutes", "min",
                  "A truck is on time when it arrives within this many minutes either side "
                  "of its booking (M-069)."),
+    ParameterKey("receipt_turnaround_target_min", "Receipt turnaround target", "minutes", "min",
+                 "A receipt is turned around on time when its last pallet is put away within "
+                 "this many minutes of the truck arriving (FRD C-003, M-070)."),
     ParameterKey("carrier_cutoff", "Carrier cut-off", "time", "time",
                  "The latest time a carrier's loads may leave. Set per carrier.", carrier=True),
     ParameterKey("putaway_backlog_amber", "Putaway backlog, amber", "count", "pallets",

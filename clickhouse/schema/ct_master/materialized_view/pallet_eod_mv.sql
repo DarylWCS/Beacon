@@ -2,6 +2,8 @@
 -- kind: materialized_view
 -- min_ch_version: 24.8
 -- source: clickhouse/snapshots/pallet_eod.sql
+-- Stock pallets only: inventory_type R (reserve) and P (pick). Shipping containers
+-- (type S, built by picking and packing) are work in progress and left out (Daryl, 5 Nov 2026).
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_eod_mv
 REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
@@ -28,4 +30,5 @@ AND h.facl = l.facl
 AND h.whse = l.whse
 AND h.pallet_seq = l.pallet_seq
 AND h._commitseq = l.cs
-WHERE h._op != 'D';
+WHERE h._op != 'D'
+  AND h.inventory_type IN ('R', 'P');

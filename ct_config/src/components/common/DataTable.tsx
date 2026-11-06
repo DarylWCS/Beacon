@@ -53,7 +53,7 @@ export function DataTable<T>({
         background: 'var(--c-bg-card)',
         borderRadius: 12,
         border: '1px solid var(--c-border)',
-        overflow: 'hidden',
+        overflowX: 'auto',
       }}
     >
       <table style={{ width: '100%', borderCollapse: 'collapse' }}>

@@ -31,6 +31,7 @@ from __future__ import annotations
 import asyncio
 import os
 import secrets
+import string
 from datetime import datetime, timezone
 from typing import Callable
 
@@ -54,7 +55,7 @@ from app.schema.snapshot import idempotent, ordered_objects, portable
 from app.schema.sqltext import scan, strip_comments
 
 BUILDER_USER = "ct_metric_builder"     # definer of every kv_ / kv__ view (app/metrics)
-STEPS = ("databases", "server", "objects", "tenant_readers", "migrations", "record", "smoke")
+STEPS = ("reference", "databases", "server", "objects", "tenant_readers", "migrations", "record", "smoke")
 
 
 def _now() -> datetime:
@@ -63,6 +64,15 @@ def _now() -> datetime:
 
 def _file_statements(text: str) -> list[str]:
     return scan(strip_comments(registry.statements_of(text))).statements
+
+
+def random_password() -> str:
+    """A password ClickHouse Cloud accepts: its policy wants an upper- and a lower-case
+    letter, a digit and a special character, and token_urlsafe only sometimes has a `-`
+    or `_` (a bootstrap of Cloud Dev was refused for test_analyst, 6 Nov 2026)."""
+    return (secrets.token_urlsafe(24) + secrets.choice(string.ascii_uppercase)
+            + secrets.choice(string.ascii_lowercase) + secrets.choice(string.digits)
+            + secrets.choice("!#%*+-_"))
 
 
 def user_statements(text: str) -> tuple[list[str], str | None]:
@@ -78,7 +88,7 @@ def user_statements(text: str) -> tuple[list[str], str | None]:
     note = None
     known = bool(value)
     if not value:
-        value = secrets.token_urlsafe(24)
+        value = random_password()
         note = f"{env or 'no password_env'} is not set: created with a random password"
     password = value.replace("'", "\\'")
     stmts = [s.replace("{password}", password) for s in _file_statements(text)]
@@ -91,8 +101,9 @@ def user_statements(text: str) -> tuple[list[str], str | None]:
 
 class Bootstrap:
     def __init__(self, db: AsyncSession, target: SchemaTarget, ch, params: dict, ref,
-                 say: Callable[[str], None] = lambda _: None):
+                 say: Callable[[str], None] = lambda _: None, ref_error: str | None = None):
         self.db, self.target, self.ch, self.params, self.ref, self.say = db, target, ch, params, ref, say
+        self.ref_error = ref_error
         self.status: dict[str, dict] = {}
         self.errors: list[str] = []
         self.notes: list[str] = []
@@ -119,10 +130,28 @@ class Bootstrap:
         events = (await self.db.execute(select(EventType).options(selectinload(EventType.fields)))).scalars().all()
         measures = (await self.db.execute(select(Accumulator))).scalars().all()
         metrics = (await self.db.execute(select(Metric))).scalars().all()
-        ref_live = {}
-        if self.ref is not None:
-            ref_live = {f"{d}.{n}": ddl for d, n, _e, ddl in await asyncio.to_thread(self.ref.query, TABLES_SQL)}
-        return ({f.id: f for f in feeds}, {e.id: e for e in events}, list(measures), list(metrics), ref_live)
+        return ({f.id: f for f in feeds}, {e.id: e for e in events}, list(measures), list(metrics))
+
+    async def _reference_tables(self) -> dict[str, str] | None:
+        """The reference server's table DDL, which the kv_, agg_ and service tables are
+        copied from, or None (the step says why). Without it those objects would be
+        skipped as 'without DDL' and the rest built anyway -- a bootstrap of Cloud Dev
+        did that on 6 Nov 2026 when the reference connection's password had changed --
+        so nothing is built until the reference can be read."""
+        if self.ref is None:
+            self._step("reference", False, "cannot reach the reference server"
+                       + (f" ({self.ref_error})" if self.ref_error else "")
+                       + ": the kv_, agg_ and service tables are copied from it; nothing was built")
+            return None
+        try:
+            rows = await asyncio.to_thread(self.ref.query, TABLES_SQL)
+        except Exception as e:  # noqa: BLE001
+            self._step("reference", False, f"cannot read the reference server ({str(e).splitlines()[0][:300]}): "
+                                           "the kv_, agg_ and service tables are copied from it; nothing was built")
+            return None
+        live = {f"{d}.{n}": ddl for d, n, _e, ddl in rows}
+        self._step("reference", True, f"{len(live)} tables and views read")
+        return live
 
     def _generated_sql(self, o: SchemaObject, feeds, events, measures, metrics, ref_live) -> list[str] | None:
         q = f"{o.database}.{o.name}"
@@ -160,7 +189,11 @@ class Bootstrap:
         await registry.sync(self.db)
         objects = (await self.db.execute(select(SchemaObject).where(SchemaObject.retired_at.is_(None)))).scalars().all()
         ordered = ordered_objects(list(objects))
-        feeds, events, measures, metrics, ref_live = await self._sources()
+        ref_live = await self._reference_tables()
+        if ref_live is None:
+            return {"ok": False, "steps": self.status, "errors": [self.status["reference"]["detail"]],
+                    "notes": [], "smoke": []}
+        feeds, events, measures, metrics = await self._sources()
 
         # 1 and 2: databases and server objects (ordered_objects puts them first).
         db_ok = True
@@ -271,9 +304,9 @@ class Bootstrap:
 
 
 async def bootstrap(db: AsyncSession, target: SchemaTarget, ch, params: dict, ref,
-                    say: Callable[[str], None] = lambda _: None) -> dict:
+                    say: Callable[[str], None] = lambda _: None, ref_error: str | None = None) -> dict:
     started = _now()
-    b = Bootstrap(db, target, ch, params, ref, say)
+    b = Bootstrap(db, target, ch, params, ref, say, ref_error)
     result = await b.run()
     target.bootstrap_status = {"ok": result["ok"], "steps": result["steps"], "at": _now().isoformat(),
                                "notes": result["notes"], "errors": result["errors"][:50],

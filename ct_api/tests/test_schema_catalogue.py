@@ -5,7 +5,7 @@ import pytest
 from app.models.ai_catalog import AiCatalogColumn, AiCatalogTable, AiGlossaryTerm
 from app.models.schema import SchemaObject
 from app.schema import catalogue
-from app.schema.bootstrap import user_statements
+from app.schema.bootstrap import Bootstrap, random_password, user_statements
 from app.schema.snapshot import idempotent
 
 H = {"X-CT-User": "Daryl"}
@@ -109,6 +109,38 @@ def test_user_password_from_env(monkeypatch):
     stmts, note = user_statements(text)
     assert "{password}" not in stmts[0] and "random password" in note
     assert len(stmts) == 1          # an existing user's unknown password is left alone
+
+
+def test_random_password_meets_the_cloud_policy():
+    for _ in range(500):
+        p = random_password()
+        assert any(c.isupper() for c in p) and any(c.islower() for c in p)
+        assert any(c.isdigit() for c in p) and any(c in "!#%*+-_" for c in p)
+        assert "'" not in p and "{" not in p and len(p) >= 32
+
+
+class _Ref:
+    def __init__(self, rows=None, error=None):
+        self.rows, self.error = rows, error
+
+    def query(self, _sql):
+        if self.error:
+            raise RuntimeError(self.error)
+        return self.rows
+
+
+async def test_bootstrap_stops_without_the_reference():
+    b = Bootstrap(None, None, None, {}, None, ref_error="Clickhouse-Cloud: Code: 194. Authentication failed")
+    assert await b._reference_tables() is None
+    assert not b.status["reference"]["ok"] and "Authentication failed" in b.status["reference"]["detail"]
+
+    b = Bootstrap(None, None, None, {}, _Ref(error="Code: 210. Connection refused\nmore"))
+    assert await b._reference_tables() is None
+    assert "Connection refused" in b.status["reference"]["detail"] and "more" not in b.status["reference"]["detail"]
+
+    b = Bootstrap(None, None, None, {}, _Ref(rows=[("ct_metric", "agg_x", "MergeTree", "CREATE TABLE ct_metric.agg_x")]))
+    assert await b._reference_tables() == {"ct_metric.agg_x": "CREATE TABLE ct_metric.agg_x"}
+    assert b.status["reference"]["ok"]
 
 
 @pytest.mark.parametrize("sql,want", [

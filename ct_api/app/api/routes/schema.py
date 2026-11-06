@@ -883,10 +883,20 @@ async def bootstrap_target(target_id: str, stream: bool = False, force: bool = F
         async with session_factory() as s:
             tt = await s.get(SchemaTarget, target_id)
             ch = await client_factory(s, tt)
-            _ref, ref_ch = await _reference(s, client_factory)
-            if _ref is not None and _ref.id == tt.id:
+            # Not _reference(): it swallows why the reference cannot be reached, and
+            # bootstrap refuses to run without it, so it says why.
+            ref = (await s.execute(select(SchemaTarget).where(SchemaTarget.is_reference.is_(True)))).scalars().first()
+            ref_ch, ref_error = None, None
+            if ref is None:
+                ref_error = "no target is marked as the reference"
+            elif ref.id == tt.id:
                 ref_ch = ch
-            return await bs.bootstrap(s, tt, ch, await params_factory(s, tt), ref_ch, say)
+            else:
+                try:
+                    ref_ch = await client_factory(s, ref)
+                except Exception as e:  # noqa: BLE001
+                    ref_error = f"{ref.name}: {str(e).splitlines()[0][:300]}"
+            return await bs.bootstrap(s, tt, ch, await params_factory(s, tt), ref_ch, say, ref_error)
     streamed = _maybe_stream(stream, work)
     if streamed is not None:
         return streamed

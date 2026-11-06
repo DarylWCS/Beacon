@@ -47,8 +47,12 @@ FILE_COMPARABLE = {"table", "view", "materialized_view", "dictionary"}
 # Live kinds that can be "extra". Server objects are only ever looked up by name.
 EXTRA_KINDS = {"database", "table", "view", "materialized_view", "dictionary", "row_policy"}
 
+# The column list ClickHouse adds to a view, or after a materialised view's TO target.
+# formatQuery puts a REFRESH clause on its own line (and the TO target at its end), so
+# REFRESH may follow a newline (pallet_eod_mv and agg_putaway_by_receipt_mv never
+# matched their files until 6 Nov 2026).
 _VIEW_COLUMNS = re.compile(
-    r"^(CREATE (?:MATERIALIZED )?VIEW \S+(?: REFRESH [^\n]*)?(?: TO \S+)?)\n\(\n.*?\n\)\n", re.S)
+    r"^(CREATE (?:MATERIALIZED )?VIEW \S+(?:\s+REFRESH [^\n]*)?(?: TO \S+)?)\n\(\n.*?\n\)\n", re.S)
 _OR_REPLACE = re.compile(r"\bCREATE\s+OR\s+REPLACE\b", re.I)
 _IF_NOT_EXISTS = re.compile(r"\bIF\s+NOT\s+EXISTS\s+", re.I)
 

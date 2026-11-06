@@ -3,12 +3,73 @@
 -- source: clickhouse/snapshots/pallet_eod.sql
 
 CREATE TABLE IF NOT EXISTS ct_master.pallet_eod
+(
+    snapshot_date       Date,
+    tenant_id           UInt16,
+    cpy_cd              String,
+    facl                String,
+    whse                String,
+    pallet_id           Int64,
+    item_owner          String,
+    container_type      String,
+    inventory_stat      String,
+    inventory_type      String,
+    curr_location       String,
+    current_task        Int32,
+    customer_code       String,
+    ship_date           Date,
+    ship_route          String,
+    ship_stop           String,
+    pallet_weight       Decimal(18, 4),
+    pallet_cube         Decimal(18, 4),
+    pallet_lines        Int32,
+    pallet_cases        Int32,
+    default_reason      String,
+    exception_code      String,
+    vendor_pid          Int64,
+    container_id        Int64,
+    whse_sect           String,
+    check_employee      String,
+    load_point          String,
+    pallet_position     String,
+    maint_date          Date,
+    maint_time          String,
+    maint_user          String,
+    maint_tran          String,
+    pallet_size         String,
+    being_received      String,
+    pallet_height       Int32,
+    update_serial       Int64,
+    pallet_seq          Int64,
+    except_id_1         Int64,
+    except_id_2         Int64,
+    to_trader_type      String,
+    maint_program       String,
+    ship_cycle          String,
+    verification_reqd   String,
+    verification_done   String,
+    verified_by         String,
+    picked_by           String,
+    pick_seqn_type      String,
+    staging_location    String,
+    voice_cntr_chk_code String,
+    transaction_id      Int64,
+    dnote_number        Int64,
+    via_trader_type     String,
+    via_trader_code     String,
+    height_override     String,
+    parcel_tracking     String,
+    parcel_tracking_num Int32,
+    parcel_type         String,
+    start_cust_pick_seq Int32,
+    start_cust_location String,
+    damaged_qty         Int32,
+    hold_desc           String,
+    hold_reason         String,
+    hold_user           String
+)
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(snapshot_date)
 ORDER BY (tenant_id, snapshot_date, cpy_cd, facl, whse, pallet_seq)
 TTL snapshot_date + INTERVAL 3 YEAR
-COMMENT 'Pallets at the end of each day (Johannesburg), from vh_scwt_pallet by _commit_ts. One row per pallet per day; read with FINAL.'
-AS
-SELECT toDate('1970-01-01') AS snapshot_date, *
-FROM ct_master.v_scwt_pallet
-WHERE 0;
+COMMENT 'Pallets at the end of each day (Johannesburg), from vh_scwt_pallet by _commit_ts. One row per pallet per day; read with FINAL.';

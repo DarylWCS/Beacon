@@ -321,6 +321,9 @@ def test_refresh_tmp_tables_are_not_read():
     that caught one reported it as extra (Cloud, 21 Oct 2026)."""
     assert "NOT startsWith(name, '.tmp')" in introspect.TABLES_SQL
     assert "NOT startsWith(name, '.inner')" in introspect.TABLES_SQL
+    # ...nor asked for a tenant policy: the invariant flagged two on Cloud, 6 Nov 2026.
+    inv = {i.name: i for i in check.load_invariants(REPO_CLICKHOUSE)}
+    assert "NOT startsWith(t.name, '.tmp')" in inv["tenant_table_without_policy"].sql
 
 
 @pytest.mark.parametrize("live,want", [

@@ -95,8 +95,6 @@ development: &development
     ALTER TABLE ct_master.scwt_shift_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_cas_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_exc_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_hdr_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_lin_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_detail_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_sl_aisle_raw MODIFY SETTING ttl_only_drop_parts = 1;
@@ -152,8 +150,6 @@ development: &development
     ALTER TABLE ct_master.scwt_sl_aisle_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_shipped_pallet_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_shipped_pallet_detail_raw RESET SETTING ttl_only_drop_parts;
-    ALTER TABLE ct_master.scwt_ship_lin_raw RESET SETTING ttl_only_drop_parts;
-    ALTER TABLE ct_master.scwt_ship_hdr_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_ship_exc_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_ship_cas_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_shift_raw RESET SETTING ttl_only_drop_parts;
@@ -340,8 +336,6 @@ test:
     ALTER TABLE ct_master.scwt_shift_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_cas_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_exc_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_hdr_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_lin_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_detail_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_sl_aisle_raw MODIFY SETTING ttl_only_drop_parts = 1;
@@ -397,8 +391,6 @@ test:
     ALTER TABLE ct_master.scwt_sl_aisle_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_detail_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_lin_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_hdr_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_exc_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_cas_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shift_raw MODIFY SETTING ttl_only_drop_parts = 1;
@@ -585,8 +577,6 @@ production:
     ALTER TABLE ct_master.scwt_shift_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_cas_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_ship_exc_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_hdr_raw MODIFY SETTING ttl_only_drop_parts = 1;
-    ALTER TABLE ct_master.scwt_ship_lin_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_detail_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_shipped_pallet_raw MODIFY SETTING ttl_only_drop_parts = 1;
     ALTER TABLE ct_master.scwt_sl_aisle_raw MODIFY SETTING ttl_only_drop_parts = 1;
@@ -642,8 +632,6 @@ production:
     ALTER TABLE ct_master.scwt_sl_aisle_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_shipped_pallet_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_shipped_pallet_detail_raw RESET SETTING ttl_only_drop_parts;
-    ALTER TABLE ct_master.scwt_ship_lin_raw RESET SETTING ttl_only_drop_parts;
-    ALTER TABLE ct_master.scwt_ship_hdr_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_ship_exc_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_ship_cas_raw RESET SETTING ttl_only_drop_parts;
     ALTER TABLE ct_master.scwt_shift_raw RESET SETTING ttl_only_drop_parts;

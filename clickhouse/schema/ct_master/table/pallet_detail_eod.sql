@@ -3,12 +3,72 @@
 -- source: clickhouse/snapshots/pallet_eod.sql
 
 CREATE TABLE IF NOT EXISTS ct_master.pallet_detail_eod
+(
+    snapshot_date           Date,
+    tenant_id               UInt16,
+    cpy_cd                  String,
+    facl                    String,
+    whse                    String,
+    pld_seq                 Int32,
+    item_code               String,
+    item_pack_code          String,
+    pallet_qty              Int32,
+    pallet_avail_qty        Int32,
+    rotation_date           Date,
+    sell_by_date            Date,
+    man_date                Date,
+    lot_code                String,
+    pallet_weight           Decimal(18, 4),
+    vendor_code             String,
+    release_cycle           String,
+    release_wave            String,
+    pick_release            Int32,
+    customer_order          Int32,
+    release_bseq            Int32,
+    assignment              Int32,
+    pr                      Int32,
+    pr_ref                  String,
+    create_tran             String,
+    create_user             String,
+    create_time             String,
+    create_date             Date,
+    maint_date              Date,
+    maint_time              String,
+    maint_user              String,
+    maint_tran              String,
+    pick_employee           String,
+    perr_stat               String,
+    item_owner              String,
+    item_facl               String,
+    item_whse               String,
+    current_location        String,
+    date_received           Date,
+    pallet_qty_ru           Int32,
+    pallet_avl_qty_ru       Int32,
+    inventory_stat          String,
+    inventory_type          String,
+    pallet_position         String,
+    ti                      Int32,
+    hi                      Int32,
+    update_serial           Int64,
+    pallet_seq              Int64,
+    maint_program           String,
+    to_trader_type          String,
+    to_trader_code          String,
+    pbl_pick_pending        Int32,
+    pr_line                 Int32,
+    plan_shipment           Int32,
+    plan_ship_lin           Int32,
+    full_palt_pick_qty      Int32,
+    intf_complete           Nullable(String),
+    arrival_date            Date,
+    arrival_time            String,
+    cust_pick_seq           Int32,
+    cust_location           String,
+    replenishment_timestamp DateTime64(3, 'UTC')
+)
 ENGINE = ReplacingMergeTree
 PARTITION BY toYYYYMM(snapshot_date)
 ORDER BY (tenant_id, snapshot_date, cpy_cd, facl, whse, pld_seq, pallet_seq)
 TTL snapshot_date + INTERVAL 3 YEAR
-COMMENT 'Pallet lines at the end of each day (Johannesburg), from vh_scwt_pallet_detail by _commit_ts. One row per line per day; read with FINAL.'
-AS
-SELECT toDate('1970-01-01') AS snapshot_date, *
-FROM ct_master.v_scwt_pallet_detail
-WHERE 0;
+COMMENT 'Pallet lines at the end of each day (Johannesburg), from vh_scwt_pallet_detail by _commit_ts. One row per line per day; read with FINAL.';

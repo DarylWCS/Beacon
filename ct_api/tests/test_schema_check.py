@@ -323,6 +323,22 @@ def test_refresh_tmp_tables_are_not_read():
     assert "NOT startsWith(name, '.inner')" in introspect.TABLES_SQL
 
 
+@pytest.mark.parametrize("live,want", [
+    # formatQuery's layout of a refreshable MV: REFRESH on its own line, TO at its end
+    ("CREATE MATERIALIZED VIEW m.v\nREFRESH EVERY 1 HOUR SETTINGS refresh_retries = 3 TO m.t\n"
+     "(\n    `a` UInt8,\n    `b` String\n)\nDEFINER = default SQL SECURITY DEFINER\nAS SELECT 1",
+     "CREATE MATERIALIZED VIEW m.v\nREFRESH EVERY 1 HOUR SETTINGS refresh_retries = 3 TO m.t\n"
+     "DEFINER = default SQL SECURITY DEFINER\nAS SELECT 1"),
+    ("CREATE MATERIALIZED VIEW m.v TO m.t\n(\n    `a` UInt8\n)\nAS SELECT 1",
+     "CREATE MATERIALIZED VIEW m.v TO m.t\nAS SELECT 1"),
+    ("CREATE VIEW m.v\n(\n    `a` UInt8\n)\nAS SELECT 1", "CREATE VIEW m.v\nAS SELECT 1"),
+])
+def test_view_column_list_is_taken_off(live, want):
+    """pallet_eod_mv and agg_putaway_by_receipt_mv never matched their files: the pattern
+    wanted REFRESH on the CREATE line (6 Nov 2026)."""
+    assert check._VIEW_COLUMNS.sub(r"\1\n", live) == want
+
+
 def test_repo_hand_files_name_themselves():
     objs = registry.hand_objects(REPO_CLICKHOUSE)
     assert len(objs) >= 70

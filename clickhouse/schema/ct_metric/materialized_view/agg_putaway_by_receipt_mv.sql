@@ -4,6 +4,7 @@
 CREATE MATERIALIZED VIEW IF NOT EXISTS ct_metric.agg_putaway_by_receipt_mv
 REFRESH EVERY 1 HOUR RANDOMIZE FOR 5 MINUTE SETTINGS refresh_retries = 3
 TO ct_metric.agg_putaway_by_receipt
+DEFINER = CURRENT_USER SQL SECURITY DEFINER
 AS
 SELECT
     tenant_id,

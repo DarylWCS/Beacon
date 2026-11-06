@@ -8,6 +8,7 @@
 CREATE MATERIALIZED VIEW IF NOT EXISTS ct_master.pallet_detail_eod_mv
 REFRESH EVERY 1 DAY OFFSET 22 HOUR 30 MINUTE SETTINGS refresh_retries = 3
 APPEND TO ct_master.pallet_detail_eod
+DEFINER = CURRENT_USER SQL SECURITY DEFINER
 AS
 WITH
     greatest((SELECT max(snapshot_date) FROM ct_master.pallet_detail_eod) + 1,

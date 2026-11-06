@@ -71,6 +71,7 @@ FROM system.tables AS t
 INNER JOIN system.columns AS c ON c.database = t.database AND c.table = t.name
 WHERE t.database IN ('ct_master', 'ct_metric', 'ct_events', 'ct_plan') AND c.name = 'tenant_id'
   AND t.engine NOT IN ('View', 'MaterializedView', 'Dictionary')
+  AND NOT startsWith(t.name, '.tmp')
   AND (t.database, t.name) NOT IN
       (SELECT database, `table` FROM system.row_policies WHERE short_name = 'tenant_scope')
 ORDER BY object

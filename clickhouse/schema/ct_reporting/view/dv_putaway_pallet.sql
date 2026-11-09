@@ -11,12 +11,17 @@
 -- put_away_ts = completion time of the last completed task in the chain.
 -- employee_code = who completed that last task; putaway_employee_code = who did the P task.
 -- Task actual minutes are not used: drivers move several pallets at once (Daryl, 5 Nov 2026).
+-- 9 Nov 2026 (Inbound dashboard by to area): added final_task_id, final_to_area, final_to_location
+-- (the last non-deleted task in the chain; the P task's own to_area is the P&D area, the last
+-- task's to_area is the storage area), door_minutes (P task created to P task completed =
+-- time the pallet sat on the door) and is_on_door (P task not yet completed, so the pallet is still on the door).
 CREATE OR REPLACE VIEW ct_reporting.dv_putaway_pallet
 DEFINER = default SQL SECURITY DEFINER AS
 WITH RECURSIVE
 chain AS (
     SELECT tenant_id, cpy_cd, task_facl, task_id AS root_task_id, task_id, task_status, employee_code,
            total_std_time,
+           trim(to_area) AS to_area, to_location,
            parseDateTimeBestEffortOrNull(concat(toString(complete_date), ' ', replaceAll(complete_time, '.', ':'))) AS done_ts,
            toUInt8(complete_date > toDate('1980-01-01') AND complete_date < toDate('2100-01-01')) AS has_done,
            toUInt32(1) AS lvl
@@ -25,6 +30,7 @@ chain AS (
     UNION ALL
     SELECT c.tenant_id, c.cpy_cd, c.task_facl, chain.root_task_id, c.task_id, c.task_status, c.employee_code,
            c.total_std_time,
+           trim(c.to_area), c.to_location,
            parseDateTimeBestEffortOrNull(concat(toString(c.complete_date), ' ', replaceAll(c.complete_time, '.', ':'))),
            toUInt8(c.complete_date > toDate('1980-01-01') AND c.complete_date < toDate('2100-01-01')),
            chain.lvl + 1
@@ -42,6 +48,9 @@ ch AS (
            countIf(task_status != 'D' AND NOT (task_status = 'C' AND has_done = 1)) AS open_tasks,
            maxIf(done_ts, task_status = 'C' AND has_done = 1) AS last_done_ts,
            argMaxIf(employee_code, tuple(lvl, done_ts), task_status = 'C' AND has_done = 1) AS final_employee_code,
+           argMaxIf(task_id, tuple(lvl, task_id), task_status != 'D') AS final_task_id,
+           argMaxIf(to_area, tuple(lvl, task_id), task_status != 'D') AS final_to_area,
+           argMaxIf(to_location, tuple(lvl, task_id), task_status != 'D') AS final_to_location,
            sumIf(total_std_time, task_status != 'D') AS std_minutes
     FROM chain
     GROUP BY tenant_id, cpy_cd, task_facl, root_task_id
@@ -84,7 +93,16 @@ SELECT
        AND ch.last_done_ts >= h.h_arrived_ts,
        dateDiff('minute', h.h_arrived_ts, ch.last_done_ts), NULL) AS dock_to_stock_minutes,
     ch.std_minutes AS std_minutes,
-    toUInt8(1) AS pallet_count
+    toUInt8(1) AS pallet_count,
+    ch.final_task_id AS final_task_id,
+    ch.final_to_area AS final_to_area,
+    ch.final_to_location AS final_to_location,
+    if(p.complete_date > toDate('1980-01-01') AND p.complete_date < toDate('2100-01-01'),
+       greatest(dateDiff('minute',
+                parseDateTimeBestEffortOrNull(concat(toString(p.create_date), ' ', replaceAll(p.create_time, '.', ':'))),
+                parseDateTimeBestEffortOrNull(concat(toString(p.complete_date), ' ', replaceAll(p.complete_time, '.', ':')))), 0),
+       NULL) AS door_minutes,
+    toUInt8(NOT (p.complete_date > toDate('1980-01-01') AND p.complete_date < toDate('2100-01-01'))) AS is_on_door
 FROM ct_master.v_scwt_task AS p
 INNER JOIN ch
     ON  ch.tenant_id = p.tenant_id

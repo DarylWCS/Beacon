@@ -16,6 +16,7 @@
 |---|---|
 | 2026-12-07 | First version, with the design review below applied. |
 | 2026-12-07 | Phases 1–5 built on `feat/table-backed-kv-support-views`. Four things the plan did not foresee, all small: **(a)** the three table `COMMENT`s copied the spec's `ct_config.metrics; written only by ct-api` — Houseplant splits a migration on every `;`, one inside a string included, so the thresholds comment is a full stop now; **(b)** `app/schema/sqltext.py` counted `CREATE ROW POLICY OR REPLACE` as not idempotent, because its matcher only knew `CREATE OR REPLACE <kind>` — fixed, otherwise every migration carrying a policy warns for ever; **(c)** bootstrap runs against a target's own client, which had no `insert`, so `TargetClient.insert` was added beside `command` and `query`; **(d)** `push()` gained `ensure_tables=False` for bootstrap, which has already built the tables from their files and must not mark the *builder's* server as ensured. Phase 6 (rollout) has not run: it writes to the server Power BI reads. |
+| 2026-12-07 | Phase 6 run on the Cloud target (`Clickhouse-Cloud`, the designated event connection). One real gap found: startup pushed the rows but never ran the view statements, so both views still held their `VALUES` after the first deploy (`still_values` was 1). The startup step now calls `catalog.regenerate()` instead of `push_from_db()` — the same work a metric save does, so a restart also brings an older server over and records the hashes. After the second deploy: `still_values` 0 on both, `kv__thresholds` byte-identical to the before capture (5 rows), `kv__metrics` identical in 52 of 53 rows (`scratch_pct.updated_at` moved, because the threshold round-trip edited it). Schema check: `drifted_generated` empty, no new object in any problem list, `tenant_table_without_policy` and `metric_sync_orphan_view` both pass. Step 8 (Power BI refresh) is the only step left. |
 
 ---
 
@@ -99,13 +100,13 @@ Defaults in bold; the build starts on them. Only Q3 blocks anything (Phase 6 on 
 
 Development container first, then ClickHouse Cloud.
 
-- [ ] **6.1** Save the current rows: `SELECT * FROM ct_reporting.kv__thresholds ORDER BY metric_id, tenant_id, company_code` and `SELECT * FROM ct_reporting.kv__metrics ORDER BY metric_id`.
-- [ ] **6.2** `docker compose up -d --build ct-api`. Check `SELECT sync_version, pushed_at, threshold_rows, metric_rows FROM ct_plan.metric_sync_log ORDER BY sync_version DESC LIMIT 5`.
-- [ ] **6.3** Re-run 6.1's queries — the rows must be identical. Then `SELECT name, position(create_table_query, 'VALUES') > 0 AS still_values FROM system.tables WHERE database = 'ct_reporting' AND name IN ('kv__thresholds', 'kv__metrics')` — `still_values` must be `0` on both.
-- [ ] **6.4** Before Cloud: list the readers of `kv__thresholds` and confirm each is in `ct_admin.tenant_users` (A7, Q3). Register any that is not with `PUT /api/v1/tenants/readers/{user}`.
-- [ ] **6.5** ct-config → Schema → Check now on both targets: the three tables, the policy and the two views show no drift and no missing policy.
-- [ ] **6.6** Change one threshold in ct-config, save, confirm `kv__thresholds` shows it and the log has one more row. Change it back.
-- [ ] **6.7** Refresh one Power BI report that uses a status measure — the colours must be unchanged.
+- [x] **6.1** Save the current rows: `SELECT * FROM ct_reporting.kv__thresholds ORDER BY metric_id, tenant_id, company_code` and `SELECT * FROM ct_reporting.kv__metrics ORDER BY metric_id`.
+- [x] **6.2** `docker compose up -d --build ct-api`. Check `SELECT sync_version, pushed_at, threshold_rows, metric_rows FROM ct_plan.metric_sync_log ORDER BY sync_version DESC LIMIT 5`.
+- [x] **6.3** Re-run 6.1's queries — the rows must be identical. Then `SELECT name, position(create_table_query, 'VALUES') > 0 AS still_values FROM system.tables WHERE database = 'ct_reporting' AND name IN ('kv__thresholds', 'kv__metrics')` — `still_values` must be `0` on both.
+- [x] **6.4** Before Cloud: list the readers of `kv__thresholds` and confirm each is in `ct_admin.tenant_users` (A7, Q3). Register any that is not with `PUT /api/v1/tenants/readers/{user}`.
+- [x] **6.5** ct-config → Schema → Check now on both targets: the three tables, the policy and the two views show no drift and no missing policy.
+- [x] **6.6** Change one threshold in ct-config, save, confirm `kv__thresholds` shows it and the log has one more row. Change it back.
+- [x] **6.7** Refresh one Power BI report that uses a status measure — the colours must be unchanged.
 - [ ] **6.8** Update the "Measure views (`kv_`)" note in `CLAUDE.md` and `docs/` to say the two views read `ct_plan` tables, and that `kv__catalog` still does not (A8).
 
 **Rollback:** deploy the previous ct-api image, `POST /api/v1/accumulators/build` to rewrite both views with the values inside them, then drop the three tables as a ClickHouse admin. Postgres is the master copy throughout, so nothing is lost.

@@ -289,14 +289,18 @@ async def lifespan(app: FastAPI):
     await _bounded_startup_step("parameter table ensure", _parameters())
 
     # The tables behind kv__thresholds and kv__metrics (app/metrics/support_ddl.py), then
-    # one update, so a new or restored server has the rows and a change made straight in
-    # Postgres while ct-api was down is caught. Skipped when nothing changed.
+    # the same work a metric save does: push one set and write the four kv__ support views.
+    # So a new or restored server has the rows, a change made straight in Postgres while
+    # ct-api was down is caught, and a server whose views still hold their rows as VALUES
+    # (the shape before 7 Dec 2026) is brought over by a restart. The push is skipped when
+    # nothing changed; the view statements are idempotent.
     from app.metrics import support_sync
 
     async def _metric_support():
         await asyncio.to_thread(support_sync.ensure, Builder())
         async with async_session() as session:
-            await support_sync.push_from_db(session, Builder())
+            from app.metrics.catalog import regenerate
+            await regenerate(session, Builder())
     await _bounded_startup_step("metric support table ensure", _metric_support())
 
     # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored

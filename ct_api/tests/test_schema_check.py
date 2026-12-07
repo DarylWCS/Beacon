@@ -355,10 +355,34 @@ def test_repo_hand_files_name_themselves():
 def test_plan_table_files_match_ct_api_ddl():
     """ct-api still ensures the ct_plan tables at startup; its DDL and the files must agree."""
     from app.budgets import ddl as budget_ddl
+    from app.metrics import support_ddl
     from app.parameters import ddl as parameter_ddl
-    for name, module in (("budget_values", budget_ddl), ("parameter_values", parameter_ddl)):
+    wanted = {"budget_values": budget_ddl.TABLE_DDL, "parameter_values": parameter_ddl.TABLE_DDL,
+              "metric_thresholds": support_ddl.THRESHOLDS_DDL,
+              "metric_definitions": support_ddl.DEFINITIONS_DDL,
+              "metric_sync_log": support_ddl.LOG_DDL}
+    for name, ddl_text in wanted.items():
         text = registry.read_hand_file(f"clickhouse/schema/ct_plan/table/{name}.sql", REPO_CLICKHOUSE)
-        assert registry.statements_of(text).rstrip(";") == module.TABLE_DDL.strip().rstrip(";")
+        assert registry.statements_of(text).rstrip(";") == ddl_text.strip().rstrip(";"), name
+
+
+def test_metric_support_tables_carry_no_semicolon_in_a_comment():
+    """Houseplant splits a migration on every `;`, one inside a string included
+    (clickhouse/ch/README.md), and these three statements go into one migration."""
+    from app.metrics import support_ddl
+    for sql in support_ddl.ensure_statements():
+        assert ";" not in sql, sql[:80]
+
+
+def test_only_the_thresholds_table_is_policed_in_ct_plan():
+    """metric_definitions and metric_sync_log hold no tenant's data, so no policy is
+    wanted on them; metric_thresholds does, and keeps tenant_id 0 visible to everyone."""
+    from app.metrics.ddl import build_tenant_policy_ddl
+    assert ("ct_plan", "metric_definitions") in registry.UNTENANTED_TABLES
+    assert ("ct_plan", "metric_sync_log") in registry.UNTENANTED_TABLES
+    assert ("ct_plan", "metric_thresholds") not in registry.UNTENANTED_TABLES
+    assert "OR tenant_id = 0 OR" in build_tenant_policy_ddl("ct_plan.metric_thresholds")
+    assert "OR tenant_id = 0 OR" not in build_tenant_policy_ddl("ct_plan.budget_values")
 
 
 async def test_hash_of_an_older_format_is_a_new_baseline(root, db_session):

@@ -98,3 +98,12 @@ FROM system.view_refreshes
 WHERE exception != ''
 ORDER BY object
 ;
+
+-- name: metric_sync_orphan_view
+-- says: kv__thresholds or kv__metrics still carries its rows as VALUES instead of reading the ct_plan tables; redeploy ct-api, or POST /api/v1/accumulators/build
+SELECT concat(database, '.', name) AS object, 'the definition still holds VALUES' AS problem
+FROM system.tables
+WHERE database = 'ct_reporting' AND name IN ('kv__thresholds', 'kv__metrics')
+  AND position(create_table_query, 'VALUES') > 0
+ORDER BY object
+;

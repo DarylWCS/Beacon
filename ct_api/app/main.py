@@ -288,6 +288,17 @@ async def lifespan(app: FastAPI):
             await parameter_sync.resync(session, Builder())
     await _bounded_startup_step("parameter table ensure", _parameters())
 
+    # The tables behind kv__thresholds and kv__metrics (app/metrics/support_ddl.py), then
+    # one update, so a new or restored server has the rows and a change made straight in
+    # Postgres while ct-api was down is caught. Skipped when nothing changed.
+    from app.metrics import support_sync
+
+    async def _metric_support():
+        await asyncio.to_thread(support_sync.ensure, Builder())
+        async with async_session() as session:
+            await support_sync.push_from_db(session, Builder())
+    await _bounded_startup_step("metric support table ensure", _metric_support())
+
     # Rewrite ct_admin.tenant_users from the reader registry, so a new or restored
     # ClickHouse server gets the mapping without waiting for the next change. After the
     # event connection is resolved: that is the server the policies live on.
@@ -327,11 +338,17 @@ async def lifespan(app: FastAPI):
     await _bounded_startup_step("schema registry sync", _schema_registry())
     schema_nightly = (asyncio.create_task(schema_check.nightly_loop(async_session, schema_client_for))
                       if schema_check.RUN_AT else None)
+    # Is ClickHouse still the set ct_config would write (app/metrics/support_sync.py)?
+    # Same clock as the schema check, and the same switch turns it off.
+    metric_sync_nightly = (asyncio.create_task(support_sync.nightly_loop(async_session, Builder))
+                           if schema_check.RUN_AT else None)
     yield
     if nightly:
         nightly.cancel()
     if schema_nightly:
         schema_nightly.cancel()
+    if metric_sync_nightly:
+        metric_sync_nightly.cancel()
     await engine.dispose()
     await close_connector()
 

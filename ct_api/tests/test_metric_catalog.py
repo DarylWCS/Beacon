@@ -83,13 +83,30 @@ def test_metric_rows_copy_the_definition():
     assert orphan[4:6] == ("gone", "")                            # names a measure that does not exist
 
 
-def test_metrics_sql_is_a_values_view():
+def test_metrics_and_thresholds_views_read_their_tables():
+    """Since 7 Dec 2026 both definitions are fixed: the rows are in ct_plan, not in the
+    view. The same text whatever the metrics are, so the schema manager's hash is stable."""
     sql = catalog.build_metrics_sql([Metric(id="m", display_name="M", formula="a", unit="")], [acc(id="a")])
     assert sql.startswith("CREATE OR REPLACE VIEW ct_reporting.kv__metrics\nDEFINER = CURRENT_USER")
-    assert "metric_id String, display_name String, description String, formula String" in sql
-    empty = catalog.build_metrics_sql([], [])
-    assert empty.endswith("WHERE 0") and "compare_last_year UInt8" in empty
-    assert ", 0, '', '', 0, NULL, NULL, NULL)" in empty           # UInt8 and Int64 placeholders are 0
+    assert "VALUES" not in sql
+    assert "FROM ct_plan.metric_definitions" in sql
+    assert "WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log)" in sql
+    assert catalog.build_metrics_sql([], []) == sql
+
+    th = catalog.build_thresholds_sql([Metric(id="m", display_name="M", formula="a")])
+    assert "VALUES" not in th and "FROM ct_plan.metric_thresholds" in th
+    assert catalog.build_thresholds_sql([]) == th
+
+
+def test_the_views_select_exactly_their_table_columns():
+    """The columns Power BI, the DAX export and ct-odata already know, in order."""
+    from app.metrics import support_ddl
+    for sql, columns in ((catalog.build_thresholds_sql(), support_ddl.THRESHOLD_COLUMNS),
+                         (catalog.build_metrics_sql(), support_ddl.METRIC_COLUMNS)):
+        selected = sql.split("SELECT ", 1)[1].split("\nFROM ")[0]
+        assert [c.strip() for c in selected.split(",")] == [name for name, _ in columns]
+    assert [n for n, _ in support_ddl.THRESHOLD_COLUMNS][:5] == [
+        "metric_id", "tenant_id", "company_code", "warehouse_key", "effective_from"]
 
 
 def test_threshold_rows_are_parsed():

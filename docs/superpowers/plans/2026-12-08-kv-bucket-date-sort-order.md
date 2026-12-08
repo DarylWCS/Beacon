@@ -1,0 +1,105 @@
+# `bucket_date` computed from `bucket` in `kv_` views — Implementation Plan
+
+**Goal:** a filter on `bucket_date` in a `ct_reporting.kv_<id>` view uses the sorting key of the pre-aggregated table behind it. The view returns `toDate(bucket) AS bucket_date` instead of reading the stored `bucket_date` column, which is not in the `ORDER BY`. Measured on ClickHouse Cloud on 8 December 2026: the same one-day query on `agg_pick_units_picked` reads 16,384 rows instead of 659,357 and returns the same answer.
+
+**Architecture:** no new objects, no data movement. One statement in one generator (`ct_api/app/metrics/ddl.py`, `build_preagg_ddl`), then a rebuild of every measure through `POST /api/v1/accumulators/build`, which re-runs `CREATE OR REPLACE VIEW` for each `kv_` view and nothing else. The `agg_` tables, their refreshable materialized views, the stored `bucket_date` column, the row policies and every column name, order and type stay exactly as they are.
+
+**Tech stack:** Python 3.12 / FastAPI / pytest (ct-api), ClickHouse 26.x (MergeTree, `SQL SECURITY DEFINER` views).
+
+**Spec:** the Claude doc *Change: make the bucket_date filter use the sort order in kv_ views* (8 Dec 2026) — <https://claude.ai/artifact/2sApBJLwM2npm4YTsnPQnu>. Task 0.2 copies it into `docs/superpowers/specs/2026-12-08-kv-bucket-date-sort-order-design.md` so the repo holds the design of record.
+
+**Checked against the code on 2026-12-08**, branch `feat/table-backed-kv-support-views` (6 commits ahead of `main`, working tree dirty). None of those commits or edits touches `build_preagg_ddl`, so this change is independent of them.
+
+**Revision history**
+
+| Date | Change |
+|---|---|
+| 2026-12-08 | First version. The design review below closes four of the doc's six open questions from the code. |
+
+---
+
+## Design review — what the code says about the doc's open questions
+
+The change is right and smaller than the doc assumes. Nothing in the repo holds a second copy of the `kv_` view SQL, and nothing else in the repo reads a `kv_` view.
+
+| # | Open question | What the code shows | Carried into the plan |
+|---|---|---|---|
+| **A1** | Does the Schema Manager build its own expected `kv_` view text? | **No.** `app/schema/registry.py` `measure_objects()` registers `view:ct_reporting.kv_<id>` with `generator = "app.schema.generators.measure"`, but that module does not exist — `app/schema/generators/` holds `events.py`, `replica.py`, `reporting_views.py`, `tenant_scope.py` only, and its docstring says so: *"Measures (kv_, agg_, kv__*) keep their builders in app/metrics; app/schema/record.py records what they built."* The expected hash is whatever ct-api last built: `build_measure()` → `_record_for_schema_check()` → `record.record_quietly()`, which reads the object back out of ClickHouse and stores its hash as expected. | Nothing to change in `app/schema/`. The rebuild re-records all 72 hashes on the way through, so the schema check is clean straight after it. Task 3.5 confirms. |
+| **A2** | What is the rebuild-all route? | `POST /api/v1/accumulators/build` (`ct_api/app/api/routes/accumulators.py:102`, router prefix `/accumulators`), optional `?ids=a,b`; calls `mb.build_many(db, builder, ch, wanted)` and returns `{"built": [...], "errors": {...}}`. It also runs `catalog.regenerate()` once at the end, which rewrites `kv__status` and pushes the `ct_plan` catalogue/threshold/definition set. | Task 3.2. The catalogue push is expected and harmless; it is the same work a metric save does. |
+| **A3** | Does any query in `app/metrics/sql.py` need the stored column? | **No.** The window predicate is `_RANGE = "bucket >= {start:DateTime} AND bucket < {end:DateTime}"` (line 45) — `/values` already filters on `bucket`, which is why Beacon is not slow today. `bucket_date` appears only in `_snapshot_filter()` (`AND bucket_date = (SELECT max(bucket_date) FROM <view> WHERE <range>)`, line 103) and as `bucket_date AS bd` inside the two snapshot series queries (lines 148, 173). After the change the outer `bucket_date = <scalar>` becomes a monotonic condition on `bucket`, so the snapshot rule gets **faster**, not slower. | No change to `sql.py`. Task 1.4 keeps `tests/test_metric_sql.py` in the test run as a guard. |
+| **A4** | Is anything built on top of a `kv_` view? | **Nothing in the repo.** The only object reading a `kv__`/`kv_` view is `kv__status`, which reads `kv__catalog` — a support view this change does not touch. No `dv_`, `rv_` or reporting SQL selects `FROM ct_reporting.kv_`. The outside readers are ct-odata (entity sets over `kv_` views with `date_column`), Power BI Import, Beacon query cards and the dashboards, all of which filter the view directly. | Task 3.4 runs the ct-odata window check as the one external smoke test. |
+| **A5** | Nullable sort key — can the view's column type change? | **It cannot.** `build_preagg_ddl` types the table from the probe of the measure's own SELECT, whose outer level is `toDate(_b) AS bucket_date` with `_b AS bucket` (`ddl.py:311`). The table's `bucket` column therefore has the type of `_b` and its `bucket_date` column the type of `toDate(_b)`, so `toDate(bucket)` in the view reproduces the stored column's type exactly — including the Nullable case. `reporting_90_smoke_tests.sql` already asserts `bucket DateTime` **and** `bucket_date Date` on every `kv_` view, which is the acceptance test for the contract. | Task 1.2 adds a generator guard (`bucket` must be among the probe columns when `bucket_date` is) and Task 3.3 runs step 90's assertion. |
+| **A6** | Does a rebuild-all ever rebuild a table? | Only for a measure whose **table or MV text** has drifted from the hash in the MV's `COMMENT` (`_deploy`, `builder.py:240`), or one currently in `build_status = 'error'`. This change leaves both statements byte-identical, so every healthy measure takes the cheap path. A measure whose source changed since its last build would be refilled — that is correct behaviour, not a regression, but it makes the run longer. | Task 3.1 captures `GET /accumulators` first (build status and mode) and Task 3.3 check 6 proves no `agg_` table was recreated. |
+
+Two open questions from the doc stay open and are deliberately out of scope: **dropping the stored `bucket_date` column** (it would change the table and MV text, so every measure would be refilled) and the **Cross Warehouse Dashboard's own `bucket` range** (CSNX-15343, harmless to leave).
+
+---
+
+## Phase 0 — branch and spec
+
+- **0.1** Branch `perf/kv-bucket-date-sort-order` off `main`, not off `feat/table-backed-kv-support-views`. The two changes touch different code; a stacked PR would not reach `main` on its own.
+- **0.2** Copy the Claude doc into `docs/superpowers/specs/2026-12-08-kv-bucket-date-sort-order-design.md`, unchanged apart from the heading.
+
+## Phase 1 — the generator (`ct_api/app/metrics/ddl.py`)
+
+- **1.1** In `build_preagg_ddl`, build a second column list for the view only:
+
+  ```python
+  # bucket_date is worked out from bucket, not read from the stored column: bucket is in
+  # the table's ORDER BY and toDate is monotonic, so a filter on bucket_date uses the
+  # primary key. The stored column is not in the key and forces a full read.
+  view_cols = ", ".join("toDate(bucket) AS bucket_date" if n == "bucket_date" else n
+                        for n in names)
+  ```
+
+  and use `view_cols` in the third statement only. `typed` and `cols` are untouched, so the `CREATE TABLE` and the `CREATE MATERIALIZED VIEW` come out byte-for-byte as before — the hash in the MV's `COMMENT` must not move.
+- **1.2** Guard: if `"bucket_date" in names and "bucket" not in names`, raise `MeasureDdlError`. A probe shape that could not be rewritten safely must fail loudly rather than write a view whose column is suddenly missing.
+- **1.3** Column order unchanged: `bucket_date` stays fourth. Update the module docstring and the `build_preagg_ddl` docstring to say the view computes it.
+- **1.4** Tests in `ct_api/tests/test_metric_ddl.py::test_preagg_ddl`:
+  - `"toDate(bucket) AS bucket_date"` is in `kv`;
+  - `"bucket, bucket_date,"` is **not** in `kv`;
+  - `table` still contains `"bucket_date Date"` and `mv` still contains `"AS SELECT tenant_id, company_code, bucket, bucket_date, facility_code"`;
+  - `table` and `mv` are byte-for-byte what they were — assert against the literal strings, so the hash contract is covered by a test and not by a reviewer's eye;
+  - a `MeasureDdlError` case for 1.2.
+  - Run: `pytest ct_api/tests/test_metric_ddl.py ct_api/tests/test_metric_sql.py ct_api/tests/test_odata_views.py ct_api/tests/test_metric_dax.py`.
+- **1.5** `build_view_ddl`, `build_select`, `group_columns` and `app/metrics/sql.py` are not touched. A measure that is not pre-aggregated already returns `toDate(_b) AS bucket_date`; `group_columns` keeps `bucket_date`, so the ct-odata entity key does not move.
+
+## Phase 2 — prove it on the container first
+
+- **2.1** `docker compose up -d --build ct-api` from this checkout (a `--force-recreate` alone can leave the old code running).
+- **2.2** `POST /api/v1/accumulators/build` against `http://localhost:8001`. Check `errors` is empty.
+- **2.3** Run the two Change-2 checks from the spec (no `kv_` view left on the stored column; the count of rewritten views) and the step-90 `bucket`/`bucket_date` assertion against the development ClickHouse target. The container has far fewer measures than Cloud, so this proves the shape, not the saving.
+
+## Phase 3 — Cloud rollout (the reference target)
+
+Run outside the refresh minutes (`:00 :15 :30 :45`), so the builds do not queue behind the refreshable MVs.
+
+- **3.1 Before.** Save, as files: `GET /api/v1/accumulators` (ids, `build_status`, `effective_preaggregate`); the column snapshot (`system.columns` for every `ct_reporting.kv_*`, ordered by table and position); the two acceptance numbers (8,300 rows / 1,286,736 units for `kv_pick_units_picked` on 2 Nov 2026 for `CLICK`); and `metadata_modification_time` for every `ct_metric.agg_*`.
+- **3.2 Deploy and rebuild.** Merge, redeploy ct-api, then `POST /api/v1/accumulators/build` with no `ids`. `errors` must be empty and `built` must list every measure.
+- **3.3 After.** Compare against 3.1:
+  1. the column snapshot is identical (names, positions, types — `bucket_date` is still non-nullable `Date` in fourth place);
+  2. the two acceptance queries return the same numbers;
+  3. `rows_read` for the one-day query falls from 659,357 to about 16,384;
+  4. `EXPLAIN indexes = 1` shows a primary-key condition on `bucket` with far fewer granules than the table holds;
+  5. the other filter shapes still use the key: `bucket_date >= …`, `bucket_date IN (…)`, `bucket_date = (SELECT max(bucket_date) …)` — the last one is the snapshot rule `app/metrics/sql.py` writes, so it matters most;
+  6. every `agg_` table and `agg_*_mv` keeps its old `metadata_modification_time` — nothing was rebuilt or refilled;
+  7. the spec's two inventory queries: no `kv_` view still reads the stored column; 72 views now carry `toDate(bucket) AS bucket_date`.
+- **3.4 External readers.** A Beacon board load (a metric card and a snapshot/stock card, which exercises the latest-date rule), and one ct-odata read of a `kv_` entity set with a `$filter` window on `bucket_date` — it must still return rows and must not be refused for a missing window.
+- **3.5 Tenancy and schema.** Run the one-day query as a tenant-scoped reader and as a user with no tenant: the second must return 0 rows. Then Schema → Check now on the Cloud target: no `kv_` view in `drifted_generated` (the rebuild re-recorded every hash), and `reporting_60_metrics.py check` clean.
+
+## Rollback
+
+Revert the commit, redeploy ct-api, `POST /api/v1/accumulators/build` again — the builder writes the old view text back, and no data is touched in either direction. A single view can be put back by hand as `ct_metric_builder` with `CREATE OR REPLACE VIEW … SELECT <the same column list, plain bucket_date> FROM ct_metric.agg_<id>`; the next build of that measure writes the generated text again.
+
+## Risks
+
+| Risk | Handling |
+|---|---|
+| The MV hash moves and every measure is refilled | Task 1.4 asserts `table` and `mv` byte-for-byte; Task 3.3 check 6 proves it after the fact. |
+| A measure that was already drifting is rebuilt during the run | Expected, not caused by this change. 3.1 records build status and mode first, so an unexpected rebuild is identifiable. |
+| A server bootstrapped between the deploy and the rebuild | `app/schema/bootstrap.py` copies `kv_`, `agg_` and service DDL from the **reference server's live DDL**, so a server bootstrapped before 3.2 gets the old view text. Either bootstrap after the Cloud rebuild, or run `/accumulators/build` on the new server once it is up. |
+| Power BI models break | Column names, order and types do not change, and `CREATE OR REPLACE VIEW` swaps the view in one step. 3.3 check 1 is the gate. |
+
+## Out of scope
+
+Dropping the stored `bucket_date` column from the `agg_` tables (would change the table and MV text, so every measure would be refilled — a separate change with a refill window), and the Cross Warehouse Dashboard's own `bucket` range, which stays and does no harm.

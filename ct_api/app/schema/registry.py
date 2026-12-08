@@ -70,7 +70,8 @@ SERVICE_TABLES = (
 # tenant_id and is policed, with tenant_id 0 left visible to every reader.
 UNTENANTED_TABLES = tuple(
     [(db, name) for db, name, _, tenant in SERVICE_TABLES if not tenant]
-    + [("ct_plan", "metric_definitions"), ("ct_plan", "metric_sync_log")]
+    + [("ct_plan", "measure_catalog"), ("ct_plan", "metric_definitions"),
+       ("ct_plan", "metric_sync_log")]
 )
 
 
@@ -226,6 +227,8 @@ def event_objects(et: EventType) -> list[Wanted]:
 # ct-api fills (app/metrics/support_ddl.py), so a bootstrap must create those tables first
 # or CREATE VIEW fails on a missing table.
 _SUPPORT_VIEW_DEPENDS = {
+    "kv__catalog": [object_id("table", "ct_plan", "measure_catalog"),
+                    object_id("table", "ct_plan", "metric_sync_log")],
     "kv__status": [object_id("view", "ct_reporting", "kv__catalog")],
     "kv__thresholds": [object_id("table", "ct_plan", "metric_thresholds"),
                        object_id("table", "ct_plan", "metric_sync_log")],

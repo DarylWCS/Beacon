@@ -1,5 +1,5 @@
-version: "20261207103000"
-name: "Table-backed kv__thresholds and kv__metrics"
+version: "20261208005217"
+name: "metric support tables and views on a server without them"
 table: "ct_plan.metric_sync_log"
 development: &development
   up: |
@@ -9,11 +9,34 @@ development: &development
         pushed_at       DateTime64(3, 'UTC'),
         content_hash    String,
         threshold_rows  UInt32,
-        metric_rows     UInt32
+        metric_rows     UInt32,
+        catalog_rows    UInt32
     )
     ENGINE = MergeTree
     ORDER BY sync_version
-    COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.measure_catalog
+    (
+        sync_version        UInt64,
+        measure_id          String,
+        display_name        String,
+        aggregate           String,
+        source              String,
+        time_column         String,
+        detail_level        String,
+        filter              String,
+        definition          String,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        mode                String,
+        refresh_minutes     Nullable(Int64),
+        build_status        String,
+        built_at            Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, measure_id)
+    COMMENT 'The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.';
     CREATE TABLE IF NOT EXISTS ct_plan.metric_thresholds
     (
         sync_version        UInt64,
@@ -59,10 +82,30 @@ development: &development
     ORDER BY (sync_version, metric_id)
     COMMENT 'Metric definitions, a copy of ct_config.metrics. Written only by ct-api.';
     CREATE ROW POLICY OR REPLACE tenant_scope ON ct_plan.metric_thresholds FOR SELECT USING currentUser() IN ('', 'default', 'ct_metric_builder', 'ct_ai') OR startsWith(currentUser(), 'sql-console') OR tenant_id = 0 OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', currentUser(), toUInt16(0)) AS PERMISSIVE TO default, ct_metric_builder;
+    CREATE OR REPLACE VIEW ct_reporting.kv__catalog
+    DEFINER = ct_metric_builder SQL SECURITY DEFINER AS
+    SELECT measure_id, display_name, aggregate, source, time_column, detail_level, filter, definition,
+           owner, standard_ref, definition_version, mode, refresh_minutes, build_status, built_at
+    FROM ct_plan.measure_catalog
+    WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log);
+    CREATE OR REPLACE VIEW ct_reporting.kv__thresholds
+    DEFINER = ct_metric_builder SQL SECURITY DEFINER AS
+    SELECT metric_id, tenant_id, company_code, warehouse_key, effective_from, red_op, red_value,
+           amber_op, amber_value, green_op, green_value, definition_version
+    FROM ct_plan.metric_thresholds
+    WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log);
+    CREATE OR REPLACE VIEW ct_reporting.kv__metrics
+    DEFINER = ct_metric_builder SQL SECURITY DEFINER AS
+    SELECT metric_id, display_name, description, formula, measures, breakdowns, unit, red, amber,
+           green, company_overrides, compare_last_year, owner, standard_ref, definition_version,
+           created_at, updated_at, changed_at
+    FROM ct_plan.metric_definitions
+    WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log);
   down: |
     DROP ROW POLICY IF EXISTS tenant_scope ON ct_plan.metric_thresholds;
-    DROP TABLE IF EXISTS ct_plan.metric_thresholds;
     DROP TABLE IF EXISTS ct_plan.metric_definitions;
+    DROP TABLE IF EXISTS ct_plan.metric_thresholds;
+    DROP TABLE IF EXISTS ct_plan.measure_catalog;
     DROP TABLE IF EXISTS ct_plan.metric_sync_log;
 test: *development
 production:
@@ -73,11 +116,34 @@ production:
         pushed_at       DateTime64(3, 'UTC'),
         content_hash    String,
         threshold_rows  UInt32,
-        metric_rows     UInt32
+        metric_rows     UInt32,
+        catalog_rows    UInt32
     )
     ENGINE = MergeTree
     ORDER BY sync_version
-    COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.measure_catalog
+    (
+        sync_version        UInt64,
+        measure_id          String,
+        display_name        String,
+        aggregate           String,
+        source              String,
+        time_column         String,
+        detail_level        String,
+        filter              String,
+        definition          String,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        mode                String,
+        refresh_minutes     Nullable(Int64),
+        build_status        String,
+        built_at            Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, measure_id)
+    COMMENT 'The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.';
     CREATE TABLE IF NOT EXISTS ct_plan.metric_thresholds
     (
         sync_version        UInt64,
@@ -123,8 +189,28 @@ production:
     ORDER BY (sync_version, metric_id)
     COMMENT 'Metric definitions, a copy of ct_config.metrics. Written only by ct-api.';
     CREATE ROW POLICY OR REPLACE tenant_scope ON ct_plan.metric_thresholds FOR SELECT USING currentUser() IN ('', 'default', 'ct_metric_builder', 'ct_ai') OR startsWith(currentUser(), 'sql-console') OR tenant_id = 0 OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', currentUser(), toUInt16(0)) AS PERMISSIVE TO default, ct_metric_builder;
+    CREATE OR REPLACE VIEW ct_reporting.kv__catalog
+    DEFINER = ct_metric_builder SQL SECURITY DEFINER AS
+    SELECT measure_id, display_name, aggregate, source, time_column, detail_level, filter, definition,
+           owner, standard_ref, definition_version, mode, refresh_minutes, build_status, built_at
+    FROM ct_plan.measure_catalog
+    WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log);
+    CREATE OR REPLACE VIEW ct_reporting.kv__thresholds
+    DEFINER = ct_metric_builder SQL SECURITY DEFINER AS
+    SELECT metric_id, tenant_id, company_code, warehouse_key, effective_from, red_op, red_value,
+           amber_op, amber_value, green_op, green_value, definition_version
+    FROM ct_plan.metric_thresholds
+    WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log);
+    CREATE OR REPLACE VIEW ct_reporting.kv__metrics
+    DEFINER = ct_metric_builder SQL SECURITY DEFINER AS
+    SELECT metric_id, display_name, description, formula, measures, breakdowns, unit, red, amber,
+           green, company_overrides, compare_last_year, owner, standard_ref, definition_version,
+           created_at, updated_at, changed_at
+    FROM ct_plan.metric_definitions
+    WHERE sync_version = (SELECT max(sync_version) FROM ct_plan.metric_sync_log);
   down: |
     DROP ROW POLICY IF EXISTS tenant_scope ON ct_plan.metric_thresholds;
-    DROP TABLE IF EXISTS ct_plan.metric_thresholds;
     DROP TABLE IF EXISTS ct_plan.metric_definitions;
+    DROP TABLE IF EXISTS ct_plan.metric_thresholds;
+    DROP TABLE IF EXISTS ct_plan.measure_catalog;
     DROP TABLE IF EXISTS ct_plan.metric_sync_log;

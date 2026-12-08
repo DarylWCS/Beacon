@@ -358,6 +358,7 @@ def test_plan_table_files_match_ct_api_ddl():
     from app.metrics import support_ddl
     from app.parameters import ddl as parameter_ddl
     wanted = {"budget_values": budget_ddl.TABLE_DDL, "parameter_values": parameter_ddl.TABLE_DDL,
+              "measure_catalog": support_ddl.CATALOG_DDL,
               "metric_thresholds": support_ddl.THRESHOLDS_DDL,
               "metric_definitions": support_ddl.DEFINITIONS_DDL,
               "metric_sync_log": support_ddl.LOG_DDL}
@@ -368,16 +369,18 @@ def test_plan_table_files_match_ct_api_ddl():
 
 def test_metric_support_tables_carry_no_semicolon_in_a_comment():
     """Houseplant splits a migration on every `;`, one inside a string included
-    (clickhouse/ch/README.md), and these three statements go into one migration."""
+    (clickhouse/ch/README.md), and these statements all go into one migration."""
     from app.metrics import support_ddl
     for sql in support_ddl.ensure_statements():
         assert ";" not in sql, sql[:80]
 
 
 def test_only_the_thresholds_table_is_policed_in_ct_plan():
-    """metric_definitions and metric_sync_log hold no tenant's data, so no policy is
-    wanted on them; metric_thresholds does, and keeps tenant_id 0 visible to everyone."""
+    """measure_catalog, metric_definitions and metric_sync_log hold no tenant's data, so
+    no policy is wanted on them; metric_thresholds does, and keeps tenant_id 0 visible to
+    everyone."""
     from app.metrics.ddl import build_tenant_policy_ddl
+    assert ("ct_plan", "measure_catalog") in registry.UNTENANTED_TABLES
     assert ("ct_plan", "metric_definitions") in registry.UNTENANTED_TABLES
     assert ("ct_plan", "metric_sync_log") in registry.UNTENANTED_TABLES
     assert ("ct_plan", "metric_thresholds") not in registry.UNTENANTED_TABLES

@@ -1,0 +1,64 @@
+version: "20261208003805"
+name: "measure_catalog for kv__catalog"
+table: "ct_plan.measure_catalog"
+development: &development
+  up: |
+    CREATE TABLE IF NOT EXISTS ct_plan.measure_catalog
+    (
+        sync_version        UInt64,
+        measure_id          String,
+        display_name        String,
+        aggregate           String,
+        source              String,
+        time_column         String,
+        detail_level        String,
+        filter              String,
+        definition          String,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        mode                String,
+        refresh_minutes     Nullable(Int64),
+        build_status        String,
+        built_at            Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, measure_id)
+    COMMENT 'The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.';
+    ALTER TABLE ct_plan.metric_sync_log ADD COLUMN IF NOT EXISTS catalog_rows UInt32;
+    ALTER TABLE ct_plan.metric_sync_log MODIFY COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+  down: |
+    ALTER TABLE ct_plan.metric_sync_log DROP COLUMN IF EXISTS catalog_rows;
+    ALTER TABLE ct_plan.metric_sync_log MODIFY COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    DROP TABLE IF EXISTS ct_plan.measure_catalog;
+test: *development
+production:
+  up: |
+    CREATE TABLE IF NOT EXISTS ct_plan.measure_catalog
+    (
+        sync_version        UInt64,
+        measure_id          String,
+        display_name        String,
+        aggregate           String,
+        source              String,
+        time_column         String,
+        detail_level        String,
+        filter              String,
+        definition          String,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        mode                String,
+        refresh_minutes     Nullable(Int64),
+        build_status        String,
+        built_at            Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, measure_id)
+    COMMENT 'The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.';
+    ALTER TABLE ct_plan.metric_sync_log ADD COLUMN IF NOT EXISTS catalog_rows UInt32;
+    ALTER TABLE ct_plan.metric_sync_log MODIFY COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+  down: |
+    ALTER TABLE ct_plan.metric_sync_log DROP COLUMN IF EXISTS catalog_rows;
+    ALTER TABLE ct_plan.metric_sync_log MODIFY COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    DROP TABLE IF EXISTS ct_plan.measure_catalog;

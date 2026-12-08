@@ -109,28 +109,30 @@ def step60(ch, measures: list) -> list[dict]:
 
 
 def metric_sync(ch) -> list[dict]:
-    """kv__thresholds and kv__metrics read ct_plan tables (7 Dec 2026): each must return
-    the row count the newest ct_plan.metric_sync_log row says it wrote. A view that is
-    empty, or short, means the tables and the log have come apart -- a hand edit, a lost
-    update, or a view still pointing at an older set."""
+    """kv__catalog, kv__thresholds and kv__metrics read ct_plan tables (7 Dec 2026): each
+    must return the row count the newest ct_plan.metric_sync_log row says it wrote. A view
+    that is empty, or short, means the tables and the log have come apart -- a hand edit, a
+    lost update, or a view still pointing at an older set."""
     from app.metrics import support_ddl as sddl
     try:
-        rows = ch.query(f"SELECT sync_version, threshold_rows, metric_rows "
+        rows = ch.query(f"SELECT sync_version, threshold_rows, metric_rows, catalog_rows "
                         f"FROM {sddl.LOG_TABLE} ORDER BY sync_version DESC LIMIT 1")
         if not rows:
             return [{"name": "metric sync", "ok": False, "kind": "ASSERT",
                      "detail": f"{sddl.LOG_TABLE} is empty: nothing has been written yet"}]
-        version, want_th, want_me = int(rows[0][0]), int(rows[0][1]), int(rows[0][2])
-        live_th = ch.query(f"SELECT count() FROM {ddl.REPORTING_DB}.{catalog.THRESHOLDS}")[0][0]
-        live_me = ch.query(f"SELECT count() FROM {ddl.REPORTING_DB}.{catalog.METRICS}")[0][0]
+        version = int(rows[0][0])
+        want = {catalog.THRESHOLDS: int(rows[0][1]), catalog.METRICS: int(rows[0][2]),
+                catalog.CATALOG: int(rows[0][3])}
         problems = []
-        if int(live_th) != want_th:
-            problems.append(f"{catalog.THRESHOLDS} returns {live_th} rows, not {want_th}")
-        if int(live_me) != want_me:
-            problems.append(f"{catalog.METRICS} returns {live_me} rows, not {want_me}")
+        for view, n in want.items():
+            live = int(ch.query(f"SELECT count() FROM {ddl.REPORTING_DB}.{view}")[0][0])
+            if live != n:
+                problems.append(f"{view} returns {live} rows, not {n}")
         return [{"name": "metric sync", "ok": not problems, "kind": "ASSERT",
-                 "detail": "; ".join(problems) or f"set {version}: {want_th} threshold, "
-                                                  f"{want_me} metric row(s)"}]
+                 "detail": "; ".join(problems) or
+                           f"set {version}: {want[catalog.CATALOG]} measure, "
+                           f"{want[catalog.THRESHOLDS]} threshold, "
+                           f"{want[catalog.METRICS]} metric row(s)"}]
     except Exception as e:  # noqa: BLE001
         return [{"name": "metric sync", "ok": False, "kind": "ASSERT",
                  "detail": str(e).splitlines()[0][:300]}]

@@ -10,16 +10,15 @@ same through the API. They are regenerated after every build, delete and metric 
 (plan Task 5). A failure is logged, never raised: a measure that built must not be
 reported as failed because its catalogue row lagged.
 
-kv__catalog is still a VALUES-backed view, replaced in one statement so a reader never
-sees a half-written list. kv__thresholds and kv__metrics stopped being that on 7 Dec 2026:
-their definitions are fixed and they read ct_plan tables that app/metrics/support_sync.py
-fills, one whole set per update. kv__status reads kv__catalog.
+kv__catalog, kv__thresholds and kv__metrics stopped being VALUES-backed views on 7 Dec
+2026: their definitions are fixed and they read ct_plan tables that
+app/metrics/support_sync.py fills, one whole set per update, switched over together.
+kv__status is the exception -- it reads kv__catalog, so it stays a view over a view.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,47 +37,12 @@ STATUS = "kv__status"
 THRESHOLDS = "kv__thresholds"
 METRICS = "kv__metrics"
 
-_CATALOG_COLUMNS = [
-    ("measure_id", "String"), ("display_name", "String"), ("aggregate", "String"),
-    ("source", "String"), ("time_column", "String"), ("detail_level", "String"),
-    ("filter", "String"), ("definition", "String"), ("owner", "String"),
-    ("standard_ref", "String"), ("definition_version", "Int64"), ("mode", "String"),
-    ("refresh_minutes", "Nullable(Int64)"), ("build_status", "String"),
-    ("built_at", "Nullable(DateTime)"),
-]
-# The columns of kv__thresholds and kv__metrics now live with their tables, so the view
-# and the table it reads cannot drift apart. threshold_rows() and metric_rows() below
-# build their rows in exactly this order.
+# The columns of the three table-backed views now live with their tables, so a view and
+# the table it reads cannot drift apart. catalog_rows(), threshold_rows() and
+# metric_rows() below build their rows in exactly this order.
+_CATALOG_COLUMNS = support_ddl.CATALOG_COLUMNS
 _THRESHOLD_COLUMNS = support_ddl.THRESHOLD_COLUMNS
 _METRIC_COLUMNS = support_ddl.METRIC_COLUMNS
-
-
-def lit(value) -> str:
-    """A ClickHouse literal. Strings are single-quoted with \\ and ' escaped."""
-    if value is None:
-        return "NULL"
-    if isinstance(value, bool):
-        return "1" if value else "0"
-    if isinstance(value, (int, float)):
-        return repr(value)
-    if isinstance(value, datetime):
-        value = value.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
-    text = str(value).replace("\\", "\\\\").replace("'", "\\'")
-    return f"'{text}'"
-
-
-def _values_view(name: str, columns: list[tuple[str, str]], rows: list[tuple], db: str) -> str:
-    structure = ", ".join(f"{c} {t}" for c, t in columns)
-    if rows:
-        body = ",\n    ".join("(" + ", ".join(lit(v) for v in r) + ")" for r in rows)
-        select_sql = f"SELECT * FROM VALUES('{structure}',\n    {body})"
-    else:
-        # VALUES needs a row: give it typed placeholders and keep none of them.
-        blank = tuple(None if t.startswith("Nullable") else 0 if "Int" in t
-                      else "1970-01-01" if t == "Date" else "" for _, t in columns)
-        select_sql = f"SELECT * FROM VALUES('{structure}', ({', '.join(lit(v) for v in blank)})) WHERE 0"
-    return (f"CREATE OR REPLACE VIEW {db}.{name}\n"
-            f"DEFINER = CURRENT_USER SQL SECURITY DEFINER AS\n{select_sql}")
 
 
 def catalog_rows(measures: list[Accumulator]) -> list[tuple]:
@@ -153,8 +117,10 @@ def metric_rows(metrics: list[Metric], measures: list[Accumulator]) -> list[tupl
     return rows
 
 
-def build_catalog_sql(measures: list[Accumulator], db: str = ddl.REPORTING_DB) -> str:
-    return _values_view(CATALOG, _CATALOG_COLUMNS, catalog_rows(measures), db)
+def build_catalog_sql(measures: list[Accumulator] | None = None,
+                      db: str = ddl.REPORTING_DB) -> str:
+    """As build_thresholds_sql, over ct_plan.measure_catalog."""
+    return support_ddl.build_catalog_view_sql(db)
 
 
 def build_thresholds_sql(metrics: list[Metric] | None = None, db: str = ddl.REPORTING_DB) -> str:
@@ -204,26 +170,28 @@ LEFT JOIN
 
 
 def push_support_rows(builder, metrics: list[Metric], measures: list[Accumulator]) -> dict:
-    """One set of threshold and metric rows into ct_plan. Blocking; never raises."""
+    """One set of catalogue, threshold and metric rows into ct_plan. Blocking; never
+    raises."""
     from app.metrics import support_sync
-    return support_sync.push(builder, threshold_rows(metrics), metric_rows(metrics, measures))
+    return support_sync.push(builder, threshold_rows(metrics), metric_rows(metrics, measures),
+                             catalog_rows(measures))
 
 
 async def regenerate(db: AsyncSession, builder) -> bool:
     """Bring the four support views up to date with ct_config. Returns False on failure.
 
-    kv__catalog and kv__status are still rewritten in full. kv__thresholds and kv__metrics
-    have fixed definitions: their rows are pushed into ct_plan first (support_sync), and
-    the two CREATE OR REPLACE statements only matter the first time, or after the schema
-    manager has rebuilt them. Every path that changes a metric or a measure reaches here,
-    so this is the one place the push has to be.
+    kv__catalog, kv__thresholds and kv__metrics have fixed definitions: their rows are
+    pushed into ct_plan first (support_sync), and the three CREATE OR REPLACE statements
+    only matter the first time, or after the schema manager has rebuilt them. kv__status
+    reads kv__catalog and is rewritten in full. Every path that changes a metric or a
+    measure reaches here, so this is the one place the push has to be.
     """
     from app.metrics import support_sync
     try:
         measures = (await db.execute(select(Accumulator))).scalars().all()
         metrics = (await db.execute(select(Metric))).scalars().all()
         result = await asyncio.to_thread(push_support_rows, builder, list(metrics), list(measures))
-        statements = [build_catalog_sql(list(measures)), build_status_sql(),
+        statements = [build_catalog_sql(), build_status_sql(),
                       build_thresholds_sql(), build_metrics_sql()]
         for stmt in statements:
             await asyncio.to_thread(builder.command, stmt)

@@ -22,6 +22,13 @@ MOVE = {"item_movement_raw": {"tenant_id": "UInt16", "company_code": "LowCardina
                               "timestamp": "DateTime64(3)", "warehouse": "Nullable(String)",
                               "qty": "Nullable(Float64)"}}
 WH = [{"field": "company_code"}, {"field": "facility_code"}, {"field": "warehouse_code"}]
+# The pre-aggregation table's columns, written out: test_preagg_ddl asserts the table and
+# the MV byte for byte, because the builder hashes them to decide whether to refill.
+PREAGG_TYPED = ("tenant_id UInt16, company_code String, bucket DateTime, bucket_date Date, "
+                "facility_code String, warehouse_code String, warehouse_key String, "
+                "total Float64, n Int64")
+PREAGG_COLS = ("tenant_id, company_code, bucket, bucket_date, facility_code, warehouse_code, "
+               "warehouse_key, total, n")
 
 
 def view(**kw):
@@ -210,18 +217,41 @@ def test_preagg_ddl():
            ("bucket_date", "Date"), ("facility_code", "String"), ("warehouse_code", "String"), ("warehouse_key", "String"),
            ("total", "Float64"), ("n", "Int64")]
     table, mv, kv = ddl.build_preagg_ddl(spec, SHIP, out)
-    assert "CREATE TABLE IF NOT EXISTS ct_metric.agg_shipped_qty" in table
-    assert "(tenant_id UInt16, company_code String, bucket DateTime," in table
-    assert "ORDER BY (tenant_id, company_code, bucket, facility_code, warehouse_code)" in table
-    assert "allow_nullable_key = 1" in table
-    assert "REFRESH EVERY 60 MINUTE RANDOMIZE FOR 5 MINUTE SETTINGS refresh_retries = 3" in mv
-    assert "TO ct_metric.agg_shipped_qty (tenant_id UInt16, company_code String, bucket DateTime," in mv
-    assert "AS SELECT tenant_id, company_code, bucket, bucket_date, facility_code" in mv
+    # The builder hashes the table and the MV to decide whether to refill (builder._deploy),
+    # so these two are spelled out in full: an accidental byte here rebuilds every measure.
+    assert table == (
+        "CREATE TABLE IF NOT EXISTS ct_metric.agg_shipped_qty\n"
+        f"({PREAGG_TYPED})\n"
+        "ENGINE = MergeTree ORDER BY (tenant_id, company_code, bucket, facility_code, warehouse_code)\n"
+        "SETTINGS allow_nullable_key = 1")
+    assert mv.startswith(
+        "CREATE MATERIALIZED VIEW IF NOT EXISTS ct_metric.agg_shipped_qty_mv\n"
+        "REFRESH EVERY 60 MINUTE RANDOMIZE FOR 5 MINUTE SETTINGS refresh_retries = 3\n"
+        f"TO ct_metric.agg_shipped_qty ({PREAGG_TYPED})\n"
+        f"AS SELECT {PREAGG_COLS}\nFROM (\n")
     assert "toUInt16(1)" not in mv                           # carried from the source, never stamped
     assert "*" not in mv.split("FROM (")[0]                  # explicit columns, never *
     assert mv.rstrip().endswith(") AS measure")                # so an appended COMMENT is not read as an alias
-    assert kv.endswith("FROM ct_metric.agg_shipped_qty")    # every tenant; readers are scoped outside
-    assert "SELECT tenant_id, company_code, bucket, bucket_date" in kv
+    # The view computes bucket_date from bucket, so a filter on it uses the sorting key.
+    # Same name, same fourth place, same Date type: Power BI and ct-odata see no change.
+    assert kv == (
+        "CREATE OR REPLACE VIEW ct_reporting.kv_shipped_qty\n"
+        "DEFINER = CURRENT_USER SQL SECURITY DEFINER AS\n"
+        "SELECT tenant_id, company_code, bucket, toDate(bucket) AS bucket_date, facility_code,"
+        " warehouse_code, warehouse_key, total, n\n"
+        "FROM ct_metric.agg_shipped_qty")                   # every tenant; readers are scoped outside
+    assert "bucket, bucket_date," not in kv                  # never the stored column again
+    assert "bucket_date Date" in table                       # which the table still stores
+
+
+def test_preagg_ddl_needs_bucket_for_bucket_date():
+    """The view rewrites bucket_date to toDate(bucket): a probe shape without bucket
+    would silently drop the column, so it fails instead."""
+    spec = ddl.spec_from_accumulator(view(), tz=TZ, preaggregate=True)
+    out = [("tenant_id", "UInt16"), ("company_code", "String"), ("bucket_date", "Date"),
+           ("total", "Float64"), ("n", "Int64")]
+    with pytest.raises(MeasureDdlError, match="bucket_date without bucket"):
+        ddl.build_preagg_ddl(spec, SHIP, out)
 
 
 def test_refresh_jitter():

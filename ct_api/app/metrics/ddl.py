@@ -26,6 +26,10 @@ The inner level renames every source column to an underscore name that no source
 uses, so a breakdown alias such as `whse AS warehouse_code` can never shadow a real
 column the filter refers to (ClickHouse resolves aliases before columns in WHERE).
 The conformed names only appear on the outer level, which has no WHERE.
+
+A pre-aggregated measure's kv_ view reads its agg_ table column for column, with one
+exception: bucket_date is computed as toDate(bucket), not read from the stored column,
+so that a reader's filter on it reaches the table's sorting key (build_preagg_ddl).
 """
 from __future__ import annotations
 
@@ -425,13 +429,23 @@ def build_preagg_ddl(spec: MeasureSpec, columns, out_cols: list[tuple[str, str]]
     """Table, refreshable MV and the kv_ view over the table. `out_cols` is the
     (name, type) list from build_probe_sql, so the table matches the SELECT exactly.
     Column lists are written out everywhere: a `*` would silently mis-map columns
-    if the order ever drifted (R7)."""
+    if the order ever drifted (R7). The table stores bucket_date; the view works it
+    out from bucket instead, so a filter on it reaches the sorting key."""
     names = [n for n, _ in out_cols]
     for n in names:
         if not _IDENT_RE.match(n):
             raise MeasureDdlError(f"unexpected column name {n!r} from the probe")
+    if "bucket_date" in names and "bucket" not in names:
+        raise MeasureDdlError("the probe returned bucket_date without bucket")
     typed = ", ".join(f"{n} {t}" for n, t in out_cols)
     cols = ", ".join(names)
+    # The view computes bucket_date rather than reading the stored column: bucket is the
+    # third part of the table's ORDER BY and toDate is monotonic, so ClickHouse turns a
+    # condition on bucket_date into a range on bucket and uses the primary key. The stored
+    # column is in no index, so filtering on it reads the table in full. Same name, same
+    # place, same type (both are toDate of the bucket expression), same value on every row.
+    view_cols = ", ".join("toDate(bucket) AS bucket_date" if n == "bucket_date" else n
+                          for n in names)
     # tenant_id and company_code come from the SELECT (its first two columns), so one
     # table holds every tenant; readers are limited to theirs outside the view (D5).
     order = ", ".join(["tenant_id", "company_code", "bucket"] + [b.as_ for b in spec.breakdowns])
@@ -451,5 +465,5 @@ def build_preagg_ddl(spec: MeasureSpec, columns, out_cols: list[tuple[str, str]]
 
         f"CREATE OR REPLACE VIEW {view_name(spec)}\n"
         f"DEFINER = CURRENT_USER SQL SECURITY DEFINER AS\n"
-        f"SELECT {cols}\nFROM {agg_table(spec)}",
+        f"SELECT {view_cols}\nFROM {agg_table(spec)}",
     ]

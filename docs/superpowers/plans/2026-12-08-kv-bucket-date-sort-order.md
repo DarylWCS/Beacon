@@ -15,6 +15,7 @@
 | Date | Change |
 |---|---|
 | 2026-12-08 | First version. The design review below closes four of the doc's six open questions from the code. |
+| 2026-12-08 | Built on `perf/kv-bucket-date-sort-order` (PR #90): Phase 0 and Phase 1 done, `pytest ct_api/tests` 1118 passed with one failure that predates the branch (`test_connections_spec.py::test_known_types`, which has not caught up with the `csv` connection type). **Phase 2 turned out not to exist** — the local stack builds measures on Cloud, see below — so its place is taken by the read-only Cloud capture now written into 3.1, which measures the saving live: 16,384 rows read against 659,357, same answer. Nothing has been written to any ClickHouse server. |
 
 ---
 
@@ -64,17 +65,33 @@ Two open questions from the doc stay open and are deliberately out of scope: **d
   - Run: `pytest ct_api/tests/test_metric_ddl.py ct_api/tests/test_metric_sql.py ct_api/tests/test_odata_views.py ct_api/tests/test_metric_dax.py`.
 - **1.5** `build_view_ddl`, `build_select`, `group_columns` and `app/metrics/sql.py` are not touched. A measure that is not pre-aggregated already returns `toDate(_b) AS bucket_date`; `group_columns` keeps `bucket_date`, so the ct-odata entity key does not move.
 
-## Phase 2 — prove it on the container first
+## Phase 2 — ~~prove it on the container first~~ (not available, 8 Dec 2026)
 
-- **2.1** `docker compose up -d --build ct-api` from this checkout (a `--force-recreate` alone can leave the old code running).
-- **2.2** `POST /api/v1/accumulators/build` against `http://localhost:8001`. Check `errors` is empty.
-- **2.3** Run the two Change-2 checks from the spec (no `kv_` view left on the stored column; the count of rewritten views) and the step-90 `bucket`/`bucket_date` assertion against the development ClickHouse target. The container has far fewer measures than Cloud, so this proves the shape, not the saving.
+**This phase cannot run as written, and the plan does not depend on it.** The local stack's designated event ClickHouse connection is `Clickhouse-Cloud` (`eel0w2zdr2…`, the reference server), and `app/metrics/ch_builder.py` takes the builder's host from that connection (decision D9) — so `POST /accumulators/build` against `http://localhost:8001` would rewrite the 72 views **on Cloud**. That is Phase 3, not a rehearsal of it.
+
+Repointing the setting at `clickhouse-local` was considered and rejected: the local server has the 72 `kv_` views and 73 `agg_` tables, but **every one of them is empty** (0 rows), so a local rebuild proves neither the saving nor "same answers"; it would put Beacon's `/values` on empty data while the setting was moved; and a measure that fails to validate against empty local sources would be stored as `build_status = 'error'`.
+
+What stands in its place is the read-only Cloud capture in 3.1, which is stronger than the local run would have been: it measures the real saving on the real data without writing anything.
+
+- ~~2.1~~ `docker compose up -d --build ct-api` — the image is worth building from the branch before 3.2 so the deploy is not the first time it is built, but the running container must not be pointed anywhere new.
 
 ## Phase 3 — Cloud rollout (the reference target)
 
 Run outside the refresh minutes (`:00 :15 :30 :45`), so the builds do not queue behind the refreshable MVs.
 
-- **3.1 Before.** Save, as files: `GET /api/v1/accumulators` (ids, `build_status`, `effective_preaggregate`); the column snapshot (`system.columns` for every `ct_reporting.kv_*`, ordered by table and position); the two acceptance numbers (8,300 rows / 1,286,736 units for `kv_pick_units_picked` on 2 Nov 2026 for `CLICK`); and `metadata_modification_time` for every `ct_metric.agg_*`.
+- **3.1 Before.** Captured read-only on the reference target (`AWS Control Tower Metric Dev`, `eel0w2zdr2…`) on **8 December 2026**. Each line is one number to repeat after the rebuild:
+
+  | What | Query | Before |
+  |---|---|---|
+  | `kv_` views reading an `agg_` table | `system.tables`, `position(create_table_query, 'FROM ct_metric.agg_') > 0` | **72** of 76 (4 are `kv__`) |
+  | …already computing `bucket_date` | `position(…, 'toDate(bucket) AS bucket_date') > 0` | **0** — must be 72 after |
+  | Column fingerprint, all `kv_*` | `cityHash64(arraySort(groupArray(table\|position\|name\|type)))` over `system.columns` | **16245520477572312917** over **768** columns — must be identical after |
+  | `bucket_date` columns typed plain `Date` | same, `countIf(name='bucket_date' AND type='Date')` | **72** |
+  | Acceptance answer | `kv_pick_units_picked`, `CLICK`, 2 Nov 2026 | **8,300 rows / 1,286,736 units**, `rows_read` **659,357** |
+  | The same through the proposed view shape | the subquery with `toDate(bucket) AS bucket_date` | **8,300 / 1,286,736**, `rows_read` **16,384** — 40× less, measured live |
+  | `ct_metric.agg_*` objects | `count()`, and `cityHash64` over name + `metadata_modification_time` | **146** objects, fingerprint **17036028929207080594**, newest `2026-12-08 06:34:10` — must be unchanged after |
+
+  Also save `GET /api/v1/accumulators` (ids, `build_status`, `effective_preaggregate`) just before 3.2: a measure already in `error`, or one whose source drifted, is the only thing that would make the rebuild do real work.
 - **3.2 Deploy and rebuild.** Merge, redeploy ct-api, then `POST /api/v1/accumulators/build` with no `ids`. `errors` must be empty and `built` must list every measure.
 - **3.3 After.** Compare against 3.1:
   1. the column snapshot is identical (names, positions, types — `bucket_date` is still non-nullable `Date` in fourth place);

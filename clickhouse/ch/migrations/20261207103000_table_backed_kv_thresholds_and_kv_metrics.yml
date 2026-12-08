@@ -1,0 +1,130 @@
+version: "20261207103000"
+name: "Table-backed kv__thresholds and kv__metrics"
+table: "ct_plan.metric_sync_log"
+development: &development
+  up: |
+    CREATE TABLE IF NOT EXISTS ct_plan.metric_sync_log
+    (
+        sync_version    UInt64,
+        pushed_at       DateTime64(3, 'UTC'),
+        content_hash    String,
+        threshold_rows  UInt32,
+        metric_rows     UInt32
+    )
+    ENGINE = MergeTree
+    ORDER BY sync_version
+    COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.metric_thresholds
+    (
+        sync_version        UInt64,
+        metric_id           String,
+        tenant_id           UInt16,
+        company_code        String,
+        warehouse_key       String,
+        effective_from      Date,
+        red_op              String,
+        red_value           Nullable(Float64),
+        amber_op            String,
+        amber_value         Nullable(Float64),
+        green_op            String,
+        green_value         Nullable(Float64),
+        definition_version  Int64
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, metric_id, tenant_id, company_code, warehouse_key, effective_from)
+    COMMENT 'Metric thresholds, parsed. Master copy is ct_config.metrics. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.metric_definitions
+    (
+        sync_version        UInt64,
+        metric_id           String,
+        display_name        String,
+        description         String,
+        formula             String,
+        measures            String,
+        breakdowns          String,
+        unit                String,
+        red                 String,
+        amber               String,
+        green               String,
+        company_overrides   String,
+        compare_last_year   UInt8,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        created_at          Nullable(DateTime),
+        updated_at          Nullable(DateTime),
+        changed_at          Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, metric_id)
+    COMMENT 'Metric definitions, a copy of ct_config.metrics. Written only by ct-api.';
+    CREATE ROW POLICY OR REPLACE tenant_scope ON ct_plan.metric_thresholds FOR SELECT USING currentUser() IN ('', 'default', 'ct_metric_builder', 'ct_ai') OR startsWith(currentUser(), 'sql-console') OR tenant_id = 0 OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', currentUser(), toUInt16(0)) AS PERMISSIVE TO default, ct_metric_builder;
+  down: |
+    DROP ROW POLICY IF EXISTS tenant_scope ON ct_plan.metric_thresholds;
+    DROP TABLE IF EXISTS ct_plan.metric_thresholds;
+    DROP TABLE IF EXISTS ct_plan.metric_definitions;
+    DROP TABLE IF EXISTS ct_plan.metric_sync_log;
+test: *development
+production:
+  up: |
+    CREATE TABLE IF NOT EXISTS ct_plan.metric_sync_log
+    (
+        sync_version    UInt64,
+        pushed_at       DateTime64(3, 'UTC'),
+        content_hash    String,
+        threshold_rows  UInt32,
+        metric_rows     UInt32
+    )
+    ENGINE = MergeTree
+    ORDER BY sync_version
+    COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.metric_thresholds
+    (
+        sync_version        UInt64,
+        metric_id           String,
+        tenant_id           UInt16,
+        company_code        String,
+        warehouse_key       String,
+        effective_from      Date,
+        red_op              String,
+        red_value           Nullable(Float64),
+        amber_op            String,
+        amber_value         Nullable(Float64),
+        green_op            String,
+        green_value         Nullable(Float64),
+        definition_version  Int64
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, metric_id, tenant_id, company_code, warehouse_key, effective_from)
+    COMMENT 'Metric thresholds, parsed. Master copy is ct_config.metrics. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.metric_definitions
+    (
+        sync_version        UInt64,
+        metric_id           String,
+        display_name        String,
+        description         String,
+        formula             String,
+        measures            String,
+        breakdowns          String,
+        unit                String,
+        red                 String,
+        amber               String,
+        green               String,
+        company_overrides   String,
+        compare_last_year   UInt8,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        created_at          Nullable(DateTime),
+        updated_at          Nullable(DateTime),
+        changed_at          Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, metric_id)
+    COMMENT 'Metric definitions, a copy of ct_config.metrics. Written only by ct-api.';
+    CREATE ROW POLICY OR REPLACE tenant_scope ON ct_plan.metric_thresholds FOR SELECT USING currentUser() IN ('', 'default', 'ct_metric_builder', 'ct_ai') OR startsWith(currentUser(), 'sql-console') OR tenant_id = 0 OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', currentUser(), toUInt16(0)) AS PERMISSIVE TO default, ct_metric_builder;
+  down: |
+    DROP ROW POLICY IF EXISTS tenant_scope ON ct_plan.metric_thresholds;
+    DROP TABLE IF EXISTS ct_plan.metric_thresholds;
+    DROP TABLE IF EXISTS ct_plan.metric_definitions;
+    DROP TABLE IF EXISTS ct_plan.metric_sync_log;

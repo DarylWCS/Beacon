@@ -104,6 +104,18 @@ async def list_metrics(db: AsyncSession = Depends(get_db)):
     return [_response(m, measures) for m in rows]
 
 
+@router.post("/resync")
+async def resync(db: AsyncSession = Depends(get_db), builder=Depends(get_builder)):
+    """Write the threshold and metric rows into ct_plan now, and say what happened.
+
+    Every metric and measure save does this already (app/metrics/catalog.regenerate).
+    This is the retry after a failed push, and the way to fill a new or restored server.
+    `written` is false with `unchanged` true when ClickHouse already holds the set.
+    """
+    from app.metrics import support_sync
+    return await support_sync.resync(db, builder)
+
+
 async def _dax(db: AsyncSession, metrics: list[Metric]) -> str:
     from app.metrics.dax import export_dax
     from app.metrics.tz import ZoneError, tenant_tz

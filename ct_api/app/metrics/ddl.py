@@ -384,22 +384,32 @@ TENANT_POLICY_NAME = "tenant_scope"
 # inside it is the reader (phase 0 spike, checks A and D). Users reading tables directly
 # (backups, operators, the console) are not subject to it.
 TENANT_POLICY_SUBJECTS = ("default", "ct_metric_builder")
+# Tables whose tenant_id 0 rows belong to every tenant, so the policy lets them through.
+# ct_plan.metric_thresholds keeps a metric's default thresholds under tenant_id 0 and its
+# company overrides under the owning tenant (kv__thresholds); the standard rule would hide
+# the defaults from every reader. The variant lives here, not in an argument, because every
+# caller builds the DDL from a table list it discovers from ClickHouse
+# (app/schema/generators/tenant_scope.py, bootstrap.py, snapshot.py, reporting step 70)
+# and none of them could know to ask for it.
+TENANT_POLICY_PUBLIC_ROW_TABLES = ("ct_plan.metric_thresholds",)
 _TABLE_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$")
 
 
-def tenant_policy_predicate() -> str:
+def tenant_policy_predicate(public_rows: bool = False) -> str:
     service = ", ".join(f"'{u}'" for u in TENANT_SERVICE_USERS)
     return (f"currentUser() IN ({service}) OR startsWith(currentUser(), 'sql-console') "
-            f"OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', "
-            f"currentUser(), toUInt16(0))")
+            + ("OR tenant_id = 0 " if public_rows else "")
+            + f"OR tenant_id = dictGetOrDefault('ct_admin.tenant_of_user', 'tenant_id', "
+              f"currentUser(), toUInt16(0))")
 
 
 def build_tenant_policy_ddl(table: str) -> str:
     """The row policy that limits readers of `table` (db.table) to their own tenant."""
     if not _TABLE_RE.match(table):
         raise MeasureDdlError(f"not a table name: {table!r}")
+    predicate = tenant_policy_predicate(table in TENANT_POLICY_PUBLIC_ROW_TABLES)
     return (f"CREATE ROW POLICY OR REPLACE {TENANT_POLICY_NAME} ON {table} "
-            f"FOR SELECT USING {tenant_policy_predicate()} "
+            f"FOR SELECT USING {predicate} "
             f"AS PERMISSIVE TO {', '.join(TENANT_POLICY_SUBJECTS)}")
 
 

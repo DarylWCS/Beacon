@@ -4,10 +4,16 @@
 (system.columns). `FakeClickHouse.builder` records every statement the builder runs,
 answers DESCRIBE probes, keeps the COMMENT of refreshable views so a second build can
 see what is deployed, and can be told to fail a refresh or any statement.
+
+It also keeps inserted rows (`rows`, keyed by table), so the metric support tables behind
+kv__thresholds and kv__metrics can be tested end to end: `live_rows()` is what those views
+would return, and `fail_on` makes one insert fail the way a real one would.
 """
 from __future__ import annotations
 
 import re
+
+from app.metrics.support_ddl import DEFINITIONS_TABLE, LOG_TABLE, THRESHOLDS_TABLE  # noqa: F401
 
 SHIP_COLUMNS = {
     "tenant_id": "UInt16", "company_code": "String", "facility_code": "String", "warehouse_code": "String",
@@ -31,6 +37,7 @@ class FakeClickHouse:
         self.commands: list[str] = []
         self.support: list[str] = []          # kv__ support views, kept apart
         self.queries: list[str] = []
+        self.rows: dict[str, list[tuple]] = {}    # table -> every row ever inserted
         self.mv_comments: dict[str, str] = {}     # mv name -> comment
         self.refresh_error = ""
         self.fail_on: str | None = None           # substring: any statement containing it raises
@@ -53,6 +60,18 @@ class FakeClickHouse:
         if sql.startswith("DESCRIBE"):
             return self.builder.query(sql)
         return []
+
+    # --- the metric support tables (app/metrics/support_ddl.py) ----------------------
+    def last_update(self) -> tuple | None:
+        """The newest ct_plan.metric_sync_log row, or None."""
+        rows = self.rows.get(LOG_TABLE, [])
+        return max(rows, key=lambda r: r[0]) if rows else None
+
+    def live_rows(self, table: str) -> list[tuple]:
+        """What a kv__ view over `table` would return: the newest set, without its
+        sync_version. Empty when no update has been logged."""
+        last = self.last_update()
+        return [] if last is None else [r[1:] for r in self.rows.get(table, []) if r[0] == last[0]]
 
 
 class _Builder:
@@ -96,7 +115,20 @@ class _Builder:
             return [(self.fake.mv_comments[name],)] if name in self.fake.mv_comments else []
         if sql.startswith("SELECT * FROM ("):
             return []
+        flat = " ".join(sql.split())
+        if LOG_TABLE in flat and "ORDER BY sync_version DESC" in flat:
+            last = self.fake.last_update()
+            # SELECT sync_version, content_hash, threshold_rows, metric_rows
+            return [(last[0], last[2], last[3], last[4])] if last else []
+        m = re.match(r"SELECT count\(\) FROM (\S+) WHERE sync_version = (\d+)$", flat)
+        if m:
+            table, version = m.group(1), int(m.group(2))
+            return [(sum(1 for r in self.fake.rows.get(table, []) if r[0] == version),)]
         return [(self.fake.scalar,)]
+
+    def insert(self, table: str, rows: list[tuple], columns: list[str]) -> None:
+        self._check(f"INSERT INTO {table}")
+        self.fake.rows.setdefault(table, []).extend(rows)
 
     def refresh_and_wait(self, mv: str) -> str:
         self.fake.commands.append(f"REFRESH {mv}")

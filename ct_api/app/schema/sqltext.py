@@ -88,7 +88,10 @@ def strip_comments(text: str) -> str:
 
 
 _IDEMPOTENT = [
-    (re.compile(r"^CREATE\s+(OR\s+REPLACE\s+)", re.I), None),
+    # Both spellings: CREATE OR REPLACE VIEW ..., and ClickHouse's own
+    # CREATE ROW POLICY OR REPLACE name ON table, where the kind comes first.
+    (re.compile(r"^CREATE\s+(?:(?:TABLE|DATABASE|VIEW|MATERIALIZED\s+VIEW|DICTIONARY|ROLE|USER"
+                r"|QUOTA|SETTINGS\s+PROFILE|ROW\s+POLICY|FUNCTION)\s+)?OR\s+REPLACE\s+", re.I), None),
     (re.compile(r"^CREATE\s+(?:TABLE|DATABASE|VIEW|MATERIALIZED\s+VIEW|DICTIONARY|ROLE|USER|QUOTA|SETTINGS\s+PROFILE|ROW\s+POLICY|FUNCTION)\s+(?!IF\s+NOT\s+EXISTS)", re.I),
      "CREATE without IF NOT EXISTS / OR REPLACE"),
     (re.compile(r"\bADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS)", re.I), "ADD COLUMN without IF NOT EXISTS"),

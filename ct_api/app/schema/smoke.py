@@ -4,6 +4,7 @@
     reporting_95_source_check.sql  its zero-row drift checks (section 2)
     clickhouse/schema/invariants.sql
     step 60 check                  every live measure has its view, refreshes are not failing
+    metric sync                    kv__thresholds and kv__metrics show the newest set in full
     step 70 check                  every tenant table has its policy, every reader a tenant
 
 Run against any target, with that target's client. Each returns a list of results
@@ -14,7 +15,7 @@ from __future__ import annotations
 import os
 import re
 
-from app.metrics import tenant_scope
+from app.metrics import catalog, ddl, tenant_scope
 from app.schema.check import load_invariants
 from app.schema.registry import schema_root
 from app.schema.sqltext import scan, strip_comments
@@ -107,6 +108,34 @@ def step60(ch, measures: list) -> list[dict]:
              "detail": "; ".join(problems[:10]) or f"{len(measure_views)} measure views"}]
 
 
+def metric_sync(ch) -> list[dict]:
+    """kv__thresholds and kv__metrics read ct_plan tables (7 Dec 2026): each must return
+    the row count the newest ct_plan.metric_sync_log row says it wrote. A view that is
+    empty, or short, means the tables and the log have come apart -- a hand edit, a lost
+    update, or a view still pointing at an older set."""
+    from app.metrics import support_ddl as sddl
+    try:
+        rows = ch.query(f"SELECT sync_version, threshold_rows, metric_rows "
+                        f"FROM {sddl.LOG_TABLE} ORDER BY sync_version DESC LIMIT 1")
+        if not rows:
+            return [{"name": "metric sync", "ok": False, "kind": "ASSERT",
+                     "detail": f"{sddl.LOG_TABLE} is empty: nothing has been written yet"}]
+        version, want_th, want_me = int(rows[0][0]), int(rows[0][1]), int(rows[0][2])
+        live_th = ch.query(f"SELECT count() FROM {ddl.REPORTING_DB}.{catalog.THRESHOLDS}")[0][0]
+        live_me = ch.query(f"SELECT count() FROM {ddl.REPORTING_DB}.{catalog.METRICS}")[0][0]
+        problems = []
+        if int(live_th) != want_th:
+            problems.append(f"{catalog.THRESHOLDS} returns {live_th} rows, not {want_th}")
+        if int(live_me) != want_me:
+            problems.append(f"{catalog.METRICS} returns {live_me} rows, not {want_me}")
+        return [{"name": "metric sync", "ok": not problems, "kind": "ASSERT",
+                 "detail": "; ".join(problems) or f"set {version}: {want_th} threshold, "
+                                                  f"{want_me} metric row(s)"}]
+    except Exception as e:  # noqa: BLE001
+        return [{"name": "metric sync", "ok": False, "kind": "ASSERT",
+                 "detail": str(e).splitlines()[0][:300]}]
+
+
 def step70(ch) -> list[dict]:
     try:
         rows = [ch.query(sql) for sql in (tenant_scope.TENANT_TABLES_SQL, tenant_scope.POLICIES_SQL,
@@ -128,4 +157,4 @@ def run_all(ch, measures: list) -> list[dict]:
             out.append({"name": name, "ok": False, "kind": "ASSERT", "detail": "file not found in the image"})
         else:
             out += run_file(ch, path, **kwargs)
-    return out + invariants(ch) + step60(ch, measures) + step70(ch)
+    return out + invariants(ch) + step60(ch, measures) + metric_sync(ch) + step70(ch)

@@ -6,10 +6,14 @@
     ct_reporting.kv__metrics     one row per metric: its formula, measures, breakdowns, unit
 
 Power BI and ct-query read these instead of reaching into ct_config; Beacon reads the
-same through the API. The catalogue, thresholds and metrics are VALUES-backed views
-replaced in one statement, so a reader never sees a half-written list. They are regenerated after
-every build, delete and metric save (plan Task 5). A failure is logged, never raised:
-a measure that built must not be reported as failed because its catalogue row lagged.
+same through the API. They are regenerated after every build, delete and metric save
+(plan Task 5). A failure is logged, never raised: a measure that built must not be
+reported as failed because its catalogue row lagged.
+
+kv__catalog is still a VALUES-backed view, replaced in one statement so a reader never
+sees a half-written list. kv__thresholds and kv__metrics stopped being that on 7 Dec 2026:
+their definitions are fixed and they read ct_plan tables that app/metrics/support_sync.py
+fills, one whole set per update. kv__status reads kv__catalog.
 """
 from __future__ import annotations
 
@@ -20,7 +24,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.metrics import ddl
+from app.metrics import ddl, support_ddl
 from app.metrics.definition import breakdown_names
 from app.metrics.formula import FormulaError, referenced_accumulator_ids
 from app.metrics.thresholds import BANDS, ThresholdError, parse_thresholds
@@ -42,24 +46,11 @@ _CATALOG_COLUMNS = [
     ("refresh_minutes", "Nullable(Int64)"), ("build_status", "String"),
     ("built_at", "Nullable(DateTime)"),
 ]
-_THRESHOLD_COLUMNS = [
-    ("metric_id", "String"), ("tenant_id", "UInt16"), ("company_code", "String"),
-    ("warehouse_key", "String"), ("effective_from", "Date"),
-    ("red_op", "String"), ("red_value", "Nullable(Float64)"),
-    ("amber_op", "String"), ("amber_value", "Nullable(Float64)"),
-    ("green_op", "String"), ("green_value", "Nullable(Float64)"),
-    ("definition_version", "Int64"),
-]
-# Lists are comma-separated text, not Array: ct-odata and Power BI cannot read an Array.
-_METRIC_COLUMNS = [
-    ("metric_id", "String"), ("display_name", "String"), ("description", "String"),
-    ("formula", "String"), ("measures", "String"), ("breakdowns", "String"), ("unit", "String"),
-    ("red", "String"), ("amber", "String"), ("green", "String"),
-    ("company_overrides", "String"), ("compare_last_year", "UInt8"), ("owner", "String"),
-    ("standard_ref", "String"), ("definition_version", "Int64"),
-    ("created_at", "Nullable(DateTime)"), ("updated_at", "Nullable(DateTime)"),
-    ("changed_at", "Nullable(DateTime)"),
-]
+# The columns of kv__thresholds and kv__metrics now live with their tables, so the view
+# and the table it reads cannot drift apart. threshold_rows() and metric_rows() below
+# build their rows in exactly this order.
+_THRESHOLD_COLUMNS = support_ddl.THRESHOLD_COLUMNS
+_METRIC_COLUMNS = support_ddl.METRIC_COLUMNS
 
 
 def lit(value) -> str:
@@ -166,13 +157,17 @@ def build_catalog_sql(measures: list[Accumulator], db: str = ddl.REPORTING_DB) -
     return _values_view(CATALOG, _CATALOG_COLUMNS, catalog_rows(measures), db)
 
 
-def build_thresholds_sql(metrics: list[Metric], db: str = ddl.REPORTING_DB) -> str:
-    return _values_view(THRESHOLDS, _THRESHOLD_COLUMNS, threshold_rows(metrics), db)
+def build_thresholds_sql(metrics: list[Metric] | None = None, db: str = ddl.REPORTING_DB) -> str:
+    """A fixed definition over ct_plan.metric_thresholds since 7 Dec 2026. `metrics` is
+    kept so the callers that pass it (bootstrap) need no change; the rows are written by
+    app/metrics/support_sync.py, not typed into the view."""
+    return support_ddl.build_thresholds_view_sql(db)
 
 
-def build_metrics_sql(metrics: list[Metric], measures: list[Accumulator],
+def build_metrics_sql(metrics: list[Metric] | None = None, measures: list[Accumulator] | None = None,
                       db: str = ddl.REPORTING_DB) -> str:
-    return _values_view(METRICS, _METRIC_COLUMNS, metric_rows(metrics, measures), db)
+    """As build_thresholds_sql, over ct_plan.metric_definitions."""
+    return support_ddl.build_metrics_view_sql(db)
 
 
 def build_status_sql(db: str = ddl.REPORTING_DB, metric_db: str = ddl.METRIC_DB) -> str:
@@ -208,22 +203,40 @@ LEFT JOIN
 ) AS r ON r.measure_id = c.measure_id"""
 
 
+def push_support_rows(builder, metrics: list[Metric], measures: list[Accumulator]) -> dict:
+    """One set of threshold and metric rows into ct_plan. Blocking; never raises."""
+    from app.metrics import support_sync
+    return support_sync.push(builder, threshold_rows(metrics), metric_rows(metrics, measures))
+
+
 async def regenerate(db: AsyncSession, builder) -> bool:
-    """Rewrite the four views from ct_config. Returns False (and logs) on failure."""
+    """Bring the four support views up to date with ct_config. Returns False on failure.
+
+    kv__catalog and kv__status are still rewritten in full. kv__thresholds and kv__metrics
+    have fixed definitions: their rows are pushed into ct_plan first (support_sync), and
+    the two CREATE OR REPLACE statements only matter the first time, or after the schema
+    manager has rebuilt them. Every path that changes a metric or a measure reaches here,
+    so this is the one place the push has to be.
+    """
+    from app.metrics import support_sync
     try:
         measures = (await db.execute(select(Accumulator))).scalars().all()
         metrics = (await db.execute(select(Metric))).scalars().all()
+        result = await asyncio.to_thread(push_support_rows, builder, list(metrics), list(measures))
         statements = [build_catalog_sql(list(measures)), build_status_sql(),
-                      build_thresholds_sql(list(metrics)),
-                      build_metrics_sql(list(metrics), list(measures))]
+                      build_thresholds_sql(), build_metrics_sql()]
         for stmt in statements:
             await asyncio.to_thread(builder.command, stmt)
     except Exception:  # noqa: BLE001
         log.exception("could not regenerate the kv__ support views")
+        await support_sync.record(db, {"written": False,
+                                       "error": "the kv__ support views could not be rebuilt"})
         return False
+    await support_sync.record(db, result)
     # The schema manager expects what was just written (app/schema/record.py); best effort.
     from app.schema import record
     from app.schema.build import event_connection_id
     await record.record_quietly(db, await event_connection_id(db),
                                 [f"view:{ddl.REPORTING_DB}.{v}" for v in (CATALOG, STATUS, THRESHOLDS, METRICS)])
-    return True
+    # The views are right either way; False says ClickHouse does not hold the rows yet.
+    return not result.get("error")

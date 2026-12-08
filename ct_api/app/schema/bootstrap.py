@@ -249,6 +249,21 @@ class Bootstrap:
                    f"{len(rest) - len(skipped) - n_failed} built, {n_failed} failed, {len(skipped)} without DDL"
                    + (f" ({', '.join(skipped[:8])})" if skipped else ""))
 
+        # 3b: one metric-support update, so kv__thresholds and kv__metrics have rows. The
+        # three ct_plan tables were just built from their files; an empty metric_sync_log
+        # makes both views return nothing, which the smoke test would report as a failure.
+        try:
+            from app.metrics.catalog import metric_rows, threshold_rows
+            from app.metrics.support_sync import push as push_support
+            result = await asyncio.to_thread(
+                push_support, self.ch, threshold_rows(metrics), metric_rows(metrics, measures),
+                ensure_tables=False)
+            self._step("metric_sync", not result["error"],
+                       result["error"] or f"{result['threshold_rows']} threshold and "
+                                          f"{result['metric_rows']} metric row(s) written")
+        except Exception as e:  # noqa: BLE001
+            self._step("metric_sync", False, str(e).splitlines()[0][:300])
+
         # 4: the tenant reader mapping the policies read.
         try:
             from app.tenant_sync import _write, wanted_mapping

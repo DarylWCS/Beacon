@@ -66,6 +66,11 @@ class TargetClient:
     def command(self, sql: str) -> None:
         self._client.command(sql)
 
+    def insert(self, table: str, rows: list[tuple], columns: list[str]) -> None:
+        """Same shape as app/metrics/ch_builder.Builder.insert, so a writer that takes a
+        builder (the metric support tables at bootstrap) can be handed a target instead."""
+        self._client.insert(table, rows, column_names=columns)
+
     @property
     def raw(self):
         """The clickhouse_connect client, for the few writers that need insert()."""

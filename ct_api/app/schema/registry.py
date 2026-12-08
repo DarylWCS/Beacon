@@ -62,6 +62,17 @@ SERVICE_TABLES = (
     ("ct_master", "api_audit_log", "ct_query/audit.py, ct_odata/audit.py", False),
 )
 
+# Tables in a tenant-scoped database that carry no tenant_id, so no tenant_scope policy is
+# wanted on them. Every other table in those databases has one. The service tables say so
+# themselves; the rest are listed here. ct_plan.metric_definitions and metric_sync_log hold
+# the metric definitions and the update log behind kv__metrics, neither of which is a
+# tenant's data (app/metrics/support_ddl.py); the thresholds table beside them does carry
+# tenant_id and is policed, with tenant_id 0 left visible to every reader.
+UNTENANTED_TABLES = tuple(
+    [(db, name) for db, name, _, tenant in SERVICE_TABLES if not tenant]
+    + [("ct_plan", "metric_definitions"), ("ct_plan", "metric_sync_log")]
+)
+
 
 def schema_root() -> str:
     """The repo's clickhouse/ folder: mounted at /app/clickhouse in the container,
@@ -211,11 +222,23 @@ def event_objects(et: EventType) -> list[Wanted]:
     return out
 
 
+# kv__status reads kv__catalog; kv__thresholds and kv__metrics read the ct_plan tables
+# ct-api fills (app/metrics/support_ddl.py), so a bootstrap must create those tables first
+# or CREATE VIEW fails on a missing table.
+_SUPPORT_VIEW_DEPENDS = {
+    "kv__status": [object_id("view", "ct_reporting", "kv__catalog")],
+    "kv__thresholds": [object_id("table", "ct_plan", "metric_thresholds"),
+                       object_id("table", "ct_plan", "metric_sync_log")],
+    "kv__metrics": [object_id("table", "ct_plan", "metric_definitions"),
+                    object_id("table", "ct_plan", "metric_sync_log")],
+}
+
+
 def service_objects() -> list[Wanted]:
     return [Wanted("table", db, name, "service", where) for db, name, where, _ in SERVICE_TABLES]
 
 
-_UNTENANTED = {(db, name) for db, name, _, tenant in SERVICE_TABLES if not tenant}
+_UNTENANTED = set(UNTENANTED_TABLES)
 
 
 def tenant_policies(wanted: list[Wanted]) -> list[Wanted]:
@@ -242,8 +265,7 @@ async def generated_objects(db: AsyncSession) -> list[Wanted]:
     for a in measures:
         out += measure_objects(a)
     out += [Wanted("view", "ct_reporting", v, "measure", None, generator=GENERATORS["measure_support"],
-                   min_ch_version="24.4",
-                   depends_on=[object_id("view", "ct_reporting", "kv__catalog")] if v == "kv__status" else [])
+                   min_ch_version="24.4", depends_on=_SUPPORT_VIEW_DEPENDS.get(v, []))
             for v in SUPPORT_VIEWS]
     for et in (await db.execute(select(EventType))).scalars().all():
         out += event_objects(et)

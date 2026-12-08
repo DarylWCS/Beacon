@@ -48,6 +48,7 @@ CH = dict(
 )
 REPORTING_DB = os.getenv("CT_REPORTING_DB", "ct_reporting")
 METRIC_DB = os.getenv("CT_METRIC_DB", "ct_metric")
+PLAN_DB = os.getenv("CT_PLAN_DB", "ct_plan")
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "generated", "ct_reporting_measures.sql")
 COLD_MAX_AGE_HOURS = 26     # a split measure's history must have refreshed within a day (Phase 7)
 
@@ -93,6 +94,36 @@ def cmd_apply(_args) -> int:
     return 1 if out["errors"] else 0
 
 
+def metric_sync_problems(ch, views: set) -> list[str]:
+    """The two support views against the update log that fills them. Same checks as
+    ct-api's schema-manager smoke test (ct_api/app/schema/smoke.py metric_sync) and the
+    invariant metric_sync_orphan_view."""
+    problems: list[str] = []
+    stale = ch.query(
+        "SELECT name FROM system.tables WHERE database = %(db)s "
+        "AND name IN ('kv__thresholds', 'kv__metrics') AND position(create_table_query, 'VALUES') > 0",
+        parameters={"db": REPORTING_DB}).result_rows
+    for (name,) in stale:
+        problems.append(f"{REPORTING_DB}.{name}: the definition still holds VALUES; "
+                        f"redeploy ct-api or POST /api/v1/accumulators/build")
+    if not {"kv__thresholds", "kv__metrics"} <= views:
+        return problems
+    try:
+        rows = ch.query(f"SELECT sync_version, threshold_rows, metric_rows "
+                        f"FROM {PLAN_DB}.metric_sync_log ORDER BY sync_version DESC LIMIT 1").result_rows
+    except Exception as e:  # noqa: BLE001 -- the table is missing on a server not yet upgraded
+        return problems + [f"{PLAN_DB}.metric_sync_log cannot be read: {str(e).splitlines()[0][:200]}"]
+    if not rows:
+        return problems + [f"{PLAN_DB}.metric_sync_log is empty: nothing has been written yet"]
+    _, want_th, want_me = int(rows[0][0]), int(rows[0][1]), int(rows[0][2])
+    for view, want in (("kv__thresholds", want_th), ("kv__metrics", want_me)):
+        live = int(ch.query(f"SELECT count() FROM {REPORTING_DB}.{view}").result_rows[0][0])
+        if live != want:
+            problems.append(f"{REPORTING_DB}.{view} returns {live} rows, not the {want} "
+                            f"the last update wrote")
+    return problems
+
+
 def cmd_check(_args) -> int:
     ch = clickhouse_connect.get_client(**CH)
     problems: list[str] = []
@@ -115,6 +146,11 @@ def cmd_check(_args) -> int:
     for name in ("kv__catalog", "kv__status", "kv__thresholds", "kv__metrics"):
         if name not in views:
             problems.append(f"{REPORTING_DB}.{name} is missing")
+
+    # kv__thresholds and kv__metrics read ct_plan tables since 7 Dec 2026 (ct-api writes a
+    # whole set per update). The definitions must no longer hold VALUES, and each view must
+    # return exactly what the newest row of metric_sync_log says was written.
+    problems += metric_sync_problems(ch, views)
 
     refreshes = {r[0]: r[1:] for r in ch.query(
         "SELECT view, status, exception, last_success_time, last_success_duration_ms "

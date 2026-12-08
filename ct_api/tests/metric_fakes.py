@@ -6,14 +6,16 @@ answers DESCRIBE probes, keeps the COMMENT of refreshable views so a second buil
 see what is deployed, and can be told to fail a refresh or any statement.
 
 It also keeps inserted rows (`rows`, keyed by table), so the metric support tables behind
-kv__thresholds and kv__metrics can be tested end to end: `live_rows()` is what those views
+kv__catalog, kv__thresholds and kv__metrics can be tested end to end: `live_rows()` is what those views
 would return, and `fail_on` makes one insert fail the way a real one would.
 """
 from __future__ import annotations
 
 import re
 
-from app.metrics.support_ddl import DEFINITIONS_TABLE, LOG_TABLE, THRESHOLDS_TABLE  # noqa: F401
+from app.metrics.support_ddl import (  # noqa: F401
+    CATALOG_TABLE, DEFINITIONS_TABLE, LOG_TABLE, THRESHOLDS_TABLE,
+)
 
 SHIP_COLUMNS = {
     "tenant_id": "UInt16", "company_code": "String", "facility_code": "String", "warehouse_code": "String",
@@ -118,8 +120,8 @@ class _Builder:
         flat = " ".join(sql.split())
         if LOG_TABLE in flat and "ORDER BY sync_version DESC" in flat:
             last = self.fake.last_update()
-            # SELECT sync_version, content_hash, threshold_rows, metric_rows
-            return [(last[0], last[2], last[3], last[4])] if last else []
+            # sync_version, content_hash, threshold_rows, metric_rows, catalog_rows
+            return [(last[0], last[2], last[3], last[4], last[5])] if last else []
         m = re.match(r"SELECT count\(\) FROM (\S+) WHERE sync_version = (\d+)$", flat)
         if m:
             table, version = m.group(1), int(m.group(2))

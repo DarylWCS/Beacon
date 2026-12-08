@@ -95,28 +95,29 @@ def cmd_apply(_args) -> int:
 
 
 def metric_sync_problems(ch, views: set) -> list[str]:
-    """The two support views against the update log that fills them. Same checks as
-    ct-api's schema-manager smoke test (ct_api/app/schema/smoke.py metric_sync) and the
-    invariant metric_sync_orphan_view."""
+    """The three table-backed support views against the update log that fills them. Same
+    checks as ct-api's schema-manager smoke test (ct_api/app/schema/smoke.py metric_sync)
+    and the invariant metric_sync_orphan_view."""
+    backed = {"kv__catalog", "kv__thresholds", "kv__metrics"}
     problems: list[str] = []
     stale = ch.query(
         "SELECT name FROM system.tables WHERE database = %(db)s "
-        "AND name IN ('kv__thresholds', 'kv__metrics') AND position(create_table_query, 'VALUES') > 0",
-        parameters={"db": REPORTING_DB}).result_rows
+        "AND name IN %(views)s AND position(create_table_query, 'VALUES') > 0",
+        parameters={"db": REPORTING_DB, "views": tuple(sorted(backed))}).result_rows
     for (name,) in stale:
         problems.append(f"{REPORTING_DB}.{name}: the definition still holds VALUES; "
                         f"redeploy ct-api or POST /api/v1/accumulators/build")
-    if not {"kv__thresholds", "kv__metrics"} <= views:
+    if not backed <= views:
         return problems
     try:
-        rows = ch.query(f"SELECT sync_version, threshold_rows, metric_rows "
+        rows = ch.query(f"SELECT sync_version, threshold_rows, metric_rows, catalog_rows "
                         f"FROM {PLAN_DB}.metric_sync_log ORDER BY sync_version DESC LIMIT 1").result_rows
     except Exception as e:  # noqa: BLE001 -- the table is missing on a server not yet upgraded
         return problems + [f"{PLAN_DB}.metric_sync_log cannot be read: {str(e).splitlines()[0][:200]}"]
     if not rows:
         return problems + [f"{PLAN_DB}.metric_sync_log is empty: nothing has been written yet"]
-    _, want_th, want_me = int(rows[0][0]), int(rows[0][1]), int(rows[0][2])
-    for view, want in (("kv__thresholds", want_th), ("kv__metrics", want_me)):
+    for view, want in (("kv__thresholds", int(rows[0][1])), ("kv__metrics", int(rows[0][2])),
+                       ("kv__catalog", int(rows[0][3]))):
         live = int(ch.query(f"SELECT count() FROM {REPORTING_DB}.{view}").result_rows[0][0])
         if live != want:
             problems.append(f"{REPORTING_DB}.{view} returns {live} rows, not the {want} "

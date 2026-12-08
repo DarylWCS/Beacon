@@ -16,13 +16,6 @@ def acc(**kw):
     return Accumulator(**{**base, **kw})
 
 
-def test_literals_escape_quotes_and_backslashes():
-    assert catalog.lit("it's a \\ path") == "'it\\'s a \\\\ path'"
-    assert catalog.lit(None) == "NULL"
-    assert catalog.lit(3) == "3" and catalog.lit(True) == "1"
-    assert catalog.lit(datetime(2026, 10, 3, 9, 0, tzinfo=timezone.utc)) == "'2026-10-03 09:00:00'"
-
-
 def test_catalog_rows():
     rows = catalog.catalog_rows([
         acc(owner="Daryl", definition="Units shipped, by ship date", standard_ref="M-073",
@@ -36,20 +29,6 @@ def test_catalog_rows():
     assert pick[3] == "Perform a Pick" and pick[11] == "" and pick[12] is None
     assert ship[3] == "dv_shipment_line" and ship[8:12] == ("Daryl", "M-073", 3, "preagg")
     assert ship[12] == 60                                      # daily, pre-aggregated
-
-
-def test_catalog_sql_is_a_values_view():
-    sql = catalog.build_catalog_sql([acc(definition="Daryl's measure")])
-    assert sql.startswith("CREATE OR REPLACE VIEW ct_reporting.kv__catalog\nDEFINER = CURRENT_USER")
-    assert "SELECT * FROM VALUES('measure_id String, display_name String" in sql
-    assert "'Daryl\\'s measure'" in sql
-
-
-def test_empty_catalog_still_has_its_columns():
-    sql = catalog.build_catalog_sql([])
-    assert sql.endswith("WHERE 0")
-    assert "(NULL" not in sql.split("VALUES(")[1][:5]            # first column is a String
-    assert "built_at Nullable(DateTime)" in sql
 
 
 def test_metric_rows_copy_the_definition():
@@ -83,9 +62,10 @@ def test_metric_rows_copy_the_definition():
     assert orphan[4:6] == ("gone", "")                            # names a measure that does not exist
 
 
-def test_metrics_and_thresholds_views_read_their_tables():
-    """Since 7 Dec 2026 both definitions are fixed: the rows are in ct_plan, not in the
-    view. The same text whatever the metrics are, so the schema manager's hash is stable."""
+def test_the_support_views_read_their_tables():
+    """Since 7 Dec 2026 all three definitions are fixed: the rows are in ct_plan, not in
+    the view. The same text whatever the metrics are, so the schema manager's hash is
+    stable."""
     sql = catalog.build_metrics_sql([Metric(id="m", display_name="M", formula="a", unit="")], [acc(id="a")])
     assert sql.startswith("CREATE OR REPLACE VIEW ct_reporting.kv__metrics\nDEFINER = CURRENT_USER")
     assert "VALUES" not in sql
@@ -97,12 +77,19 @@ def test_metrics_and_thresholds_views_read_their_tables():
     assert "VALUES" not in th and "FROM ct_plan.metric_thresholds" in th
     assert catalog.build_thresholds_sql([]) == th
 
+    ca = catalog.build_catalog_sql([acc(definition="Daryl's measure")])
+    assert ca.startswith("CREATE OR REPLACE VIEW ct_reporting.kv__catalog" + chr(10) + "DEFINER")
+    assert "VALUES" not in ca and "Daryl" not in ca
+    assert "FROM ct_plan.measure_catalog" in ca
+    assert catalog.build_catalog_sql() == ca
+
 
 def test_the_views_select_exactly_their_table_columns():
     """The columns Power BI, the DAX export and ct-odata already know, in order."""
     from app.metrics import support_ddl
     for sql, columns in ((catalog.build_thresholds_sql(), support_ddl.THRESHOLD_COLUMNS),
-                         (catalog.build_metrics_sql(), support_ddl.METRIC_COLUMNS)):
+                         (catalog.build_metrics_sql(), support_ddl.METRIC_COLUMNS),
+                         (catalog.build_catalog_sql(), support_ddl.CATALOG_COLUMNS)):
         selected = sql.split("SELECT ", 1)[1].split("\nFROM ")[0]
         assert [c.strip() for c in selected.split(",")] == [name for name, _ in columns]
     assert [n for n, _ in support_ddl.THRESHOLD_COLUMNS][:5] == [

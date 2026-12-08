@@ -20,7 +20,7 @@ What this fixes:
 - A failed update is recorded and can be retried. Today a failure is only written to the ct-api log.
 - Every past set of thresholds is kept, so a past value can be looked up.
 
-Scope: the two views above. `kv__catalog` is built the same way today and is not changed by this spec (see Open questions).
+Scope: the two views above. `kv__catalog` followed on the same day (plan Phase 7, Open question 1): it reads `ct_plan.measure_catalog` under the same `metric_sync_log`, so all three sets switch over together. `kv__status` stays a view over `kv__catalog`.
 
 ## How it works today
 
@@ -256,7 +256,7 @@ The update goes to the designated event ClickHouse connection, the same server t
 |---|---|
 | `ct_api/app/metrics/support_ddl.py` (new) | The three table definitions, the column lists for inserts, the two view definitions and `ensure_statements()`. Same layout as `app/budgets/ddl.py`. |
 | `ct_api/app/metrics/support_sync.py` (new) | `ensure()`, `push()` (checksum, three inserts in order), `resync()` and the nightly compare. Same layout as `app/parameters/sync.py`. |
-| `ct_api/app/metrics/catalog.py` | `build_thresholds_sql()` and `build_metrics_sql()` return the fixed view definitions. `regenerate()` calls `support_sync.push()` in place of rewriting the two views. `threshold_rows()` and `metric_rows()` are not changed. `kv__catalog` and `kv__status` are not changed. |
+| `ct_api/app/metrics/catalog.py` | `build_thresholds_sql()`, `build_metrics_sql()` and (Phase 7) `build_catalog_sql()` return the fixed view definitions. `regenerate()` calls `support_sync.push()` in place of rewriting them. `threshold_rows()`, `metric_rows()` and `catalog_rows()` are not changed. `lit()` and `_values_view()` are deleted in Phase 7. `kv__status` is not changed. |
 | `ct_api/app/metrics/ddl.py` | `build_tenant_policy_ddl()` writes the `OR tenant_id = 0` variant for `metric_thresholds` only. |
 | `ct_api/app/api/routes/metrics.py` | New route `POST /api/v1/metrics/resync`. |
 | `ct_api/app/main.py` | Startup calls `ensure()` then `push()`. The nightly job calls the compare. |
@@ -349,13 +349,13 @@ Existing checks that must still pass:
 - `ct_odata/tests/test_catalog.py` and `test_edm.py`: the OData entity types of both views are unchanged.
 - Reporting step 90 smoke tests and the schema manager smoke test.
 - The nightly schema check, with the new tables registered and the row policy in place.
-- Bootstrap of an empty server ends with both views returning rows.
+- Bootstrap of an empty server ends with the table-backed views returning rows.
 
 ## Open questions
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Should `kv__catalog` (one row per measure) move to a table in the same change? | Not in this change. It is the same three modules with one table and can follow; until it does, `kv__catalog` still changes on every save. |
+| 1 | Should `kv__catalog` (one row per measure) move to a table in the same change? | ~~Not in this change.~~ **Done on 7 Dec 2026, right after** (plan Phase 7): `ct_plan.measure_catalog`, written in the same update as the other two and under the same `metric_sync_log` row, so a reader can never see a measure's catalogue row without its metric row. `metric_sync_log` gained `catalog_rows`. No `VALUES`-backed view is left. |
 | 2 | Full set per update, or one row per metric updated in place like budgets? | Full set. In-place rows need new columns and delete markers on Postgres `metrics`, and readers could see half an update. |
 | 3 | Keep every past set, or remove old ones? | Keep every set. One set is about 55 rows. Removing old sets needs a DELETE right that `ct_metric_builder` does not have on `ct_plan`. |
 | 4 | Should a reader stop seeing other tenants' company overrides? | Yes. The row policy in this spec does that. Today there is one tenant, so no reader loses rows they use. |

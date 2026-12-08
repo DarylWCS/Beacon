@@ -11,7 +11,9 @@ import pytest
 from app.metrics import catalog, support_ddl as sddl, support_sync
 from app.models.accumulator import Accumulator
 from app.models.metric import Metric
-from tests.metric_fakes import DEFINITIONS_TABLE, LOG_TABLE, THRESHOLDS_TABLE, FakeClickHouse
+from tests.metric_fakes import (
+    CATALOG_TABLE, DEFINITIONS_TABLE, LOG_TABLE, THRESHOLDS_TABLE, FakeClickHouse,
+)
 
 
 def acc(**kw):
@@ -37,12 +39,12 @@ async def _push(db, fake, metrics, measures=None):
 # ------------------------------------------------------------------ a first update
 
 @pytest.mark.asyncio
-async def test_first_update_fills_both_tables_and_logs_one_row(db_session):
+async def test_first_update_fills_every_table_and_logs_one_row(db_session):
     fake = FakeClickHouse()
     result = await _push(db_session, fake, [metric(thresholds={"red": "< 95"})], [acc()])
 
     assert result["written"] is True and result["error"] is None
-    assert (result["threshold_rows"], result["metric_rows"]) == (1, 1)
+    assert (result["threshold_rows"], result["metric_rows"], result["catalog_rows"]) == (1, 1, 1)
     assert len(fake.rows[LOG_TABLE]) == 1
     version = fake.rows[LOG_TABLE][0][0]
     assert result["sync_version"] == version
@@ -51,6 +53,8 @@ async def test_first_update_fills_both_tables_and_logs_one_row(db_session):
     assert threshold[:7] == ("fill", 0, "", "", date(1970, 1, 1), "<", 95.0)
     (definition,) = fake.live_rows(DEFINITIONS_TABLE)
     assert definition[0] == "fill" and definition[7] == "< 95"       # metric_id, red
+    (measure,) = fake.live_rows(CATALOG_TABLE)
+    assert measure[0] == "a" and measure[3] == "dv_shipment_line"    # measure_id, source
 
 
 @pytest.mark.asyncio
@@ -58,7 +62,8 @@ async def test_before_the_first_update_the_views_are_empty(db_session):
     """max() over an empty log is 0, which matches no row: empty, never wrong."""
     fake = FakeClickHouse()
     assert fake.live_rows(THRESHOLDS_TABLE) == [] and fake.live_rows(DEFINITIONS_TABLE) == []
-    assert support_sync._last_update(fake.builder) == (0, "", 0, 0)
+    assert fake.live_rows(CATALOG_TABLE) == []
+    assert support_sync._last_update(fake.builder) == (0, "", {})
 
 
 @pytest.mark.asyncio
@@ -75,7 +80,7 @@ async def test_the_log_row_is_written_last(db_session):
 
     fake.builder.insert = watching
     await _push(db_session, fake, [metric(thresholds={"red": "< 95"})], [acc()])
-    assert order == [THRESHOLDS_TABLE, DEFINITIONS_TABLE, LOG_TABLE]
+    assert order == [THRESHOLDS_TABLE, DEFINITIONS_TABLE, CATALOG_TABLE, LOG_TABLE]
 
 
 # ------------------------------------------------------------------ no change

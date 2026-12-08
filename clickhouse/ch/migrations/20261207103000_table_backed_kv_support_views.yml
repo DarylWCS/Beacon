@@ -1,5 +1,5 @@
 version: "20261207103000"
-name: "Table-backed kv__thresholds and kv__metrics"
+name: "Table-backed kv__ support views"
 table: "ct_plan.metric_sync_log"
 development: &development
   up: |
@@ -9,11 +9,36 @@ development: &development
         pushed_at       DateTime64(3, 'UTC'),
         content_hash    String,
         threshold_rows  UInt32,
-        metric_rows     UInt32
+        metric_rows     UInt32,
+        catalog_rows    UInt32
     )
     ENGINE = MergeTree
     ORDER BY sync_version
-    COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    ALTER TABLE ct_plan.metric_sync_log ADD COLUMN IF NOT EXISTS catalog_rows UInt32;
+    ALTER TABLE ct_plan.metric_sync_log MODIFY COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.measure_catalog
+    (
+        sync_version        UInt64,
+        measure_id          String,
+        display_name        String,
+        aggregate           String,
+        source              String,
+        time_column         String,
+        detail_level        String,
+        filter              String,
+        definition          String,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        mode                String,
+        refresh_minutes     Nullable(Int64),
+        build_status        String,
+        built_at            Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, measure_id)
+    COMMENT 'The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.';
     CREATE TABLE IF NOT EXISTS ct_plan.metric_thresholds
     (
         sync_version        UInt64,
@@ -63,6 +88,7 @@ development: &development
     DROP ROW POLICY IF EXISTS tenant_scope ON ct_plan.metric_thresholds;
     DROP TABLE IF EXISTS ct_plan.metric_thresholds;
     DROP TABLE IF EXISTS ct_plan.metric_definitions;
+    DROP TABLE IF EXISTS ct_plan.measure_catalog;
     DROP TABLE IF EXISTS ct_plan.metric_sync_log;
 test: *development
 production:
@@ -73,11 +99,36 @@ production:
         pushed_at       DateTime64(3, 'UTC'),
         content_hash    String,
         threshold_rows  UInt32,
-        metric_rows     UInt32
+        metric_rows     UInt32,
+        catalog_rows    UInt32
     )
     ENGINE = MergeTree
     ORDER BY sync_version
-    COMMENT 'One row per update of metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    ALTER TABLE ct_plan.metric_sync_log ADD COLUMN IF NOT EXISTS catalog_rows UInt32;
+    ALTER TABLE ct_plan.metric_sync_log MODIFY COMMENT 'One row per update of measure_catalog, metric_thresholds and metric_definitions. The newest sync_version is the set the kv__ views show. Written only by ct-api.';
+    CREATE TABLE IF NOT EXISTS ct_plan.measure_catalog
+    (
+        sync_version        UInt64,
+        measure_id          String,
+        display_name        String,
+        aggregate           String,
+        source              String,
+        time_column         String,
+        detail_level        String,
+        filter              String,
+        definition          String,
+        owner               String,
+        standard_ref        String,
+        definition_version  Int64,
+        mode                String,
+        refresh_minutes     Nullable(Int64),
+        build_status        String,
+        built_at            Nullable(DateTime)
+    )
+    ENGINE = MergeTree
+    ORDER BY (sync_version, measure_id)
+    COMMENT 'The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.';
     CREATE TABLE IF NOT EXISTS ct_plan.metric_thresholds
     (
         sync_version        UInt64,
@@ -127,4 +178,5 @@ production:
     DROP ROW POLICY IF EXISTS tenant_scope ON ct_plan.metric_thresholds;
     DROP TABLE IF EXISTS ct_plan.metric_thresholds;
     DROP TABLE IF EXISTS ct_plan.metric_definitions;
+    DROP TABLE IF EXISTS ct_plan.measure_catalog;
     DROP TABLE IF EXISTS ct_plan.metric_sync_log;

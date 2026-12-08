@@ -1,10 +1,12 @@
-"""Keep the ClickHouse tables behind kv__thresholds and kv__metrics in step with Postgres.
+"""Keep the ClickHouse tables behind the kv__ support views in step with Postgres.
 
 The budgets and parameters pattern (app/budgets/sync.py, app/parameters/sync.py) with one
 difference: a whole set is written each time, not a row per change. One update inserts
-every threshold row, then every metric row, then one row into ct_plan.metric_sync_log.
-The log row is the last write, and the views read only the newest sync_version, so a
-reader never sees half an update and the rows a failed update left behind are never shown.
+every threshold row, every metric row and every catalogue row, then one row into
+ct_plan.metric_sync_log. The log row is the last write, and the views read only the newest
+sync_version, so a reader never sees half an update and the rows a failed update left
+behind are never shown. One log for all three, so kv__catalog, kv__thresholds and
+kv__metrics always show one another's configuration.
 
 An update is skipped when the rows hash to what the last one wrote, so a measure build
 that changes no metric writes nothing. A failure is recorded in ct_config as an app
@@ -39,7 +41,7 @@ _ensured: set[str] = set()
 # --------------------------------------------------------------------------- ensure
 
 def ensure(builder) -> None:
-    """The three tables and the row policy, once per server."""
+    """The four tables and the row policy, once per server."""
     where = ch_builder.builder_location_key()
     if where in _ensured:
         return
@@ -55,10 +57,10 @@ def forget_ensured() -> None:
 # --------------------------------------------------------------------------- rows
 
 def _coerce(rows: list[tuple], columns: tuple[tuple[str, str], ...]) -> list[tuple]:
-    """catalog.threshold_rows() and metric_rows() were written for SQL literals, so a Date
-    arrives as text and a timestamp with its Postgres offset. The client inserts typed
-    values: parse the dates, drop the offset (the columns are plain DateTime, as the views
-    always were), and make a bool an integer."""
+    """catalog.catalog_rows(), threshold_rows() and metric_rows() were written for SQL
+    literals, so a Date arrives as text and a timestamp with its Postgres offset. The
+    client inserts typed values: parse the dates, drop the offset (the columns are plain
+    DateTime, as the views always were), and make a bool an integer."""
     types = [t for _, t in columns]
     out = []
     for row in rows:
@@ -75,30 +77,34 @@ def _coerce(rows: list[tuple], columns: tuple[tuple[str, str], ...]) -> list[tup
     return out
 
 
-def content_hash(thresholds: list[tuple], metrics: list[tuple]) -> str:
-    """SHA-256 of both sets, in the order they are inserted. Values are rendered with
+def content_hash(thresholds: list[tuple], metrics: list[tuple],
+                 catalog: list[tuple]) -> str:
+    """SHA-256 of all three sets, in the order they are inserted. Values are rendered with
     `str` where JSON has no form for them (dates, Decimals), which is one-to-one for
     every type these rows carry."""
-    payload = json.dumps([[list(r) for r in thresholds], [list(r) for r in metrics]],
+    payload = json.dumps([[list(r) for r in thresholds], [list(r) for r in metrics],
+                          [list(r) for r in catalog]],
                          default=str, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _last_update(builder) -> tuple[int, str, int, int]:
-    """(sync_version, content_hash, threshold_rows, metric_rows) of the newest update,
-    or zeros when nothing has been written to this server yet."""
+def _last_update(builder) -> tuple[int, str, dict[str, int]]:
+    """(sync_version, content_hash, {table: rows written}) of the newest update, or
+    (0, "", {}) when nothing has been written to this server yet."""
     rows = builder.query(
-        f"SELECT sync_version, content_hash, threshold_rows, metric_rows "
+        f"SELECT sync_version, content_hash, threshold_rows, metric_rows, catalog_rows "
         f"FROM {sddl.LOG_TABLE} ORDER BY sync_version DESC LIMIT 1")
     if not rows:
-        return 0, "", 0, 0
-    v, h, tr, mr = rows[0]
-    return int(v), str(h), int(tr), int(mr)
+        return 0, "", {}
+    v, h, tr, mr, cr = rows[0]
+    return int(v), str(h), {sddl.THRESHOLDS_TABLE: int(tr),
+                            sddl.DEFINITIONS_TABLE: int(mr),
+                            sddl.CATALOG_TABLE: int(cr)}
 
 
 # --------------------------------------------------------------------------- push
 
-def push(builder, thresholds: list[tuple], metrics: list[tuple], *,
+def push(builder, thresholds: list[tuple], metrics: list[tuple], catalog: list[tuple], *,
          ensure_tables: bool = True) -> dict:
     """Write one set, unless it is the set that is already there. Never raises.
 
@@ -109,49 +115,53 @@ def push(builder, thresholds: list[tuple], metrics: list[tuple], *,
     try:
         if ensure_tables:
             ensure(builder)
-        last_version, last_hash, _, _ = _last_update(builder)
+        last_version, last_hash, _ = _last_update(builder)
         th = _coerce(thresholds, sddl.THRESHOLD_COLUMNS)
         me = _coerce(metrics, sddl.METRIC_COLUMNS)
-        digest = content_hash(th, me)
+        ca = _coerce(catalog, sddl.CATALOG_COLUMNS)
+        digest = content_hash(th, me, ca)
         if digest == last_hash:
             return {"written": False, "unchanged": True, "sync_version": last_version,
-                    "threshold_rows": len(th), "metric_rows": len(me), "error": None}
+                    "threshold_rows": len(th), "metric_rows": len(me),
+                    "catalog_rows": len(ca), "error": None}
         # Milliseconds since 1970, but never at or below the last version: two updates in
         # one millisecond, or a clock that stepped back, would otherwise hide the new set.
         version = max(int(time.time() * 1000), last_version + 1)
-        if th:
-            builder.insert(sddl.THRESHOLDS_TABLE, [(version,) + r for r in th],
-                           list(sddl.THRESHOLD_INSERT_COLUMNS))
-        if me:
-            builder.insert(sddl.DEFINITIONS_TABLE, [(version,) + r for r in me],
-                           list(sddl.METRIC_INSERT_COLUMNS))
+        for table, rows, columns in (
+                (sddl.THRESHOLDS_TABLE, th, sddl.THRESHOLD_INSERT_COLUMNS),
+                (sddl.DEFINITIONS_TABLE, me, sddl.METRIC_INSERT_COLUMNS),
+                (sddl.CATALOG_TABLE, ca, sddl.CATALOG_INSERT_COLUMNS)):
+            if rows:
+                builder.insert(table, [(version,) + r for r in rows], list(columns))
         # Last: until this row lands the views still show the previous set.
         builder.insert(sddl.LOG_TABLE,
                        [(version, datetime.now(timezone.utc).replace(tzinfo=None), digest,
-                         len(th), len(me))],
+                         len(th), len(me), len(ca))],
                        list(sddl.LOG_INSERT_COLUMNS))
     except Exception as e:  # noqa: BLE001 -- a failed push must not fail the save
         log.warning("metric support push failed: %s", e)
         return {"written": False, "unchanged": False, "sync_version": None,
                 "threshold_rows": len(thresholds), "metric_rows": len(metrics),
-                "error": str(e)[:2000]}
+                "catalog_rows": len(catalog), "error": str(e)[:2000]}
     return {"written": True, "unchanged": False, "sync_version": version,
-            "threshold_rows": len(th), "metric_rows": len(me), "error": None}
+            "threshold_rows": len(th), "metric_rows": len(me), "catalog_rows": len(ca),
+            "error": None}
 
 
-async def rows_from_db(db: AsyncSession) -> tuple[list[tuple], list[tuple]]:
-    """The threshold rows and metric rows as ct_config has them now."""
-    from app.metrics.catalog import metric_rows, threshold_rows      # late: catalog imports this module
+async def rows_from_db(db: AsyncSession) -> tuple[list[tuple], list[tuple], list[tuple]]:
+    """The threshold, metric and catalogue rows as ct_config has them now."""
+    # late: catalog imports this module
+    from app.metrics.catalog import catalog_rows, metric_rows, threshold_rows
     from app.models.accumulator import Accumulator
     from app.models.metric import Metric
     measures = list((await db.execute(select(Accumulator))).scalars().all())
     metrics = list((await db.execute(select(Metric))).scalars().all())
-    return threshold_rows(metrics), metric_rows(metrics, measures)
+    return threshold_rows(metrics), metric_rows(metrics, measures), catalog_rows(measures)
 
 
 async def push_from_db(db: AsyncSession, builder) -> dict:
-    thresholds, metrics = await rows_from_db(db)
-    result = await asyncio.to_thread(push, builder, thresholds, metrics)
+    thresholds, metrics, catalog = await rows_from_db(db)
+    result = await asyncio.to_thread(push, builder, thresholds, metrics, catalog)
     await record(db, result)
     return result
 
@@ -168,27 +178,25 @@ async def compare(db: AsyncSession, builder) -> dict:
 
     Two questions, both cheap: the hash of the rows ct_config holds against the hash the
     last update recorded (ClickHouse is behind, or a push was lost), and the row counts in
-    the two tables against the counts that update recorded (a table changed or emptied by
-    hand). The values themselves are not re-read: the hash already covers them.
+    the three tables against the counts that update recorded (a table changed or emptied
+    by hand). The values themselves are not re-read: the hash already covers them.
     """
     problems: list[str] = []
     checked_at = datetime.now(timezone.utc).isoformat()
     try:
-        thresholds, metrics = await rows_from_db(db)
+        thresholds, metrics, catalog = await rows_from_db(db)
         wanted = content_hash(_coerce(thresholds, sddl.THRESHOLD_COLUMNS),
-                              _coerce(metrics, sddl.METRIC_COLUMNS))
+                              _coerce(metrics, sddl.METRIC_COLUMNS),
+                              _coerce(catalog, sddl.CATALOG_COLUMNS))
 
         def _read():
-            version, digest, n_th, n_me = _last_update(builder)
-            if version == 0:
-                return version, digest, n_th, n_me, 0, 0
-            live_th = builder.query(f"SELECT count() FROM {sddl.THRESHOLDS_TABLE} "
-                                    f"WHERE sync_version = {version}")[0][0]
-            live_me = builder.query(f"SELECT count() FROM {sddl.DEFINITIONS_TABLE} "
-                                    f"WHERE sync_version = {version}")[0][0]
-            return version, digest, n_th, n_me, int(live_th), int(live_me)
+            version, digest, counts = _last_update(builder)
+            live = {t: int(builder.query(f"SELECT count() FROM {t} "
+                                         f"WHERE sync_version = {version}")[0][0])
+                    for t in counts} if version else {}
+            return version, digest, counts, live
 
-        version, digest, n_th, n_me, live_th, live_me = await asyncio.to_thread(_read)
+        version, digest, counts, live = await asyncio.to_thread(_read)
     except Exception as e:  # noqa: BLE001
         result = {"ok": False, "checked_at": checked_at, "sync_version": None,
                   "problems": [f"could not read {sddl.LOG_TABLE}: {str(e)[:300]}"]}
@@ -200,12 +208,11 @@ async def compare(db: AsyncSession, builder) -> dict:
     elif digest != wanted:
         problems.append("ClickHouse is behind ct_config: the metric rows have changed "
                         "since the last update")
-    if version and live_th != n_th:
-        problems.append(f"{sddl.THRESHOLDS_TABLE} holds {live_th} rows for the live set, "
-                        f"not the {n_th} that were written")
-    if version and live_me != n_me:
-        problems.append(f"{sddl.DEFINITIONS_TABLE} holds {live_me} rows for the live set, "
-                        f"not the {n_me} that were written")
+    if version:
+        for table, written in counts.items():
+            if live.get(table) != written:
+                problems.append(f"{table} holds {live.get(table)} rows for the live set, "
+                                f"not the {written} that were written")
 
     result = {"ok": not problems, "checked_at": checked_at, "sync_version": version or None,
               "problems": problems}

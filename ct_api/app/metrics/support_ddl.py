@@ -1,12 +1,17 @@
-"""The ClickHouse tables behind ct_reporting.kv__thresholds and kv__metrics.
+"""The ClickHouse tables behind ct_reporting.kv__catalog, kv__thresholds and kv__metrics.
 
-Until 7 Dec 2026 both views carried their rows as VALUES literals, rewritten in full on
-every metric save (app/metrics/catalog.py). They now read three tables in ct_plan, beside
+Until 7 Dec 2026 all three carried their rows as VALUES literals, rewritten in full on
+every metric save (app/metrics/catalog.py). They now read four tables in ct_plan, beside
 budget_values and parameter_values:
 
+    ct_plan.measure_catalog     the rows kv__catalog shows, one full set per update
     ct_plan.metric_thresholds   the rows kv__thresholds shows, one full set per update
     ct_plan.metric_definitions  the rows kv__metrics shows, one full set per update
     ct_plan.metric_sync_log     one row per update; its newest sync_version is the live set
+
+One log for all three, so the whole measure and metric configuration switches over
+together and a reader can never see a measure's catalogue row without its metric row.
+kv__status is the exception: it reads kv__catalog, so it stays a view over a view.
 
 The view definitions are therefore constant, so the schema manager compares a fixed hash,
 the values can be found in a table, and every past set stays as history. The master copy
@@ -23,10 +28,12 @@ from __future__ import annotations
 from app.budgets.ddl import PLAN_DB
 from app.metrics.ddl import REPORTING_DB, build_tenant_policy_ddl
 
+CATALOG_TABLE = f"{PLAN_DB}.measure_catalog"
 THRESHOLDS_TABLE = f"{PLAN_DB}.metric_thresholds"
 DEFINITIONS_TABLE = f"{PLAN_DB}.metric_definitions"
 LOG_TABLE = f"{PLAN_DB}.metric_sync_log"
 
+CATALOG_VIEW = "kv__catalog"
 THRESHOLDS_VIEW = "kv__thresholds"
 METRICS_VIEW = "kv__metrics"
 
@@ -34,8 +41,16 @@ METRICS_VIEW = "kv__metrics"
 # column the views filter on. Never selected by the views -- their columns are unchanged.
 VERSION_COLUMN = "sync_version"
 
-# Exactly the columns both views have today (app/metrics/catalog.py before this change).
-# Lists are comma-separated text, not Array: ct-odata and Power BI cannot read an Array.
+# Exactly the columns the three views have today (app/metrics/catalog.py before this
+# change). Lists are comma-separated text, not Array: ct-odata and Power BI cannot read one.
+CATALOG_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("measure_id", "String"), ("display_name", "String"), ("aggregate", "String"),
+    ("source", "String"), ("time_column", "String"), ("detail_level", "String"),
+    ("filter", "String"), ("definition", "String"), ("owner", "String"),
+    ("standard_ref", "String"), ("definition_version", "Int64"), ("mode", "String"),
+    ("refresh_minutes", "Nullable(Int64)"), ("build_status", "String"),
+    ("built_at", "Nullable(DateTime)"),
+)
 THRESHOLD_COLUMNS: tuple[tuple[str, str], ...] = (
     ("metric_id", "String"), ("tenant_id", "UInt16"), ("company_code", "String"),
     ("warehouse_key", "String"), ("effective_from", "Date"),
@@ -56,13 +71,16 @@ METRIC_COLUMNS: tuple[tuple[str, str], ...] = (
 LOG_COLUMNS: tuple[tuple[str, str], ...] = (
     (VERSION_COLUMN, "UInt64"), ("pushed_at", "DateTime64(3, 'UTC')"),
     ("content_hash", "String"), ("threshold_rows", "UInt32"), ("metric_rows", "UInt32"),
+    ("catalog_rows", "UInt32"),
 )
 
 # What support_sync.push() passes to builder.insert(), in this order.
+CATALOG_INSERT_COLUMNS = (VERSION_COLUMN,) + tuple(c for c, _ in CATALOG_COLUMNS)
 THRESHOLD_INSERT_COLUMNS = (VERSION_COLUMN,) + tuple(c for c, _ in THRESHOLD_COLUMNS)
 METRIC_INSERT_COLUMNS = (VERSION_COLUMN,) + tuple(c for c, _ in METRIC_COLUMNS)
 LOG_INSERT_COLUMNS = tuple(c for c, _ in LOG_COLUMNS)
 
+_CATALOG_ORDER = (VERSION_COLUMN, "measure_id")
 _THRESHOLDS_ORDER = (VERSION_COLUMN, "metric_id", "tenant_id", "company_code",
                      "warehouse_key", "effective_from")
 _DEFINITIONS_ORDER = (VERSION_COLUMN, "metric_id")
@@ -79,8 +97,12 @@ def _table_ddl(table: str, columns: tuple[tuple[str, str], ...], order_by: tuple
 
 LOG_DDL = _table_ddl(
     LOG_TABLE, LOG_COLUMNS, (VERSION_COLUMN,),
-    "One row per update of metric_thresholds and metric_definitions. The newest "
-    "sync_version is the set the kv__ views show. Written only by ct-api.")
+    "One row per update of measure_catalog, metric_thresholds and metric_definitions. "
+    "The newest sync_version is the set the kv__ views show. Written only by ct-api.")
+
+CATALOG_DDL = _table_ddl(
+    CATALOG_TABLE, ((VERSION_COLUMN, "UInt64"),) + CATALOG_COLUMNS, _CATALOG_ORDER,
+    "The measure catalogue, a copy of ct_config.accumulators. Written only by ct-api.")
 
 THRESHOLDS_DDL = _table_ddl(
     THRESHOLDS_TABLE, ((VERSION_COLUMN, "UInt64"),) + THRESHOLD_COLUMNS, _THRESHOLDS_ORDER,
@@ -115,6 +137,10 @@ def _view_ddl(view: str, table: str, columns: tuple[tuple[str, str], ...],
             f"WHERE {VERSION_COLUMN} = (SELECT max({VERSION_COLUMN}) FROM {LOG_TABLE})")
 
 
+def build_catalog_view_sql(db: str = REPORTING_DB) -> str:
+    return _view_ddl(CATALOG_VIEW, CATALOG_TABLE, CATALOG_COLUMNS, db)
+
+
 def build_thresholds_view_sql(db: str = REPORTING_DB) -> str:
     return _view_ddl(THRESHOLDS_VIEW, THRESHOLDS_TABLE, THRESHOLD_COLUMNS, db)
 
@@ -124,11 +150,16 @@ def build_metrics_view_sql(db: str = REPORTING_DB) -> str:
 
 
 def ensure_statements() -> list[str]:
-    """The three tables and the one row policy, run at startup and by bootstrap.
+    """The four tables and the one row policy, run at startup and by bootstrap.
+
+    Creates only. ct_metric_builder has CREATE TABLE, INSERT and SELECT on ct_plan and
+    nothing else (clickhouse/access/ct_metric_builder.sql), so a table already there in an
+    older shape cannot be brought forward from here: metric_sync_log gained catalog_rows
+    on 7 Dec 2026 through the migration, which runs as the target's own admin user.
 
     Only metric_thresholds carries tenant_id. Its policy is the `OR tenant_id = 0`
     variant (app/metrics/ddl.TENANT_POLICY_PUBLIC_ROW_TABLES), so a reader keeps the
     metric's default thresholds and sees only its own tenant's company overrides.
     """
-    return [LOG_DDL, THRESHOLDS_DDL, DEFINITIONS_DDL,
+    return [LOG_DDL, CATALOG_DDL, THRESHOLDS_DDL, DEFINITIONS_DDL,
             build_tenant_policy_ddl(THRESHOLDS_TABLE)]

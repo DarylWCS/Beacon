@@ -15,6 +15,7 @@
 | Date | Change |
 |---|---|
 | 2026-12-08 | First version. The design review below closes four of the doc's six open questions from the code. |
+| 2026-12-08 | **Phase 3 run on the reference target** (`Clickhouse-Cloud`, `eel0w2zdr2…`), 17:55–18:01 server time, after #90 and #89 merged. `POST /accumulators/build`: **72 built, 0 errors, 368 s**. Every check in 3.3 passed and is recorded under 3.1. The two that matter: the column fingerprint came back **identical**, so no reader sees a changed column; and the `agg_` DDL and MV-comment fingerprints came back identical with the row count unchanged, so **nothing was rebuilt or refilled** — the builder took the cheap path for all 72, as designed. One thing the plan did not foresee: the **latest-date rule is now the dominant cost for snapshot measures** (Open 7 below). One thing found, not caused: **`agg_pick_units_picked_mv` is failing to refresh on a memory limit** (Open 8). |
 | 2026-12-08 | Built on `perf/kv-bucket-date-sort-order` (PR #90): Phase 0 and Phase 1 done, `pytest ct_api/tests` 1118 passed with one failure that predates the branch (`test_connections_spec.py::test_known_types`, which has not caught up with the `csv` connection type). **Phase 2 turned out not to exist** — the local stack builds measures on Cloud, see below — so its place is taken by the read-only Cloud capture now written into 3.1, which measures the saving live: 16,384 rows read against 659,357, same answer. Nothing has been written to any ClickHouse server. |
 
 ---
@@ -91,7 +92,28 @@ Run outside the refresh minutes (`:00 :15 :30 :45`), so the builds do not queue 
   | The same through the proposed view shape | the subquery with `toDate(bucket) AS bucket_date` | **8,300 / 1,286,736**, `rows_read` **16,384** — 40× less, measured live |
   | `ct_metric.agg_*` objects | `count()`, and `cityHash64` over name + `metadata_modification_time` | **146** objects, fingerprint **17036028929207080594**, newest `2026-12-08 06:34:10` — must be unchanged after |
 
-  Also save `GET /api/v1/accumulators` (ids, `build_status`, `effective_preaggregate`) just before 3.2: a measure already in `error`, or one whose source drifted, is the only thing that would make the rebuild do real work.
+  Also save `GET /api/v1/accumulators` (ids, `build_status`, `effective_preaggregate`) just before 3.2: a measure already in `error`, or one whose source drifted, is the only thing that would make the rebuild do real work. On the day: all 72 `live` and `preaggregate`, so every one was expected to take the cheap path, and did.
+
+  **Result, 8 December 2026 after the rebuild.** `metadata_modification_time` turned out to be the wrong signal for "nothing was rebuilt" — it moves on its own as refreshes run — so the check became the `agg_` **DDL** fingerprint plus the MV **`COMMENT`** fingerprint, which is the hash the builder itself compares.
+
+  | Check | Before | After |
+  |---|---|---|
+  | `kv_` views computing `bucket_date` | 0 of 72 | **72 of 72**, none left on the stored column |
+  | Column fingerprint / count | `16245520477572312917` / 768 | **identical** |
+  | `bucket_date` columns typed plain `Date` | 72 | **72** |
+  | `ct_metric.agg_*` DDL fingerprint | `6309410797284692403` | **identical** |
+  | `ct_metric.agg_*` MV `COMMENT` fingerprint | `5759334512932343739` | **identical** — the cheap path, no refill |
+  | Rows across the `agg_` tables | 3,061,872 | **3,061,872** |
+  | `kv_pick_units_picked`, CLICK, 2 Nov | 8,300 / 1,286,736, 659,357 read | **same answer, 16,384 read** |
+  | `EXPLAIN indexes = 1` | — | `Condition: and((toDate(bucket) in [20759, 20759]), (company_code in ['CLICK']))`, **Granules 2/80** |
+  | `bucket_date IN (two dates)` | — | 16,384 read |
+  | `bucket_date BETWEEN` 28 days | 659,357 read | 196,608 read (189,582 returned) |
+  | `bucket_date >=` a date | 659,357 read | 266,141 read (260,155 returned) |
+  | latest-date rule, `= (SELECT max(bucket_date) …)` | 1,318,714 read | 671,546 read |
+  | Schema check, reference target | — | **`drifted_generated` empty**; `kv_` views all `DEFINER = ct_metric_builder` |
+  | Step 90 assertions on `kv_` views | — | 0 missing `bucket`/`bucket_date`, 0 columns Power BI cannot load |
+  | Support views (`kv__catalog`/`thresholds`/`metrics`) | table-backed | unchanged, `kv__status` 72 rows |
+  | Beacon `GET /values` | — | `pick_shippers_m`, `pick_rate`, `picks_units_m` all return values over a 7-day window |
 - **3.2 Deploy and rebuild.** Merge, redeploy ct-api, then `POST /api/v1/accumulators/build` with no `ids`. `errors` must be empty and `built` must list every measure.
 - **3.3 After.** Compare against 3.1:
   1. the column snapshot is identical (names, positions, types — `bucket_date` is still non-nullable `Date` in fourth place);
@@ -116,6 +138,12 @@ Revert the commit, redeploy ct-api, `POST /api/v1/accumulators/build` again — 
 | A measure that was already drifting is rebuilt during the run | Expected, not caused by this change. 3.1 records build status and mode first, so an unexpected rebuild is identifiable. |
 | A server bootstrapped between the deploy and the rebuild | `app/schema/bootstrap.py` copies `kv_`, `agg_` and service DDL from the **reference server's live DDL**, so a server bootstrapped before 3.2 gets the old view text. Either bootstrap after the Cloud rebuild, or run `/accumulators/build` on the new server once it is up. |
 | Power BI models break | Column names, order and types do not change, and `CREATE OR REPLACE VIEW` swaps the view in one step. 3.3 check 1 is the gate. |
+
+## Open after the rollout
+
+**Open 7 — the latest-date rule is now the dominant cost for snapshot measures.** `_snapshot_filter` in `app/metrics/sql.py` writes `AND bucket_date = (SELECT max(bucket_date) FROM <view> WHERE <range>)`. The outer condition now uses the key, so the pair fell from 1,318,714 rows read to 671,546 — but 659,357 of what is left is the subquery, which still scans the window to find the maximum. Halving it was free; removing it is a separate change (`max(bucket)` over a key prefix, or reading the latest date from `kv__catalog`). Every stock measure on a Beacon board pays this.
+
+**Open 8 — `ct_metric.agg_pick_units_picked_mv` is failing to refresh.** The schema check's `refresh_failing` invariant is red: *(total) memory limit exceeded: would use 10.36 GiB … maximum: 10.37 GiB*, `retry` 4. **This is not from this change.** Its last success was `17:01:24` and the failed attempt `17:39:58` — before ct-api was recreated on the new image (`17:49:58`) and before the rebuild started. The rebuild cannot refill an `agg_` table whose MV hash it did not change, and the row count proves none was. It does mean that measure's data was an hour stale at the time of the check, and the MV needs looking at on its own: it is the largest measure on a 12 GiB replica. 28 of the 73 refreshables had a last success older than 30 minutes at 18:00, which is worth a second look alongside it.
 
 ## Out of scope
 

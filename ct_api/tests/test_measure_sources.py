@@ -141,3 +141,49 @@ def test_margin_must_be_a_fraction():
     with pytest.raises(ValueError):
         sources.pays_off(plan, build_seconds=1.0, view_seconds={}, table_seconds={},
                          refresh_minutes={}, margin=1.0)
+
+
+# ------------------------------------------------------------------ schema check
+
+def test_source_objects_are_registered_with_their_dependencies():
+    from app.schema.registry import source_objects
+    table, mv = source_objects(["dv_putaway_task"])
+    assert table.id == "table:ct_metric.src_dv_putaway_task"
+    assert mv.id == "materialized_view:ct_metric.src_dv_putaway_task_mv"
+    assert table.depends_on == ["view:ct_reporting.dv_putaway_task"]
+    assert mv.depends_on == ["table:ct_metric.src_dv_putaway_task",
+                             "view:ct_reporting.dv_putaway_task"]
+    assert (table.origin, table.origin_ref) == ("measure", "dv_putaway_task")
+
+
+async def test_built_sources_are_recorded_for_the_schema_check(monkeypatch):
+    """Without this a source is only ever compared with whatever the first check found,
+    so the first rebuild — a changed cadence, a changed view — reads as drift for ever."""
+    from app.metrics import builder as mb
+    seen = {}
+
+    async def fake_record(db, conn, ids):
+        seen["conn"], seen["ids"] = conn, ids
+
+    async def fake_conn(db):
+        return "conn-1"
+
+    monkeypatch.setattr("app.schema.record.record_quietly", fake_record)
+    monkeypatch.setattr("app.schema.build.event_connection_id", fake_conn)
+
+    await mb._record_sources_for_schema_check(None, ["dv_putaway_pallet", "dv_putaway_task"])
+    assert seen["conn"] == "conn-1"
+    assert seen["ids"] == [
+        "table:ct_metric.src_dv_putaway_pallet",
+        "materialized_view:ct_metric.src_dv_putaway_pallet_mv",
+        "table:ct_metric.src_dv_putaway_task",
+        "materialized_view:ct_metric.src_dv_putaway_task_mv"]
+
+
+async def test_nothing_is_recorded_when_no_source_was_built(monkeypatch):
+    from app.metrics import builder as mb
+    called = []
+    monkeypatch.setattr("app.schema.record.record_quietly",
+                        lambda *a, **k: called.append(a))
+    await mb._record_sources_for_schema_check(None, [])
+    assert called == []

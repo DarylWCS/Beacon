@@ -1,0 +1,170 @@
+# Plan: Shared source tables for measure pre-aggregation
+
+**Spec:** `docs/superpowers/specs/2026-12-09-shared-measure-source-tables-design.md`
+**Server:** ClickHouse Cloud `eel0w2zdr2` (the reference target, `Clickhouse-Cloud`).
+
+## Phase 1 — the machinery, switched off (9 Dec 2026, PR #93)
+
+`app/metrics/sources.py` (the eligibility and pays-off rules), `ddl.build_source_ddl` /
+`build_drop_source_ddl`, `DEPENDS ON` on a consuming measure, `builder.ensure_sources`,
+and the new objects in the schema registry. The source set was empty by default, so no
+ClickHouse object changed. 1,167 tests passed.
+
+The one refinement to the spec: the **rollout gate**, the app setting
+`measure_source_views`. Eligibility and cadence stay derived from the measures; the gate
+only decides how much is switched on, and only ever narrows. Recorded in the spec.
+
+## Phase 2 — `dv_assignment_line` (9 Dec 2026)
+
+ct-api rebuilt from merged `main` and recreated (`--no-deps --force-recreate --no-build`),
+`measure_source_views` set to `dv_assignment_line`, then
+`POST /api/v1/accumulators/build?ids=pick_units,pick_units_picked,repicks_created,repicks_completed`.
+272 s, `{"built": [all four], "errors": {}, "sources": {"built": ["dv_assignment_line"]}}`.
+
+The derived plan was exactly as designed: cadence 30 min (the finest consumer,
+`pick_units_picked`), all four measures as consumers, and **no shared time column** — the
+four read `ship_date`, `picked_ts`, `picked_ts` and `assignment_created_date` — so the
+source's sorting key is `(tenant_id, company_code)`.
+
+### Cost
+
+| measure | every | before | after (first pass) |
+|---|---:|---:|---:|
+| `pick_units` | 60 min | 749.3 s | 3.4 s |
+| `pick_units_picked` | 30 min | 144.0 s **failing** | 3.0 s |
+| `repicks_completed` | 60 min | 29.9 s **failing** | 1.1 s |
+| `repicks_created` | 60 min | 8.4 s | 1.2 s |
+| `src_dv_assignment_line_mv` | 30 min | — | 104.1 s |
+
+```
+before   749.3 + 144.0×2 + 29.9 + 8.4            = 1,075.5 MV-seconds/hour
+after    104.1×2 + 3.4 + 3.0×2 + 1.1 + 1.2       =   219.9 MV-seconds/hour
+```
+
+The view side had degraded badly before this ran: `pick_units` was measured at 169.7 s,
+then 358.2 s, then 749.3 s over two days, and two of the four were failing outright
+(`Code: 241 … (total) memory limit exceeded`). Both are clean now.
+
+The source table is **13,152,232 rows, ~366 MiB**, as the Phase 0 experiment measured.
+
+**These are first-pass figures and they flatter the result.** Watching real cycles
+afterwards gave 44.0 s and 143.1 s for the source, and 8.7 / 9.1 / 4.9 / 8.0 s for the four
+measures. Steady-state numbers vary by a factor of three; see R5 in the spec, and use
+several readings for any decision.
+
+### Correctness
+
+The sum over the last 30 whole local days, from each `kv_` view before and after, and the
+`agg_` row counts:
+
+| measure | before | after | `agg_` rows |
+|---|---:|---:|---:|
+| `pick_units` | 25,076,712.00 | 25,076,712.00 | 417,556 → 417,556 |
+| `pick_units_picked` | 25,211,149.00 | 25,211,149.00 | 659,357 → 659,357 |
+| `repicks_created` | 87,700.00 | 87,700.00 | 1,982 → 1,982 |
+| `repicks_completed` | 87,741.00 | 87,741.00 | 1,926 → 1,926 |
+
+Identical on all four. Every `agg_<id>_mv` carries
+`DEPENDS ON ct_metric.src_dv_assignment_line_mv`, reads `ct_metric.src_dv_assignment_line`,
+does not mention `ct_reporting.dv_assignment_line`, and has no `RANDOMIZE FOR`.
+
+### Schema check (reference target)
+
+`drifted_generated: 0` — the new objects match what ct-api recorded; 1,342 objects ok.
+
+- `tenant_table_without_policy` — count 0, so `src_dv_assignment_line` has its
+  `tenant_scope` policy. This is the only confirmation available: `ct_metric_builder` has
+  no `SELECT` on `system.row_policies` and cannot run `SHOW ROW POLICIES`.
+- `refresh_failing` — count 0, where two of these four were failing before.
+
+Pre-existing and untouched: `drifted_hand` lists `grant:_server.ct_metric_builder`,
+`view:ct_reporting.dv_budget`, `view:ct_reporting.dv_movement`, and `dv_capacity_day` shows
+as missing from `ct_plan` and extra in `ct_reporting`.
+
+## Q1 — how a dependent of a different period is scheduled
+
+**Answered on the server, 9 Dec 2026**, with the source on 30 minutes, one measure on 30
+and three on 60. Observed at the hour boundary:
+
+```
+15:59:59  all four dependents  -> WaitingForDependencies
+16:00:18  src_dv_assignment_line_mv -> Running
+16:02:41  source done (143.1 s)
+16:02:42  all four dependents  -> Running
+16:03:03  all four Scheduled;  next = 16:30 (the 30-min measure), 17:00 (the three hourly)
+```
+
+1. **A dependent waits for the source's run in its own timeslot**, whatever the period
+   ratio. The three hourly measures ignored the source's 15:27:58 run completely and waited
+   for the 16:00 one.
+2. **A dependent runs once per its own period**, not once per source run. No measure
+   refreshed more often than it was configured to.
+3. The matched-period measure behaved the same way: at 15:30 the source's 15:27:58 run had
+   already finished, so it ran immediately (15:30:09).
+4. **`WaitingForDependencies` is a real status**, although it appears in neither
+   documentation page. The spec's R3 should be read with that in mind: it is observable, so
+   a stuck dependent can be detected.
+5. `SYSTEM REFRESH VIEW` followed by `SYSTEM WAIT VIEW` is **not** blocked by `DEPENDS ON` —
+   the builder drove all four dependents during the build without waiting on the schedule.
+
+So mismatched periods are safe, and the spec's R2 mitigation (forcing every consumer onto
+the source's period) is not needed. This matters for Phase 3, where `dv_putaway_pallet` has
+six consumers on 15 minutes and one on 60 — a 4:1 ratio.
+
+One wrinkle worth knowing: the source keeps `RANDOMIZE FOR`, so its slot drifts (16:00:18
+rather than 16:00:00) and its dependents sit in `WaitingForDependencies` for that drift plus
+the build time — 2 m 42 s in the run above. Harmless, but it means a dependent's data is
+always as fresh as the source's run that it waited for, never fresher.
+
+## Phase 2b — all four moved to 15 minutes (9 Dec 2026)
+
+At Daryl's request, every consumer moved to `refresh_minutes = 15`, which pulls the derived
+source cadence to 15 as well. This was a freshness decision, not a correctness one: Q1 had
+already shown mismatched periods to be safe.
+
+The cost of it was stated before the change: the source rebuild is essentially the whole
+bill (one full pass of all four measures is single-digit seconds against the source's
+44–143 s), so quadrupling the source's cadence roughly doubles the total. Three of the four
+measures are daily-bucket measures (`detail_level = 1d`), so a 15-minute refresh does not
+make them finer-grained — it only makes today's running total more current.
+
+Rebuild: 145 s, `{"built": [all four], "sources": {"built": ["dv_assignment_line"]}}`, no
+errors. Afterwards:
+
+- `src_dv_assignment_line_mv` — `REFRESH EVERY 15 MINUTE RANDOMIZE FOR 30 SECOND`
+- all four `agg_*_mv` — `REFRESH EVERY 15 MINUTE DEPENDS ON ct_metric.src_dv_assignment_line_mv`
+- all four 30-day totals unchanged again (25,076,712 / 25,211,149 / 87,700 / 87,741) and
+  `agg_` row counts unchanged
+- source table 13,152,232 rows, 367.42 MiB
+
+### Steady-state cost at 15 minutes
+
+First observed cycle after the change (16:15 UTC; the four measures run concurrently once
+the source releases them, all stamped 16:16:28):
+
+| view | run | × 4/hour |
+|---|---:|---:|
+| `src_dv_assignment_line_mv` | 88.4 s | 353.6 |
+| `agg_pick_units_picked_mv` | 9.3 s | 37.2 |
+| `agg_pick_units_mv` | 8.3 s | 33.2 |
+| `agg_repicks_completed_mv` | 5.0 s | 20.0 |
+| `agg_repicks_created_mv` | 5.0 s | 20.0 |
+| **total** | | **464.0** |
+
+So **1,075.5 → 464.0 MV-seconds/hour, a 57% cut** — against 80% at the 30-minute cadence.
+The difference is almost entirely the source: 353.6 of the 464.0, rebuilding four times an
+hour instead of twice.
+
+Treat this as one reading, not a settled figure. The source has been seen at 44.0 s,
+88.4 s, 104.1 s and 143.1 s, so the hourly total swings between roughly 290 and 690
+depending on what else the server is doing (spec R5).
+
+## Still open
+
+- **Phase 3** Calibrate `dv_putaway_pallet` and `dv_putaway_task` before enabling either.
+  Q1 is settled, so their 4:1 period mismatch is not a blocker.
+- **`dv_received_pallet`** — the single most expensive refresh on the server, one consumer,
+  untouched by this design. Needs its own ticket.
+- **The source's sorting key** is `(tenant_id, company_code)` only, because the four
+  measures read three different time columns. No time locality; worth revisiting if the
+  measures' scan cost ever matters.

@@ -265,8 +265,15 @@ is published over OData (0 of 146 rows), so that path was clear too; one AI insi
 references `received_pallets`. **337.6 MV-seconds/hour was refreshing every two minutes for
 numbers nobody was looking at.**
 
-Those nine moved to 15 minutes. `pick_minutes` and `picks_shippers` stayed at 2: they carry
-15 cards across Daily operations, Section Summary and Outbound Main.
+Those nine moved to 15 minutes first. `pick_minutes` and `picks_shippers` followed shortly
+after, on a second decision: they carry 15 cards across Daily operations, Section Summary
+and Outbound Main, so **those boards went from roughly 2-minute to roughly 15-minute
+freshness**. That is a visible change and the only one in this plan; everything else here
+is invisible to a viewer. Both values verified unchanged.
+
+**No view on the server runs on a 2-minute cadence any more.** The tier is empty, and the
+auto default is now the only thing that would put a new measure back into it — worth
+remembering when the next measure is created, because nothing stops it.
 
 All nine verified: 30-day totals and `agg_` row counts byte-identical, every MV on
 `REFRESH EVERY 15 MINUTE`, `drifted_generated: 0`.

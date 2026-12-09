@@ -316,3 +316,99 @@ def test_tenant_policy_ddl():
     assert sql.endswith("AS PERMISSIVE TO default, ct_metric_builder")      # the view definers
     with pytest.raises(MeasureDdlError):
         ddl.build_tenant_policy_ddl("ct_metric.agg_x; DROP TABLE y")
+
+
+# ------------------------------------------------------------------ shared source tables
+
+SRC_OUT = [("tenant_id", "UInt16"), ("company_code", "String"),
+           ("header_ship_date", "Date"), ("shipped_qty", "Int32")]
+SRC_TYPED = "tenant_id UInt16, company_code String, header_ship_date Date, shipped_qty Int32"
+
+
+def test_source_ddl():
+    """Spelled out in full: the builder hashes these two to decide whether to rebuild the
+    shared table, so a stray byte rebuilds it and every measure that waits on it."""
+    table, mv = ddl.build_source_ddl("dv_shipment_line", SRC_OUT, refresh_minutes=30,
+                                     time_column="header_ship_date")
+    assert table == (
+        "CREATE TABLE IF NOT EXISTS ct_metric.src_dv_shipment_line\n"
+        f"({SRC_TYPED})\n"
+        "ENGINE = MergeTree ORDER BY (tenant_id, company_code, header_ship_date)\n"
+        "SETTINGS allow_nullable_key = 1")
+    assert mv == (
+        "CREATE MATERIALIZED VIEW IF NOT EXISTS ct_metric.src_dv_shipment_line_mv\n"
+        "REFRESH EVERY 30 MINUTE RANDOMIZE FOR 5 MINUTE SETTINGS refresh_retries = 3\n"
+        f"TO ct_metric.src_dv_shipment_line ({SRC_TYPED})\n"
+        "AS SELECT tenant_id, company_code, header_ship_date, shipped_qty\n"
+        "FROM ct_reporting.dv_shipment_line")
+    assert "APPEND" not in mv                    # atomic replacement: no partial table
+    assert "*" not in mv                         # explicit columns, never *
+
+
+def test_source_sorting_key_leaves_out_a_time_column_not_every_consumer_shares():
+    table, _ = ddl.build_source_ddl("dv_shipment_line", SRC_OUT, refresh_minutes=30,
+                                    time_column=None)
+    assert "ORDER BY (tenant_id, company_code)\n" in table
+    # a column the view does not have is ignored rather than written into the key
+    other, _ = ddl.build_source_ddl("dv_shipment_line", SRC_OUT, refresh_minutes=30,
+                                    time_column="not_a_column")
+    assert "ORDER BY (tenant_id, company_code)\n" in other
+
+
+def test_source_needs_tenant_id():
+    out = [("company_code", "String"), ("shipped_qty", "Int32")]
+    with pytest.raises(MeasureDdlError, match="no tenant_id"):
+        ddl.build_source_ddl("dv_shipment_line", out, refresh_minutes=30)
+
+
+@pytest.mark.parametrize("bad", ["dv_a; DROP TABLE x", "dv a", "", "dv-a"])
+def test_source_refuses_an_odd_view_name(bad):
+    with pytest.raises(MeasureDdlError):
+        ddl.source_table_name(bad)
+
+
+def test_source_drop_order():
+    assert ddl.build_drop_source_ddl("dv_shipment_line") == [
+        "DROP VIEW IF EXISTS ct_metric.src_dv_shipment_line_mv",
+        "DROP TABLE IF EXISTS ct_metric.src_dv_shipment_line"]
+
+
+def _shared(**kw):
+    return ddl.spec_from_accumulator(view(**kw), tz=TZ, preaggregate=True, refresh_minutes=30,
+                                     read_from_source_table=True)
+
+
+def test_a_shared_measure_reads_the_table_not_the_view():
+    sql = ddl.build_select(_shared(), SHIP)
+    assert "FROM ct_metric.src_dv_shipment_line\n" in sql
+    assert "ct_reporting.dv_shipment_line" not in sql
+    # only the name changes: the measure is otherwise the same SELECT
+    plain = ddl.build_select(ddl.spec_from_accumulator(view(), tz=TZ, preaggregate=True,
+                                                       refresh_minutes=30), SHIP)
+    assert sql.replace("ct_metric.src_dv_shipment_line",
+                       "ct_reporting.dv_shipment_line") == plain
+
+
+def test_a_shared_measure_waits_for_its_source_and_is_not_randomized():
+    _, mv, _ = ddl.build_preagg_ddl(_shared(), SHIP, [
+        ("tenant_id", "UInt16"), ("company_code", "String"), ("bucket", "DateTime"),
+        ("bucket_date", "Date"), ("total", "Float64"), ("n", "Int64")])
+    assert mv.startswith(
+        "CREATE MATERIALIZED VIEW IF NOT EXISTS ct_metric.agg_shipped_qty_mv\n"
+        "REFRESH EVERY 30 MINUTE DEPENDS ON ct_metric.src_dv_shipment_line_mv"
+        " SETTINGS refresh_retries = 3\n")
+    # R1: the docs do not say whether randomization still applies to a dependent view
+    assert "RANDOMIZE" not in mv.split("\nTO ")[0]
+    # the dependency names the refreshable view, never the table it writes to
+    assert "DEPENDS ON ct_metric.src_dv_shipment_line " not in mv
+
+
+def test_an_event_measure_has_no_view_to_share():
+    spec = ddl.spec_from_accumulator(event(), tz=TZ, preaggregate=True,
+                                     read_from_source_table=True)
+    assert spec.read_from_source_table is False
+    _, mv, _ = ddl.build_preagg_ddl(spec, PICK, [
+        ("tenant_id", "UInt16"), ("company_code", "String"), ("bucket", "DateTime"),
+        ("bucket_date", "Date"), ("total", "Float64"), ("n", "Int64")])
+    assert "DEPENDS ON" not in mv
+    assert "RANDOMIZE FOR" in mv

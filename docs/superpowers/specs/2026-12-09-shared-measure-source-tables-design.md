@@ -199,6 +199,20 @@ measure or metric save, the way `catalog.regenerate()` already recomputes the su
 views. A view that falls below the threshold — because a measure was deleted or its
 cadence changed — has its `src_` objects dropped and its measures re-pointed at the view.
 
+**The rollout gate** (added when Phase 1 was built). What is *derived* is which views are
+eligible and at what cadence. What is *switched on* is held back by the app setting
+`measure_source_views`, because a view cannot be admitted until it has been timed on the
+server:
+
+| value | meaning |
+|---|---|
+| unset or empty | nothing is materialised — the default, and all of Phase 1 |
+| `dv_a,dv_b` | exactly these views, and only if they are eligible |
+| `auto` | every view the rule admits (Phase 4) |
+
+The gate only ever narrows. It cannot make an ineligible view eligible, and it never
+changes a measure's cadence or its set of consumers.
+
 Build order is source first, then consumers; drop order is the reverse. A measure whose
 source build fails must fall back to reading the view, not fail: the existing
 `_PreaggFailed` path already has the right shape for this.
@@ -225,7 +239,7 @@ Phase 2 as it is the case most likely to surprise.
 | Phase | What |
 |---|---|
 | 0 | Measure. **Done** — this spec. |
-| 1 | Build the machinery with an empty source set. No behaviour change; the schema check must stay clean. |
+| 1 | Build the machinery with an empty source set. No behaviour change; the schema check must stay clean. **Done** — `app/metrics/sources.py`, `build_source_ddl`, `ensure_sources`, registry entries, tests. |
 | 2 | Enable `dv_assignment_line` only. Confirm `reconcile()` agrees for each of the four measures, capture before/after MV-seconds, and confirm the freshness questions above. |
 | 3 | Calibrate `dv_putaway_pallet` and `dv_putaway_task` by timing one materialisation and one table-side pass each, then enable the ones that clear the margin. |
 | 4 | Review the rest. Consider cadence tiers (Q2) and raise a separate ticket for `dv_received_pallet`. |

@@ -47,6 +47,7 @@ GENERATORS = {
     "feed": "app.schema.generators.replica",
     "feed_reporting": "app.schema.generators.reporting_views",
     "measure": "app.schema.generators.measure",
+    "measure_source": "app.schema.generators.measure_source",
     "measure_support": "app.schema.generators.measure_support",
     "event": "app.schema.generators.events",
     "tenant": "app.schema.generators.tenant_scope",
@@ -199,8 +200,50 @@ def measure_sources(acc: Accumulator) -> list[str]:
             for s in (acc.event_sources or []) if s.get("event_type")]
 
 
-def measure_objects(acc: Accumulator) -> list[Wanted]:
+async def _source_plan_views(db: AsyncSession) -> frozenset[str]:
+    """Which views the shared source tables cover. Only the *set* is needed here, and that
+    depends on the consumer count and the rollout gate, never on the cadence — so this
+    works without ClickHouse, unlike builder.source_plan, which also needs the column
+    types to settle each measure's refresh interval."""
+    from app.metrics import sources                       # local: builder imports schema
+    from app.metrics.builder import effective_preaggregate, referenced_measure_ids
+    from app.models.app_setting import AppSetting
+
+    setting = await db.get(AppSetting, sources.SOURCE_VIEWS_KEY)
+    allowed = sources.parse_enabled(setting.value if setting else None)
+    if allowed is not None and not allowed:
+        return frozenset()
+    referenced = await referenced_measure_ids(db)
+    consumers = [
+        sources.Consumer(view=a.source_view, measure_id=a.id, refresh_minutes=60,
+                         time_column=a.time_column)
+        for a in (await db.execute(select(Accumulator))).scalars().all()
+        if a.source_kind == "view" and a.source_view and effective_preaggregate(a, referenced)
+    ]
+    return frozenset(sources.plan(consumers, setting.value if setting else None))
+
+
+def source_objects(plans) -> list[Wanted]:
+    """The shared source tables (app/metrics/sources.py): ct_metric.src_<view> and the
+    refreshable view that fills it. Their origin is `measure` because they exist only for
+    the measures that read them; origin_ref is the view they materialise."""
+    gen, out = GENERATORS["measure_source"], []
+    for view in sorted(plans):
+        table = object_id("table", "ct_metric", f"src_{view}")
+        src = object_id("view", "ct_reporting", view)
+        out += [Wanted("table", "ct_metric", f"src_{view}", "measure", view,
+                       generator=gen, depends_on=[src]),
+                Wanted("materialized_view", "ct_metric", f"src_{view}_mv", "measure", view,
+                       generator=gen, min_ch_version="24.8", depends_on=[table, src])]
+    return out
+
+
+def measure_objects(acc: Accumulator, plans=()) -> list[Wanted]:
     gen, sources = GENERATORS["measure"], measure_sources(acc)
+    if acc.source_kind == "view" and acc.source_view in plans:
+        # It reads the shared table, not the view, and waits for the view that fills it.
+        sources = [object_id("table", "ct_metric", f"src_{acc.source_view}"),
+                   object_id("materialized_view", "ct_metric", f"src_{acc.source_view}_mv")]
     out = [Wanted("view", "ct_reporting", f"kv_{acc.id}", "measure", acc.id, generator=gen,
                   min_ch_version="24.4", depends_on=list(sources))]
     if acc.built_mode == "preagg":
@@ -265,8 +308,10 @@ async def generated_objects(db: AsyncSession) -> list[Wanted]:
         out += feed_objects(f)
     measures = (await db.execute(select(Accumulator).where(
         Accumulator.build_status == "live"))).scalars().all()
+    plans = await _source_plan_views(db)
+    out += source_objects(plans)
     for a in measures:
-        out += measure_objects(a)
+        out += measure_objects(a, plans)
     out += [Wanted("view", "ct_reporting", v, "measure", None, generator=GENERATORS["measure_support"],
                    min_ch_version="24.4", depends_on=_SUPPORT_VIEW_DEPENDS.get(v, []))
             for v in SUPPORT_VIEWS]

@@ -13,6 +13,13 @@ Failure rules (plan Task 4):
     the row as build_status = 'error' with the message. What is already deployed is left
     alone, so a broken edit never takes a working measure off the air.
 
+Shared source tables (spec 2026-12-09). Where several pre-aggregated measures read one
+ct_reporting view, that view is materialised once into ct_metric.src_<view> and the
+measures read the table, ordered behind its refresh by DEPENDS ON. `ensure_sources` builds
+and drops those tables; which views they are is `source_plan`, derived from the measures
+and gated by the `measure_source_views` setting (app/metrics/sources.py). Sources are
+always built before the measures that name them.
+
 Pre-aggregation switch (plan Task 4, step 4). When a pre-aggregated measure has to be
 (re)built, kv_<id> is first pointed at the plain SELECT, which is always correct, then the
 table and refreshable view are recreated and refreshed, and only on success is kv_<id>
@@ -32,9 +39,10 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.metrics import ddl
+from app.metrics import ddl, sources
 from app.metrics.ddl import MeasureDdlError, MeasureSpec
 from app.metrics.definition import normalise_breakdowns
+from app.models.app_setting import AppSetting
 from app.metrics.formula import FormulaError, referenced_accumulator_ids
 from app.metrics.predicate import PredicateError, validate as validate_predicate
 from app.metrics.tz import ZoneError, tenant_tz
@@ -156,6 +164,89 @@ def effective_refresh_minutes(acc, time_type: str | None = None) -> int:
     return 60 if daily else 2
 
 
+async def source_plan(db: AsyncSession, ch_query) -> dict[str, sources.SourcePlan]:
+    """Which ct_reporting views are materialised into ct_metric.src_<view> right now.
+
+    Derived from the measures — a view's consumers and its cadence are never keyed in —
+    and then held back by the `measure_source_views` setting, which is empty until a view
+    has been timed on the server (app/metrics/sources.py).
+    """
+    setting = await db.get(AppSetting, sources.SOURCE_VIEWS_KEY)
+    allowed = sources.parse_enabled(setting.value if setting else None)
+    if allowed is not None and not allowed:
+        return {}                                   # the default: nothing is materialised
+    referenced = await referenced_measure_ids(db)
+    types = {s["name"]: {c["name"]: c["type"] for c in s["columns"]}
+             for s in await list_sources(db, ch_query) if s["kind"] == "view"}
+    consumers = [
+        sources.Consumer(
+            view=acc.source_view, measure_id=acc.id, time_column=acc.time_column,
+            refresh_minutes=effective_refresh_minutes(
+                acc, types.get(acc.source_view, {}).get(acc.time_column)))
+        for acc in (await db.execute(select(Accumulator))).scalars().all()
+        if acc.source_kind == "view" and acc.source_view
+        and effective_preaggregate(acc, referenced)
+    ]
+    return sources.plan(consumers, setting.value if setting else None)
+
+
+def _deployed_source_views(builder) -> set[str]:
+    """Views already materialised on the server, by view name."""
+    rows = builder.query(
+        "SELECT name FROM system.tables WHERE database = {db:String} "
+        "AND startsWith(name, 'src_') AND endsWith(name, '_mv')", {"db": ddl.METRIC_DB})
+    return {r[0][len("src_"):-len("_mv")] for r in rows}
+
+
+def _deploy_source(builder, plan: sources.SourcePlan) -> None:
+    """Build one shared source table, or leave it alone when its DDL has not changed."""
+    probe = builder.query(f"DESCRIBE (SELECT * FROM {ddl.REPORTING_DB}.{plan.view})")
+    table_ddl, mv_ddl = ddl.build_source_ddl(
+        plan.view, [(r[0], r[1]) for r in probe],
+        refresh_minutes=plan.cadence_minutes, time_column=plan.time_column)
+    digest = _ddl_hash([table_ddl, mv_ddl])
+    if _deployed_mv_comment(builder, f"src_{plan.view}_mv") == digest:
+        return
+    for stmt in ddl.build_drop_source_ddl(plan.view):
+        builder.command(stmt)
+    builder.command(table_ddl)
+    # The table carries tenant_id, so it needs the policy every other tenant-scoped table
+    # has. A failure here is a build failure: the table is never left readable unscoped.
+    builder.command(ddl.build_tenant_policy_ddl(ddl.source_table_name(plan.view)))
+    builder.command(_with_comment(mv_ddl, digest))
+    problem = builder.refresh_and_wait(ddl.source_mv_name(plan.view))
+    if problem:
+        for stmt in ddl.build_drop_source_ddl(plan.view):
+            builder.command(stmt)
+        raise _PreaggFailed(problem)
+
+
+async def ensure_sources(db: AsyncSession, builder, ch_query) -> dict:
+    """Build the shared source tables the plan wants and drop the ones it no longer does.
+
+    Always run before the measures themselves: a measure's refreshable view DEPENDS ON its
+    source's, and a dependency that is missing leaves the measure in MissingDependencies,
+    never refreshing. A source that fails to build is reported and its measures simply go
+    on reading the view, because `plan` is re-read per measure from what is deployed.
+    """
+    plans = await source_plan(db, ch_query)
+    built, errors = [], {}
+    for view, plan in sorted(plans.items()):
+        try:
+            await asyncio.to_thread(_deploy_source, builder, plan)
+            built.append(view)
+        except Exception as e:  # noqa: BLE001 -- one bad source must not stop the rest
+            log.warning("shared source %s failed to build: %s", view, e)
+            errors[view] = str(e)
+    deployed = await asyncio.to_thread(_deployed_source_views, builder)
+    dropped = []
+    for view in sorted(deployed - set(plans)):
+        for stmt in ddl.build_drop_source_ddl(view):
+            await asyncio.to_thread(builder.command, stmt)
+        dropped.append(view)
+    return {"built": built, "dropped": dropped, "errors": errors}
+
+
 def time_type_of(acc, columns: dict[str, dict[str, str]]) -> str | None:
     if acc.source_kind == "event":
         return "DateTime64(3)"
@@ -168,22 +259,28 @@ def _filter_fields(acc, columns: dict[str, dict[str, str]]) -> set[str]:
     return set.intersection(*sets) if sets else set()
 
 
-async def make_spec(db: AsyncSession, acc, columns, referenced: set[str]) -> MeasureSpec:
+async def make_spec(db: AsyncSession, acc, columns, referenced: set[str],
+                    plans: dict[str, sources.SourcePlan] | None = None) -> MeasureSpec:
     try:
         tz = await tenant_tz(db)
         zones = await enabled_tenant_zones(db)
     except ZoneError as e:
         raise DefinitionError(str(e)) from e
+    preaggregate = effective_preaggregate(acc, referenced)
     try:
         return ddl.spec_from_accumulator(
             acc, tz=tz, tenant_zones=zones,
-            preaggregate=effective_preaggregate(acc, referenced),
-            refresh_minutes=effective_refresh_minutes(acc, time_type_of(acc, columns)))
+            preaggregate=preaggregate,
+            refresh_minutes=effective_refresh_minutes(acc, time_type_of(acc, columns)),
+            # Only a pre-aggregated measure refreshes on a schedule, so only it can be
+            # ordered behind a shared source.
+            read_from_source_table=preaggregate and acc.source_view in (plans or {}))
     except (MeasureDdlError, PredicateError) as e:
         raise DefinitionError(str(e)) from e
 
 
-async def validate_definition(db: AsyncSession, ch_query, acc, referenced: set[str] | None = None):
+async def validate_definition(db: AsyncSession, ch_query, acc, referenced: set[str] | None = None,
+                              plans: dict[str, sources.SourcePlan] | None = None):
     """Raise DefinitionError if the measure can never build. Returns (spec, columns).
     ClickHouse being unreachable is not a definition error and propagates as is."""
     columns = await source_columns(ch_query, acc)
@@ -192,7 +289,7 @@ async def validate_definition(db: AsyncSession, ch_query, acc, referenced: set[s
             validate_predicate(acc.filter, _filter_fields(acc, columns))
         except PredicateError as e:
             raise DefinitionError(f"Invalid filter: {e}") from e
-    spec = await make_spec(db, acc, columns, referenced if referenced is not None else set())
+    spec = await make_spec(db, acc, columns, referenced if referenced is not None else set(), plans)
     try:
         ddl.build_select(spec, columns)
     except MeasureDdlError as e:
@@ -210,14 +307,20 @@ def _with_comment(mv_ddl: str, digest: str) -> str:
     return f"{mv_ddl}\nCOMMENT 'ddl:{digest}'"
 
 
-def _deployed_mv_hash(builder, spec: MeasureSpec) -> str | None:
+def _deployed_mv_comment(builder, name: str, metric_db: str = ddl.METRIC_DB) -> str | None:
+    """The ddl: hash in a refreshable view's COMMENT, '' if it has none, None if it is
+    not there at all."""
     rows = builder.query(
         "SELECT comment FROM system.tables WHERE database = {db:String} AND name = {n:String}",
-        {"db": spec.metric_db, "n": f"agg_{spec.id}_mv"})
+        {"db": metric_db, "n": name})
     if not rows:
         return None
     comment = rows[0][0] or ""
     return comment[4:] if comment.startswith("ddl:") else ""
+
+
+def _deployed_mv_hash(builder, spec: MeasureSpec) -> str | None:
+    return _deployed_mv_comment(builder, f"agg_{spec.id}_mv", spec.metric_db)
 
 
 def _set_error(acc: Accumulator, message: str) -> None:
@@ -268,10 +371,11 @@ class _PreaggFailed(Exception):
 
 
 async def build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,
-                        referenced: set[str] | None = None, *, regenerate: bool = True) -> Accumulator:
+                        referenced: set[str] | None = None, *, regenerate: bool = True,
+                        plans: dict[str, sources.SourcePlan] | None = None) -> Accumulator:
     """Build or rebuild one measure and record the outcome on the row (committed).
     Then refresh the kv__ support views, unless the caller will do it once for a batch."""
-    await _build_measure(db, acc, builder, ch_query, referenced)
+    await _build_measure(db, acc, builder, ch_query, referenced, plans)
     if acc.build_status == "live":
         await _record_for_schema_check(db, acc)
     if regenerate:
@@ -289,11 +393,16 @@ async def _record_for_schema_check(db: AsyncSession, acc: Accumulator) -> None:
 
 
 async def _build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,
-                         referenced: set[str] | None) -> Accumulator:
+                         referenced: set[str] | None,
+                         plans: dict[str, sources.SourcePlan] | None = None) -> Accumulator:
     if referenced is None:
         referenced = await referenced_measure_ids(db)
+    if plans is None:
+        # A single measure saved on its own must still be pointed at the shared source its
+        # neighbours read, or it would quietly drop back to the view.
+        plans = await source_plan(db, ch_query)
     try:
-        spec, columns = await validate_definition(db, ch_query, acc, referenced)
+        spec, columns = await validate_definition(db, ch_query, acc, referenced, plans)
     except DefinitionError as e:
         _set_error(acc, str(e))
         await db.commit()
@@ -327,16 +436,20 @@ async def build_many(db: AsyncSession, builder, ch_query, ids: list[str] | None 
     if ids:
         stmt = stmt.where(Accumulator.id.in_(ids))
     referenced = await referenced_measure_ids(db)
+    # Sources first: a measure's refreshable view DEPENDS ON its source's, which has to
+    # exist before the measure that names it.
+    source_result = await ensure_sources(db, builder, ch_query)
+    plans = await source_plan(db, ch_query)
     built, errors = [], {}
     for acc in (await db.execute(stmt)).scalars().all():
-        await build_measure(db, acc, builder, ch_query, referenced, regenerate=False)
+        await build_measure(db, acc, builder, ch_query, referenced, regenerate=False, plans=plans)
         if acc.build_status == "live":
             built.append(acc.id)
         else:
             errors[acc.id] = acc.build_error
     from app.metrics.catalog import regenerate as regenerate_catalog
     await regenerate_catalog(db, builder)
-    return {"built": built, "errors": errors}
+    return {"built": built, "errors": errors, "sources": source_result}
 
 
 async def rebuild_changed_modes(db: AsyncSession, builder, ch_query, before: set[str]) -> list[str]:
@@ -367,7 +480,8 @@ async def drop_measure(db: AsyncSession, acc: Accumulator, builder) -> None:
 async def ddl_statements(db: AsyncSession, acc, ch_query) -> list[str]:
     """Every statement a build would run for this measure, for review."""
     referenced = await referenced_measure_ids(db)
-    spec, columns = await validate_definition(db, ch_query, acc, referenced)
+    plans = await source_plan(db, ch_query)
+    spec, columns = await validate_definition(db, ch_query, acc, referenced, plans)
     if not spec.preaggregate:
         return [ddl.build_view_ddl(spec, columns)]
     probe = await _rows(ch_query, ddl.build_probe_sql(spec, columns), {})
@@ -380,7 +494,8 @@ async def ddl_statements(db: AsyncSession, acc, ch_query) -> list[str]:
 
 async def preview(db: AsyncSession, acc, builder, ch_query) -> dict:
     referenced = await referenced_measure_ids(db)
-    spec, columns = await validate_definition(db, ch_query, acc, referenced)
+    spec, columns = await validate_definition(db, ch_query, acc, referenced,
+                                              await source_plan(db, ch_query))
     select_sql = ddl.build_select(spec, columns)
     out_cols = await asyncio.to_thread(builder.query, ddl.build_probe_sql(spec, columns))
     rows = await asyncio.to_thread(builder.query, ddl.build_preview_sql(spec, columns))
@@ -412,7 +527,8 @@ async def reconcile(db: AsyncSession, acc: Accumulator, builder, ch_query, days:
     if acc.type not in ("SUM", "COUNT"):
         raise DefinitionError("reconcile covers SUM and COUNT measures")
     referenced = await referenced_measure_ids(db)
-    spec, columns = await validate_definition(db, ch_query, acc, referenced)
+    spec, columns = await validate_definition(db, ch_query, acc, referenced,
+                                              await source_plan(db, ch_query))
     if acc.built_mode == "preagg":
         problem = await asyncio.to_thread(builder.refresh_and_wait, ddl.agg_mv(spec))
         if problem:

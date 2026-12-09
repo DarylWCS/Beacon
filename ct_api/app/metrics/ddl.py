@@ -30,6 +30,11 @@ The conformed names only appear on the outer level, which has no WHERE.
 A pre-aggregated measure's kv_ view reads its agg_ table column for column, with one
 exception: bucket_date is computed as toDate(bucket), not read from the stored column,
 so that a reader's filter on it reaches the table's sorting key (build_preagg_ddl).
+
+Where several pre-aggregated measures read one ct_reporting view, that view can be
+materialised once into ct_metric.src_<view> and the measures read the table instead,
+ordered behind it by DEPENDS ON (build_source_ddl; app/metrics/sources.py decides which
+views). The measure SELECT is otherwise identical: only the name it reads from changes.
 """
 from __future__ import annotations
 
@@ -77,6 +82,9 @@ class MeasureSpec:
     tenant_offsets: tuple[tuple[int, int], ...] = ((1, 0),)
     preaggregate: bool = False
     refresh_minutes: int = 2
+    # Read the measure's source view from its shared ct_metric.src_<view> table instead of
+    # ct_reporting, and wait for that table's refresh (app/metrics/sources.py).
+    read_from_source_table: bool = False
     reporting_db: str = REPORTING_DB
     events_db: str = EVENTS_DB
     metric_db: str = METRIC_DB
@@ -91,7 +99,8 @@ def zone_offset_seconds(tz: str) -> int:
 
 
 def spec_from_accumulator(acc, *, tz: str, tenant_zones: dict[int, str] | None = None,
-                          preaggregate: bool = False, refresh_minutes: int = 2) -> MeasureSpec:
+                          preaggregate: bool = False, refresh_minutes: int = 2,
+                          read_from_source_table: bool = False) -> MeasureSpec:
     """`tenant_zones` is {tenant_id: zone} for every enabled tenant; by default tenant 1 in
     `tz`. Event measures bucket each row in its own tenant's zone."""
     zones = tenant_zones if tenant_zones else {1: tz}
@@ -114,6 +123,8 @@ def spec_from_accumulator(acc, *, tz: str, tenant_zones: dict[int, str] | None =
         breakdowns=tuple(normalise_breakdowns(acc.group_by, slug_fields=is_event)),
         tz=tz, tenant_offsets=offsets, preaggregate=preaggregate,
         refresh_minutes=int(refresh_minutes),
+        # Only a view-sourced measure has a view to materialise.
+        read_from_source_table=bool(read_from_source_table) and not is_event,
     )
 
 
@@ -277,8 +288,11 @@ def _sources(spec: MeasureSpec, columns: dict[str, dict[str, str]]) -> list[tupl
         return out
     if not spec.source_view or spec.source_view not in columns:
         raise MeasureDdlError(f"{spec.reporting_db}.{spec.source_view} does not exist")
-    return [(f"{spec.reporting_db}.{spec.source_view}", "", spec.value_column or "",
-             columns[spec.source_view])]
+    # The shared source table is the view materialised column for column, so its columns
+    # are the view's: only the name the SELECT reads from changes (sources.py).
+    table = (source_table_name(spec.source_view, spec.metric_db) if spec.read_from_source_table
+             else f"{spec.reporting_db}.{spec.source_view}")
+    return [(table, "", spec.value_column or "", columns[spec.source_view])]
 
 
 # ------------------------------------------------------------------------- SELECT
@@ -355,6 +369,70 @@ def agg_mv(spec: MeasureSpec) -> str:
     return f"{spec.metric_db}.agg_{spec.id}_mv"
 
 
+# ------------------------------------------------------- shared source tables
+
+def _checked_view(view: str) -> str:
+    if not _IDENT_RE.match(view or ""):
+        raise MeasureDdlError(f"unexpected source view name {view!r}")
+    return view
+
+
+def source_table_name(view: str, metric_db: str = METRIC_DB) -> str:
+    """The view materialised. The view keeps its own prefix (src_dv_..., src_rv_...), so
+    a dv_x and an rv_x can never land on the same table."""
+    return f"{metric_db}.src_{_checked_view(view)}"
+
+
+def source_mv_name(view: str, metric_db: str = METRIC_DB) -> str:
+    return f"{metric_db}.src_{_checked_view(view)}_mv"
+
+
+def build_source_ddl(view: str, out_cols: list[tuple[str, str]], *, refresh_minutes: int,
+                     time_column: str | None = None, reporting_db: str = REPORTING_DB,
+                     metric_db: str = METRIC_DB) -> list[str]:
+    """Table and refreshable view that materialise one ct_reporting view.
+
+    `out_cols` is the (name, type) list from DESCRIBE, so the table matches the view
+    exactly. Columns are written out rather than `*` for the same reason the measure
+    tables write them out (R7): a `*` would silently mis-map if the view's column order
+    drifted. Not APPEND, so each refresh atomically replaces the table and a reader never
+    sees a partial one.
+    """
+    names = [n for n, _ in out_cols]
+    for n in names:
+        if not _IDENT_RE.match(n):
+            raise MeasureDdlError(f"unexpected column name {n!r} from the probe")
+    if not names:
+        raise MeasureDdlError(f"{reporting_db}.{view} returned no columns")
+    if "tenant_id" not in names:
+        raise MeasureDdlError(f"{reporting_db}.{view} has no tenant_id, so it cannot be shared")
+    typed = ", ".join(f"{n} {t}" for n, t in out_cols)
+    cols = ", ".join(names)
+    # tenant_id first, as everywhere else: one table holds every tenant and readers are
+    # limited to theirs by the row policy the builder adds. The time column joins the key
+    # only when every consumer shares it, and only if the view really has it.
+    key = ["tenant_id"] + [c for c in ("company_code", time_column) if c and c in names]
+    return [
+        f"CREATE TABLE IF NOT EXISTS {source_table_name(view, metric_db)}\n"
+        f"({typed})\n"
+        f"ENGINE = MergeTree ORDER BY ({', '.join(key)})\n"
+        f"SETTINGS allow_nullable_key = 1",
+
+        f"CREATE MATERIALIZED VIEW IF NOT EXISTS {source_mv_name(view, metric_db)}\n"
+        f"REFRESH EVERY {int(refresh_minutes)} MINUTE"
+        f" RANDOMIZE FOR {refresh_jitter(int(refresh_minutes))}"
+        f" SETTINGS refresh_retries = 3\n"
+        f"TO {source_table_name(view, metric_db)} ({typed})\n"
+        f"AS SELECT {cols}\nFROM {reporting_db}.{_checked_view(view)}",
+    ]
+
+
+def build_drop_source_ddl(view: str, metric_db: str = METRIC_DB) -> list[str]:
+    """Drop the refreshable view before the table it writes to."""
+    return [f"DROP VIEW IF EXISTS {source_mv_name(view, metric_db)}",
+            f"DROP TABLE IF EXISTS {source_table_name(view, metric_db)}"]
+
+
 def build_probe_sql(spec: MeasureSpec, columns) -> str:
     """Checks the SELECT and returns its column names and types, without reading data."""
     return f"DESCRIBE (\n{build_select(spec, columns)}\n)"
@@ -425,6 +503,19 @@ def refresh_jitter(refresh_minutes: int) -> str:
     return "30 SECOND" if refresh_minutes <= 15 else "5 MINUTE"
 
 
+def _preagg_schedule_tail(spec: MeasureSpec) -> str:
+    """What follows REFRESH EVERY n MINUTE: either jitter, or a dependency on the shared
+    source's refreshable view, which must name the view and not the table it writes to.
+
+    A dependent gets no RANDOMIZE FOR. ClickHouse's grammar allows both, but does not say
+    whether randomization still applies once a view has a dependency (spec R1), and the
+    dependency already spreads the work: a dependent starts only when its source finishes.
+    """
+    if spec.read_from_source_table and spec.source_view:
+        return f" DEPENDS ON {source_mv_name(spec.source_view, spec.metric_db)}"
+    return f" RANDOMIZE FOR {refresh_jitter(spec.refresh_minutes)}"
+
+
 def build_preagg_ddl(spec: MeasureSpec, columns, out_cols: list[tuple[str, str]]) -> list[str]:
     """Table, refreshable MV and the kv_ view over the table. `out_cols` is the
     (name, type) list from build_probe_sql, so the table matches the SELECT exactly.
@@ -456,7 +547,7 @@ def build_preagg_ddl(spec: MeasureSpec, columns, out_cols: list[tuple[str, str]]
         f"SETTINGS allow_nullable_key = 1",
 
         f"CREATE MATERIALIZED VIEW IF NOT EXISTS {agg_mv(spec)}\n"
-        f"REFRESH EVERY {int(spec.refresh_minutes)} MINUTE RANDOMIZE FOR {refresh_jitter(spec.refresh_minutes)}"
+        f"REFRESH EVERY {int(spec.refresh_minutes)} MINUTE{_preagg_schedule_tail(spec)}"
         f" SETTINGS refresh_retries = 3\n"
         f"TO {agg_table(spec)} ({typed})\n"
         # The explicit alias matters: the builder appends COMMENT 'ddl:<hash>', and

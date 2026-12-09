@@ -194,4 +194,7 @@ async def test_sources_preview_ddl_and_build(client, ch):
     assert ddl.startswith("CREATE OR REPLACE VIEW ct_reporting.kv_shipped_qty")
 
     out = (await client.post("/api/v1/accumulators/build")).json()
-    assert out == {"built": ["shipped_qty"], "errors": {}}
+    # No view has two pre-aggregated measures here, and the rollout gate is unset anyway,
+    # so no shared source table is built (app/metrics/sources.py).
+    assert out == {"built": ["shipped_qty"], "errors": {},
+                   "sources": {"built": [], "dropped": [], "errors": {}}}

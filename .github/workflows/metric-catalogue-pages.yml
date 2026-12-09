@@ -1,0 +1,58 @@
+name: Publish metric catalogue
+
+# Publishes docs/metric-catalogue/ to this repository's GitHub Pages site.
+# The site must be private: the page shows ClickHouse SQL and table names.
+# How to update the page: docs/metric-catalogue.md
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/metric-catalogue/**'
+      - '.github/workflows/metric-catalogue-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Check the page is there
+        run: test -s docs/metric-catalogue/index.html
+
+      # Fails when Pages is not set up, or when the site is public.
+      - name: Stop unless the Pages site is private
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          public=$(gh api "repos/${{ github.repository }}/pages" --jq '.public')
+          if [ "$public" != "false" ]; then
+            echo "::error::The GitHub Pages site is not private (public=$public). Set its visibility to Private in the repository's Pages settings, then run this again."
+            exit 1
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload the page
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs/metric-catalogue
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

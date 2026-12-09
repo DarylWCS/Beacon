@@ -242,7 +242,7 @@ Phase 2 as it is the case most likely to surprise.
 |---|---|
 | 0 | Measure. **Done** — this spec. |
 | 1 | Build the machinery with an empty source set. No behaviour change; the schema check must stay clean. **Done** — `app/metrics/sources.py`, `build_source_ddl`, `ensure_sources`, registry entries, tests. |
-| 2 | Enable `dv_assignment_line` only. Confirm `reconcile()` agrees for each of the four measures, capture before/after MV-seconds, and confirm the freshness questions above. **Done** — 1,075.5 → 219.9 MV-s/hour, all four values identical, both failing refreshes cleared, Q1 answered. All four then moved to a 15-minute cadence on request: 464.0 MV-s/hour. |
+| 2 | Enable `dv_assignment_line` only. Confirm `reconcile()` agrees for each of the four measures, capture before/after MV-seconds, and confirm the freshness questions above. **Done** — 1,075.5 → 219.9 MV-s/hour, all four values identical, both failing refreshes cleared, Q1 answered. All four then moved to a 15-minute cadence on request: 481.8 MV-s/hour over three cycles. |
 | 3 | Calibrate `dv_putaway_pallet` and `dv_putaway_task` by timing one materialisation and one table-side pass each, then enable the ones that clear the margin. |
 | 4 | Review the rest. Consider cadence tiers (Q2) and raise a separate ticket for `dv_received_pallet`. |
 

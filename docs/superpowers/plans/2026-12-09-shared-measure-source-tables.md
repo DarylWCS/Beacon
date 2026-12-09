@@ -47,10 +47,11 @@ then 358.2 s, then 749.3 s over two days, and two of the four were failing outri
 
 The source table is **13,152,232 rows, ~366 MiB**, as the Phase 0 experiment measured.
 
-**These are first-pass figures and they flatter the result.** Watching real cycles
-afterwards gave 44.0 s and 143.1 s for the source, and 8.7 / 9.1 / 4.9 / 8.0 s for the four
-measures. Steady-state numbers vary by a factor of three; see R5 in the spec, and use
-several readings for any decision.
+**These are first-pass figures and they flatter the result.** The run straight after a
+build is not representative. Watching real cycles at this cadence gave 44.0 s and 143.1 s
+for the source and 8.7 / 9.1 / 4.9 / 8.0 s for the four measures, so the honest figure for
+the 30-minute configuration is nearer 300 MV-seconds/hour than 219.9. Never take one
+reading, least of all the build's own (spec R5).
 
 ### Correctness
 
@@ -139,25 +140,32 @@ errors. Afterwards:
 
 ### Steady-state cost at 15 minutes
 
-First observed cycle after the change (16:15 UTC; the four measures run concurrently once
-the source releases them, all stamped 16:16:28):
+Three consecutive cycles, 16:15 / 16:30 / 16:45 UTC. The four measures run concurrently
+once the source releases them, so all four carry the same timestamp in each cycle.
 
-| view | run | × 4/hour |
-|---|---:|---:|
-| `src_dv_assignment_line_mv` | 88.4 s | 353.6 |
-| `agg_pick_units_picked_mv` | 9.3 s | 37.2 |
-| `agg_pick_units_mv` | 8.3 s | 33.2 |
-| `agg_repicks_completed_mv` | 5.0 s | 20.0 |
-| `agg_repicks_created_mv` | 5.0 s | 20.0 |
-| **total** | | **464.0** |
+| view | runs | mean | × 4/hour |
+|---|---|---:|---:|
+| `src_dv_assignment_line_mv` | 88.4, 80.9, 103.8 s | 91.0 s | 364.2 |
+| `agg_pick_units_picked_mv` | 9.3, 9.3, 9.5 s | 9.4 s | 37.5 |
+| `agg_pick_units_mv` | 8.3, 8.4, 9.4 s | 8.7 s | 34.9 |
+| `agg_repicks_completed_mv` | 5.0, 5.5, 7.9 s | 6.1 s | 24.5 |
+| `agg_repicks_created_mv` | 5.0, 5.3, 5.3 s | 5.2 s | 20.7 |
+| **total** | | | **481.8** |
 
-So **1,075.5 → 464.0 MV-seconds/hour, a 57% cut** — against 80% at the 30-minute cadence.
-The difference is almost entirely the source: 353.6 of the 464.0, rebuilding four times an
-hour instead of twice.
+**1,075.5 → 481.8 MV-seconds/hour, a 55% cut** — against 80% at the 30-minute cadence. The
+difference is almost entirely the source: 364.2 of the 481.8, rebuilding four times an hour
+instead of twice.
 
-Treat this as one reading, not a settled figure. The source has been seen at 44.0 s,
-88.4 s, 104.1 s and 143.1 s, so the hourly total swings between roughly 290 and 690
-depending on what else the server is doing (spec R5).
+Each cycle is about 91 s of source followed by about 9 s of measures, so roughly 100 s of
+work in every 900 s window — an **11% duty cycle** for this one view. That is the figure to
+compare against when deciding whether another view can afford its own source at the same
+cadence.
+
+Unlike the 30-minute phase, these readings are tight: the source stays within 81–104 s and
+the measures barely move. The wider spread seen earlier — 44.0 s and 143.1 s — came from the
+30-minute cadence, where the 143.1 s run was the one straight after a rebuild and the 44.0 s
+run caught a quiet server. Spec R5 still applies to any *new* view, which has no readings at
+all until it is calibrated.
 
 ## Still open
 

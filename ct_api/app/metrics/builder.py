@@ -244,6 +244,9 @@ async def ensure_sources(db: AsyncSession, builder, ch_query) -> dict:
         for stmt in ddl.build_drop_source_ddl(view):
             await asyncio.to_thread(builder.command, stmt)
         dropped.append(view)
+    # `built` is every source now known to be right, whether it was rebuilt or left alone
+    # because its DDL had not changed; both are what the schema check should expect.
+    await _record_sources_for_schema_check(db, built)
     return {"built": built, "dropped": dropped, "errors": errors}
 
 
@@ -390,6 +393,18 @@ async def _record_for_schema_check(db: AsyncSession, acc: Accumulator) -> None:
     from app.schema.build import event_connection_id
     from app.schema.registry import measure_objects
     await record.record_quietly(db, await event_connection_id(db), [w.id for w in measure_objects(acc)])
+
+
+async def _record_sources_for_schema_check(db: AsyncSession, views: list[str]) -> None:
+    """Same for the shared source tables. Without this a source is only ever compared with
+    whatever the first check happened to find, so the first time one is rebuilt — a changed
+    cadence, a changed view — it reads as drift for ever. Best effort, like the measures."""
+    from app.schema import record
+    from app.schema.build import event_connection_id
+    from app.schema.registry import source_objects
+    ids = [w.id for w in source_objects(views)]
+    if ids:
+        await record.record_quietly(db, await event_connection_id(db), ids)
 
 
 async def _build_measure(db: AsyncSession, acc: Accumulator, builder, ch_query,

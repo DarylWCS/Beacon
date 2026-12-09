@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-09 · **Author:** Daryl Fisher
 **Measurements:** ClickHouse Cloud `eel0w2zdr2` (the reference target), 8–9 Dec 2026.
-**Status:** design only. Nothing in this spec has been built.
+**Plan:** `docs/superpowers/plans/2026-12-09-shared-measure-source-tables.md`
+**Status:** Phases 1 and 2 are built. `dv_assignment_line` is materialised on the
+reference server; every other view still reads live.
 
 ## Summary
 
@@ -240,9 +242,24 @@ Phase 2 as it is the case most likely to surprise.
 |---|---|
 | 0 | Measure. **Done** — this spec. |
 | 1 | Build the machinery with an empty source set. No behaviour change; the schema check must stay clean. **Done** — `app/metrics/sources.py`, `build_source_ddl`, `ensure_sources`, registry entries, tests. |
-| 2 | Enable `dv_assignment_line` only. Confirm `reconcile()` agrees for each of the four measures, capture before/after MV-seconds, and confirm the freshness questions above. |
-| 3 | Calibrate `dv_putaway_pallet` and `dv_putaway_task` by timing one materialisation and one table-side pass each, then enable the ones that clear the margin. |
+| 2 | Enable `dv_assignment_line` only. Confirm `reconcile()` agrees for each of the four measures, capture before/after MV-seconds, and confirm the freshness questions above. **Done** — 1,075.5 → 219.9 MV-s/hour, all four values identical, both failing refreshes cleared, Q1 answered. All four then moved to a 15-minute cadence on request: 481.8 MV-s/hour over three cycles. |
+| 3 | Calibrate `dv_putaway_pallet` and `dv_putaway_task` by timing one materialisation and one table-side pass each, then enable the ones that clear the margin. **Done** — both cleared on the worst of three build readings and both are enabled; 959.4 → 351.8 MV-s/hour under production load. It also found that `ensure_sources` never recorded its objects for the schema check (PR #96). Detail in the plan. |
 | 4 | Review the rest. Consider cadence tiers (Q2) and raise a separate ticket for `dv_received_pallet`. |
+
+### What calibration must measure
+
+Read volume does not predict whether a view is worth materialising; **output** does.
+`dv_putaway_pallet` and `dv_putaway_task` read 16.8 M and 31.3 M rows and look far too
+expensive, but emit 309 K and 601 K — a 50× reduction, against `dv_assignment_line`'s
+17.6 M → 13.2 M. Both materialise cheaply and both qualified.
+
+Two further rules the Phase 3 readings forced:
+
+- **Never take one build reading.** The first of each was a cold cache and roughly 5× the
+  warm one (73.6 → 19.8 → 13.6 s; 14.9 → 6.7 → 6.6 s). Decide on the worst.
+- **A probe on a quiet server flatters the view**, here by three to four times (6.6–14.9 s
+  warm against 30.7 s and 45.8 s in production). The probe figure is a lower bound, so a
+  view that only just clears the margin in calibration has not really cleared it.
 
 ### Rollback
 
@@ -256,9 +273,9 @@ sees a rollback at all.
 - **R1 `RANDOMIZE FOR` with `DEPENDS ON`.** The grammar allows both; the documentation does
   not say whether randomization still applies to a dependent view. Mitigation: randomize
   the source only, and give dependents no `RANDOMIZE FOR`.
-- **R2 Mismatched periods.** Coupling between a 30-minute source and a 60-minute consumer
-  is undocumented. Mitigation: Phase 2 confirms it; failing that, give every consumer of a
-  materialised view the source's period.
+- **R2 Mismatched periods.** ~~Coupling between a 30-minute source and a 60-minute consumer
+  is undocumented.~~ **Closed 9 Dec 2026**: measured, and each consumer keeps its own period
+  while waiting for the source run in its own timeslot. No mitigation needed (Q1).
 - **R3 Failure propagation is undocumented.** It is not stated whether a failed source
   releases or blocks its dependents. Because refreshes are atomic replacements, the worst
   case is a consumer recomputing from stale-but-consistent data, which is acceptable — but
@@ -288,8 +305,12 @@ sees a rollback at all.
 
 ## Open questions
 
-1. **Q1** Does a 60-minute dependent of a 30-minute source refresh once per hour as
-   intended, and against which of the source's runs? Undocumented; Phase 2 must measure it.
+1. **Q1 — answered 9 Dec 2026.** A dependent waits for its source's run *in its own
+   timeslot* and refreshes once per its own period, whatever the period ratio: three
+   hourly measures ignored a 15:27:58 source run and waited for the 16:00 one, sitting in
+   `WaitingForDependencies` (a real status, in neither documentation page) until it
+   finished. Mismatched periods are safe, so R2's mitigation is not needed and Phase 3's
+   4:1 ratio on `dv_putaway_pallet` is not a blocker. Detail in the plan.
 2. **Q2** Cadence tiers: for `dv_task` and `dv_assignment`, is it worth materialising for
    the coarse consumers only and leaving the 2-minute ones on the live view? It would widen
    the rule's reach but means a view's measures no longer all read the same thing.

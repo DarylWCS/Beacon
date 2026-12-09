@@ -335,16 +335,33 @@ is too slow, set `refresh_minutes` back.
 There is no `api_audit_log` on this server, so a ct-query client reading these `kv_` views
 directly would not show up in anything checked here. OData was ruled out; that path was not.
 
+### Phase 4 for these two: calibrated and rejected
+
+Moving all eleven measures to 15 minutes made `dv_assignment` (4 consumers) and `dv_task`
+(2) *eligible*. Calibrated on the worst of three build readings:
+
+| view | rows | build | consumers' view / table per cycle | before | after | verdict |
+|---|---:|---:|---|---:|---:|---|
+| `dv_assignment` | 1,260,930 | 2.5 s | 6.6 s / 3.9 s | 26.8 | 25.4 | **fails** — saves 5% |
+| `dv_task` | 1,056,150 | 3.9 s | 2.2 s / 0.9 s | 8.7 | 19.3 | **fails** — costs 121% |
+
+**The two levers are substitutes, not complements, and I had that wrong.** The reasoning
+for moving all eleven included "it unlocks Phase 4 for `dv_assignment`, worth more than the
+97 MV-seconds/hour it saves directly". It unlocked eligibility and nothing else: dropping
+the cadence is what made these views cheap per pass, and once they are cheap per pass there
+is nothing left for a shared source to recover. `dv_task` is the clearer case — two
+consumers costing 2.2 s between them cannot amortise a 3.9 s build at any cadence.
+
+This is the Phase 0 rule holding exactly as written. A cheap view with few consumers does
+not qualify, and lowering a cadence makes a view cheaper per cycle by definition. Reach for
+the cadence first; only then ask whether a source still pays.
+
 ## Still open
 
 - **PR #96** must be merged and deployed, or the next source rebuild drifts again. The fix
   is live on the container; `main` does not have it.
-- **`dv_assignment` and `dv_task` as Phase 4 candidates.** Both became *eligible* when their
-  consumers moved off 2 minutes, but `dv_assignment`'s other two consumers (`pick_minutes`,
-  `picks_shippers`) are still at 2 minutes, so its source would have to rebuild 30 times an
-  hour — the case Phase 0 showed fails. It opens only if those two move too, which is a
-  freshness decision about live boards, not a cost one. `dv_task`'s two consumers are both
-  at 15 now, so it can be calibrated as it stands.
+- **`dv_assignment` and `dv_task` are closed, not pending.** Both became eligible once every
+  consumer sat at 15 minutes, and both were then calibrated and **both fail**.
 - **The source's sorting key** is `(tenant_id, company_code)` only, because the four
   measures read three different time columns. No time locality; worth revisiting if the
   measures' scan cost ever matters.

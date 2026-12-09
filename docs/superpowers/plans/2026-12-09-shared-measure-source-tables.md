@@ -167,10 +167,78 @@ the measures barely move. The wider spread seen earlier — 44.0 s and 143.1 s �
 run caught a quiet server. Spec R5 still applies to any *new* view, which has no readings at
 all until it is calibrated.
 
+## Phase 3 — `dv_putaway_pallet` and `dv_putaway_task`, 9 Dec 2026
+
+Both enabled. `measure_source_views = dv_assignment_line,dv_putaway_pallet,dv_putaway_task`.
+
+### Calibration
+
+Both views have *every* consumer at 15 minutes, so a source has to rebuild four times an
+hour: a source may never be staler than its finest consumer, so there is no cheaper cadence
+to choose. That reduces the rule to one comparison per cycle.
+
+| view | consumers | cycle on the view | must beat (30% margin) | build | table passes | cycle after |
+|---|---:|---:|---:|---:|---:|---:|
+| `dv_putaway_pallet` | 6 | 127.0 s | 88.9 s | 14.9 s | 5.5 s | **20.4 s** |
+| `dv_putaway_task` | 2 | 112.9 s | 79.0 s | 73.6 s | 1.3 s | **74.9 s** |
+
+`pays_off` returned True for both, using the *worst* of three build readings.
+
+**The prediction before measuring was wrong, and the reason matters.** Both views looked
+too expensive to materialise because they read 16.8 M and 31.3 M rows. They do not *emit*
+them: `dv_putaway_pallet` produces 309,416 rows (8.96 MiB) and `dv_putaway_task` 601,102
+(16.44 MiB) — a 50× reduction, where `dv_assignment_line` only went 17.6 M → 13.2 M. Read
+volume says nothing about whether a view is worth materialising; the output does. Anything
+calibrated from here should measure, not reason from the row counts in `view_refreshes`.
+
+The first build reading of each was also a cold cache and roughly 5× the warm one
+(`dv_putaway_task` 73.6 → 19.8 → 13.6 s; `dv_putaway_pallet` 14.9 → 6.7 → 6.6 s). Taking a
+single reading would have been wrong in both directions on the same day.
+
+### Verified
+
+All eight measures: `DEPENDS ON` present, reading `ct_metric.src_*`, no reference to the
+`ct_reporting` view left, and 30-day totals and `agg_` row counts byte-identical to the
+values captured before the rebuild. `src_dv_assignment_line_mv` last ran at 17:30:14, before
+the 17:33:52 build — the hash check correctly left Phase 2 alone.
+
+### Steady-state cost
+
+One full cycle under production load, which is the honest figure: the probes above ran
+against an otherwise quiet server.
+
+| | before | after | cut |
+|---|---:|---:|---|
+| `dv_putaway_pallet` + 6 measures | 507.8 | 162.7 | 68% |
+| `dv_putaway_task` + 2 measures | 451.6 | 189.0 | 58% |
+| both | **959.4** | **351.8** | **63%** |
+
+The sources cost 30.7 s and 45.8 s in production against 6.6–14.9 s warm in isolation. Both
+still clear the margin, but a calibration run alone on the server flatters a view by a
+factor of three or four — treat the probe figure as a lower bound.
+
+### A gap this found: sources were never recorded for the schema check
+
+The check after the rollout reported `drifted_generated: 1` —
+`materialized_view:ct_metric.src_dv_assignment_line_mv`. Not a build fault: `ensure_sources`
+built the `src_` objects and never called `record_quietly`, which measures have always done.
+So a source was only ever compared with whatever the first check happened to find, and
+moving Phase 2 from 30 to 15 minutes left it reading as drift for ever, with nothing to
+clear it. The two new sources looked clean only because that same check baselined them; they
+would have drifted on their first rebuild.
+
+Fixed in PR #96, which records every source a build leaves correct — rebuilt or skipped as
+unchanged, since recording the skipped ones is what repairs a stale baseline. After
+deploying it, `drifted_generated: 0`.
+
+The remaining check items (`grant:_server.ct_metric_builder`, `dv_budget`, `dv_movement`,
+and the `dv_capacity_day` missing/extra pair) were present before this work and are the
+uncommitted capacity changes in the main checkout.
+
 ## Still open
 
-- **Phase 3** Calibrate `dv_putaway_pallet` and `dv_putaway_task` before enabling either.
-  Q1 is settled, so their 4:1 period mismatch is not a blocker.
+- **PR #96** must be merged and deployed, or the next source rebuild drifts again. The fix
+  is live on the container; `main` does not have it.
 - **`dv_received_pallet`** — the single most expensive refresh on the server, one consumer,
   untouched by this design. Needs its own ticket.
 - **The source's sorting key** is `(tenant_id, company_code)` only, because the four

@@ -243,8 +243,23 @@ Phase 2 as it is the case most likely to surprise.
 | 0 | Measure. **Done** — this spec. |
 | 1 | Build the machinery with an empty source set. No behaviour change; the schema check must stay clean. **Done** — `app/metrics/sources.py`, `build_source_ddl`, `ensure_sources`, registry entries, tests. |
 | 2 | Enable `dv_assignment_line` only. Confirm `reconcile()` agrees for each of the four measures, capture before/after MV-seconds, and confirm the freshness questions above. **Done** — 1,075.5 → 219.9 MV-s/hour, all four values identical, both failing refreshes cleared, Q1 answered. All four then moved to a 15-minute cadence on request: 481.8 MV-s/hour over three cycles. |
-| 3 | Calibrate `dv_putaway_pallet` and `dv_putaway_task` by timing one materialisation and one table-side pass each, then enable the ones that clear the margin. |
+| 3 | Calibrate `dv_putaway_pallet` and `dv_putaway_task` by timing one materialisation and one table-side pass each, then enable the ones that clear the margin. **Done** — both cleared on the worst of three build readings and both are enabled; 959.4 → 351.8 MV-s/hour under production load. It also found that `ensure_sources` never recorded its objects for the schema check (PR #96). Detail in the plan. |
 | 4 | Review the rest. Consider cadence tiers (Q2) and raise a separate ticket for `dv_received_pallet`. |
+
+### What calibration must measure
+
+Read volume does not predict whether a view is worth materialising; **output** does.
+`dv_putaway_pallet` and `dv_putaway_task` read 16.8 M and 31.3 M rows and look far too
+expensive, but emit 309 K and 601 K — a 50× reduction, against `dv_assignment_line`'s
+17.6 M → 13.2 M. Both materialise cheaply and both qualified.
+
+Two further rules the Phase 3 readings forced:
+
+- **Never take one build reading.** The first of each was a cold cache and roughly 5× the
+  warm one (73.6 → 19.8 → 13.6 s; 14.9 → 6.7 → 6.6 s). Decide on the worst.
+- **A probe on a quiet server flatters the view**, here by three to four times (6.6–14.9 s
+  warm against 30.7 s and 45.8 s in production). The probe figure is a lower bound, so a
+  view that only just clears the margin in calibration has not really cleared it.
 
 ### Rollback
 

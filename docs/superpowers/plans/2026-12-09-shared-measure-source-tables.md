@@ -297,8 +297,22 @@ averages in the post-build pass; by this plan's own rule that reading is discard
 averaged. Two cycles is still thin: treat 50 as the estimate and re-measure before
 quoting it as settled.
 
-Arithmetic on the server total: 1,262.3 − 337.6 + 50.0 ≈ 975
-MV-seconds/hour. Not measured as a whole, since everything else moves too.
+Measured across all 76 refreshes afterwards: **868.1 MV-seconds/hour**, against 1,262.3
+before. That is *lower* than the arithmetic predicts (1,262.3 − 337.6 + 50.0 ≈ 975),
+because taking load off makes everything else faster too — the hourly tier alone fell from
+280.4 to 215.4 without being touched.
+
+| tier | views | MV-s/h |
+|---|---:|---:|
+| every 15 minutes | 28 | 554.7 |
+| every hour | 43 | 215.4 |
+| every 2 minutes | 2 | 66.7 |
+| every 30 minutes | 3 | 31.2 |
+| **total** | **76** | **868.1** |
+
+That compounding is the same effect, running the other way, that made Phase 0 rank
+`dv_received_pallet` at 894. It is also why the saving from each change in this plan
+should not be added up: the server got faster than the sum of the parts.
 
 ### This exercised the PR #96 fix
 

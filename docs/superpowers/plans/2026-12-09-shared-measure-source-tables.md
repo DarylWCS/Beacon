@@ -235,12 +235,136 @@ The remaining check items (`grant:_server.ct_metric_builder`, `dv_budget`, `dv_m
 and the `dv_capacity_day` missing/extra pair) were present before this work and are the
 uncommitted capacity changes in the main checkout.
 
+## The 2-minute default — 9 Dec 2026
+
+Looking into `dv_received_pallet` found something larger, and corrected the premise.
+
+### `dv_received_pallet` was never expensive
+
+It costs **47.5 MV-seconds/hour** (mean of seven readings: 1.3–2.0 s per pass), not the 894
+carried from Phase 0. It reads the same 11,860,985 rows every pass now as it did then, so
+the view did not change — the server did. Phase 0 measured it while roughly 2,000
+MV-seconds/hour of other work was in flight, the same contention that made the Phase 3
+probes read three to four times faster than production. A single consumer also means a
+shared source could never help it: that would add a build without removing a pass.
+
+**The lesson is the same one Phase 3 taught from the other direction.** A duration in
+`system.view_refreshes` is a measurement of the server, not of the view. Rank candidates by
+it and the ranking changes as soon as anything else does.
+
+### The real cost was the default cadence
+
+The 2-minute tier held 11 views costing 449.6 MV-seconds/hour — 36% of the server's 1,262.3
+— and not one of them was expensive; the dearest took 2.9 s. It was entirely the ×30
+multiplier. Nor was it a decision: ten of the eleven had `refresh_minutes = NULL` and were
+on the auto default, which picks 2 minutes for any measure whose time column is not a Date.
+Only `task_act_minutes` had been set deliberately, also to 2.
+
+Nine of the eleven fed no Beacon card: metrics defined, never put on a board. No `kv_` view
+is published over OData (0 of 146 rows), so that path was clear too; one AI insight card
+references `received_pallets`. **337.6 MV-seconds/hour was refreshing every two minutes for
+numbers nobody was looking at.**
+
+Those nine moved to 15 minutes first. `pick_minutes` and `picks_shippers` followed shortly
+after, on a second decision: they carry 15 cards across Daily operations, Section Summary
+and Outbound Main, so **those boards went from roughly 2-minute to roughly 15-minute
+freshness**. That is a visible change and the only one in this plan; everything else here
+is invisible to a viewer. Both values verified unchanged.
+
+**No view on the server runs on a 2-minute cadence any more.** The tier is empty, and the
+auto default is now the only thing that would put a new measure back into it — worth
+remembering when the next measure is created, because nothing stops it.
+
+All nine verified: 30-day totals and `agg_` row counts byte-identical, every MV on
+`REFRESH EVERY 15 MINUTE`, `drifted_generated: 0`.
+
+### Measured
+
+Two cycles. **The first is not representative** — it was the one straight after the
+rebuild, and shows the cold-cache pattern this plan has now hit three times
+(`pick_cube` 11.3 s then 1.8; `received_pallets` 13.9 then 4.0; `tasks_completed` 5.9
+then 1.1). The second cycle is the estimate to use.
+
+| measure | was (MV-s/h) | cycle 1 | cycle 2 | at 15 min |
+|---|---:|---:|---:|---:|
+| `pick_lines` | 86.3 | 2.9 s | 2.8 s | 11.2 |
+| `pick_cube` | 71.6 | 11.3 s | 1.8 s | 7.2 |
+| `task_act_minutes` | 50.0 | 1.8 s | 1.1 s | 4.4 |
+| `tasks_completed` | 43.3 | 5.9 s | 1.1 s | 4.4 |
+| `received_pallets` | 40.2 | 13.9 s | 4.0 s | 16.0 |
+| `receipts_turned_around` | 15.5 | 1.1 s | 0.5 s | 2.0 |
+| `receipts_turnaround_ontime` | 12.0 | 0.8 s | 0.3 s | 1.2 |
+| `bookings_arrived` | 10.6 | 1.2 s | 0.4 s | 1.6 |
+| `bookings_ontime` | 8.1 | 0.4 s | 0.5 s | 2.0 |
+| **total** | **337.6** | 39.3 s | 12.5 s | **50.0** |
+
+So **337.6 → 50.0 MV-seconds/hour, a saving of about 288** — roughly 23% of the
+server, for no visible change. Taking both cycles together would give 157.2, but that
+averages in the post-build pass; by this plan's own rule that reading is discarded, not
+averaged. Two cycles is still thin: treat 50 as the estimate and re-measure before
+quoting it as settled.
+
+Measured across all 76 refreshes afterwards: **868.1 MV-seconds/hour**, against 1,262.3
+before.
+
+**Do not trust that number, or the 1,262.3 either.** Three snapshots taken later, of a
+configuration that had become *strictly cheaper* still (`pick_minutes` and `picks_shippers`
+had since left the 2-minute tier, worth about 58 MV-seconds/hour), read 1,081.2, 1,081.2
+and 1,099.4. The whole-server total is dominated by ambient load and moves far more than
+the changes being measured, so a single reading of it means very little.
+
+What is sound here is the **paired** measurement: a tier or a measure read before and after
+a change, close together, which is how every per-measure figure in this plan was taken. The
+whole-server figure is not that, and it was a mistake to quote one snapshot of it as a
+result. The right statement is qualitative: the configuration is cheaper, by an amount the
+paired readings quantify and the server-wide total cannot.
+
+The same caution kills a claim made earlier in this section — that the total came in below
+the arithmetic because relieving load makes everything else faster. That effect is real and
+is what made Phase 0 rank `dv_received_pallet` at 894, but a quantity that swings by 25%
+between readings cannot demonstrate it.
+
+### This exercised the PR #96 fix
+
+Nine materialized views changed cadence in one build. Before that fix the next check would
+have reported nine drifted objects with nothing able to clear them; it reported none.
+
+### What this does not decide
+
+Lowering a cadence is reversible and invisible until somebody wants the freshness. These
+metrics are not dead — nobody has boarded them yet. If one goes on a board and 15 minutes
+is too slow, set `refresh_minutes` back.
+
+There is no `api_audit_log` on this server, so a ct-query client reading these `kv_` views
+directly would not show up in anything checked here. OData was ruled out; that path was not.
+
+### Phase 4 for these two: calibrated and rejected
+
+Moving all eleven measures to 15 minutes made `dv_assignment` (4 consumers) and `dv_task`
+(2) *eligible*. Calibrated on the worst of three build readings:
+
+| view | rows | build | consumers' view / table per cycle | before | after | verdict |
+|---|---:|---:|---|---:|---:|---|
+| `dv_assignment` | 1,260,930 | 2.5 s | 6.6 s / 3.9 s | 26.8 | 25.4 | **fails** — saves 5% |
+| `dv_task` | 1,056,150 | 3.9 s | 2.2 s / 0.9 s | 8.7 | 19.3 | **fails** — costs 121% |
+
+**The two levers are substitutes, not complements, and I had that wrong.** The reasoning
+for moving all eleven included "it unlocks Phase 4 for `dv_assignment`, worth more than the
+97 MV-seconds/hour it saves directly". It unlocked eligibility and nothing else: dropping
+the cadence is what made these views cheap per pass, and once they are cheap per pass there
+is nothing left for a shared source to recover. `dv_task` is the clearer case — two
+consumers costing 2.2 s between them cannot amortise a 3.9 s build at any cadence.
+
+This is the Phase 0 rule holding exactly as written. A cheap view with few consumers does
+not qualify, and lowering a cadence makes a view cheaper per cycle by definition. Reach for
+the cadence first; only then ask whether a source still pays.
+
 ## Still open
 
 - **PR #96** must be merged and deployed, or the next source rebuild drifts again. The fix
   is live on the container; `main` does not have it.
-- **`dv_received_pallet`** — the single most expensive refresh on the server, one consumer,
-  untouched by this design. Needs its own ticket.
+- **`dv_assignment` and `dv_task` are closed, not pending.** Both became eligible once every
+  consumer sat at 15 minutes, and both were then calibrated and **both fail**.
 - **The source's sorting key** is `(tenant_id, company_code)` only, because the four
   measures read three different time columns. No time locality; worth revisiting if the
   measures' scan cost ever matters.

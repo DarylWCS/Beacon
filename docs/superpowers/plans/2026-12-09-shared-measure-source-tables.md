@@ -305,21 +305,24 @@ averaged. Two cycles is still thin: treat 50 as the estimate and re-measure befo
 quoting it as settled.
 
 Measured across all 76 refreshes afterwards: **868.1 MV-seconds/hour**, against 1,262.3
-before. That is *lower* than the arithmetic predicts (1,262.3 − 337.6 + 50.0 ≈ 975),
-because taking load off makes everything else faster too — the hourly tier alone fell from
-280.4 to 215.4 without being touched.
+before.
 
-| tier | views | MV-s/h |
-|---|---:|---:|
-| every 15 minutes | 28 | 554.7 |
-| every hour | 43 | 215.4 |
-| every 2 minutes | 2 | 66.7 |
-| every 30 minutes | 3 | 31.2 |
-| **total** | **76** | **868.1** |
+**Do not trust that number, or the 1,262.3 either.** Three snapshots taken later, of a
+configuration that had become *strictly cheaper* still (`pick_minutes` and `picks_shippers`
+had since left the 2-minute tier, worth about 58 MV-seconds/hour), read 1,081.2, 1,081.2
+and 1,099.4. The whole-server total is dominated by ambient load and moves far more than
+the changes being measured, so a single reading of it means very little.
 
-That compounding is the same effect, running the other way, that made Phase 0 rank
-`dv_received_pallet` at 894. It is also why the saving from each change in this plan
-should not be added up: the server got faster than the sum of the parts.
+What is sound here is the **paired** measurement: a tier or a measure read before and after
+a change, close together, which is how every per-measure figure in this plan was taken. The
+whole-server figure is not that, and it was a mistake to quote one snapshot of it as a
+result. The right statement is qualitative: the configuration is cheaper, by an amount the
+paired readings quantify and the server-wide total cannot.
+
+The same caution kills a claim made earlier in this section — that the total came in below
+the arithmetic because relieving load makes everything else faster. That effect is real and
+is what made Phase 0 rank `dv_received_pallet` at 894, but a quantity that swings by 25%
+between readings cannot demonstrate it.
 
 ### This exercised the PR #96 fix
 

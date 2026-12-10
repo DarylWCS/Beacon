@@ -65,3 +65,7 @@ DROP TABLE IF EXISTS ct_master.scwt_ship_hdr_current;
 DROP TABLE IF EXISTS ct_master.scwt_ship_hdr_raw;
 DROP TABLE IF EXISTS ct_master.scwt_ship_lin_current;
 DROP TABLE IF EXISTS ct_master.scwt_ship_lin_raw;
+
+
+
+

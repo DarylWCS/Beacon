@@ -15,6 +15,8 @@
 -- (the last non-deleted task in the chain; the P task's own to_area is the P&D area, the last
 -- task's to_area is the storage area), door_minutes (P task created to P task completed =
 -- time the pallet sat on the door) and is_on_door (P task not yet completed, so the pallet is still on the door).
+-- 9 Nov 2026 (penalty box card): is_penalty_box = the P task's to location is a penalty box (location type 51):
+-- slotting found no putaway slot. default_reason_code = the default reason printed on the pallet label (Z on all penalty box tasks seen).
 CREATE OR REPLACE VIEW ct_reporting.dv_putaway_pallet
 DEFINER = default SQL SECURITY DEFINER AS
 WITH RECURSIVE
@@ -102,7 +104,9 @@ SELECT
                 parseDateTimeBestEffortOrNull(concat(toString(p.create_date), ' ', replaceAll(p.create_time, '.', ':'))),
                 parseDateTimeBestEffortOrNull(concat(toString(p.complete_date), ' ', replaceAll(p.complete_time, '.', ':')))), 0),
        NULL) AS door_minutes,
-    toUInt8(NOT (p.complete_date > toDate('1980-01-01') AND p.complete_date < toDate('2100-01-01'))) AS is_on_door
+    toUInt8(NOT (p.complete_date > toDate('1980-01-01') AND p.complete_date < toDate('2100-01-01'))) AS is_on_door,
+    toUInt8(p.to_location_type = '51') AS is_penalty_box,
+    trim(p.default_reason) AS default_reason_code
 FROM ct_master.v_scwt_task AS p
 INNER JOIN ch
     ON  ch.tenant_id = p.tenant_id

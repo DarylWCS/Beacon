@@ -1,11 +1,6 @@
 -- object: ct_reporting.dv_putaway_backlog
 -- kind: view
--- min_ch_version: 24.4
--- source: scripts/clickhouse/reporting/reporting_40_curated_views.sql
 
--- dv_putaway_backlog -- one row per open putaway task, with the age and backlog levels
--- it is judged by (putaway_age_*_min, putaway_backlog_*; NULL when not set). The wait
--- is dateDiff('minute', created_ts, {now:DateTime}) in the query.
 CREATE OR REPLACE VIEW ct_reporting.dv_putaway_backlog
 DEFINER = CURRENT_USER SQL SECURITY DEFINER AS
 SELECT

@@ -1,5 +1,6 @@
 import { Sparkline } from '../charts/Sparkline'
 import { formatKpiValue, kpiDeltaSuffix } from '../../lib/format'
+import { Pill, RAG_TONE, RagPill } from '../ui/Pill'
 import { KpiFoot } from './KpiFoot'
 import { KpiValueCard } from './KpiValueCard'
 import type { KpiData } from '../../types/card'
@@ -17,31 +18,26 @@ export function KpiCard({ data }: { data: KpiData }) {
   const hasTarget = data.target != null && data.variance != null
   const up = hasTarget ? (data.variance ?? 0) >= 0 : data.delta >= 0
   const isGood = (data.good === 'up' && up) || (data.good === 'down' && !up)
-  const color = isGood ? 'var(--pos)' : 'var(--neg)'
-  const valueColor = data.rag === 'red' ? 'var(--neg)' : data.rag === 'amber' ? 'var(--warn)'
-    : data.rag === 'green' ? 'var(--pos)' : undefined
+  // Against a target the change is the gap, and carries the threshold's status when there is
+  // one. Without a target the status is about the value, so it gets its own pill.
+  const tone = hasTarget && data.rag ? RAG_TONE[data.rag] : isGood ? 'pos' : 'neg'
   const against = hasTarget ? `vs ${(data.targetLabel ?? 'target').toLowerCase()}` : data.deltaLabel
   return (
     // The metric's name is the card's title already; it stays as the tooltip.
-    <div title={data.foot || undefined}
-      style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between', gap: 12, minWidth: 0 }}>
-      {/* Wraps: in a narrow card the change drops under the number instead of spilling out. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 10, rowGap: 6, minWidth: 0 }}>
-        <div className="tnum" data-rag={data.rag ?? undefined}
-          style={{ fontSize: 'var(--fs-kpi)', fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1, color: valueColor,
-            minWidth: 0, maxWidth: '100%', overflowWrap: 'anywhere' }}>
-          {data.value}
-          <span style={{ fontSize: 'var(--fs-lg)', fontWeight: 600, color: 'var(--text-soft)', marginLeft: 2 }}>{data.unit}</span>
+    <div className="kpi" title={data.foot || undefined}>
+      <div className="kpi-top">
+        <div className="kpi-number tnum" data-rag={data.rag ?? undefined}>
+          {data.value}<span className="kpi-unit">{data.unit}</span>
         </div>
-        <span className="tnum" data-testid="kpi-badge" data-good={isGood}
-          style={{ fontSize: 'var(--fs-md)', fontWeight: 600, color, whiteSpace: 'nowrap' }}>
-          {up ? '▲' : '▼'} {hasTarget ? varianceText(data) : `${formatKpiValue(Math.abs(data.delta))}${kpiDeltaSuffix(data.value, data.unit)}`}
+        {data.rag && !hasTarget && <RagPill rag={data.rag} />}
+        <span data-testid="kpi-badge" data-good={isGood} className="tnum">
+          <Pill tone={tone}>
+            {up ? '▲' : '▼'} {hasTarget ? varianceText(data) : `${formatKpiValue(Math.abs(data.delta))}${kpiDeltaSuffix(data.value, data.unit)}`}
+          </Pill>
         </span>
       </div>
-      <div style={{ marginLeft: -2, minWidth: 0 }}>
-        <Sparkline values={data.spark} w={220} h={40} color="var(--gray-400)" fill={false} dot={valueColor ?? color}
-          fluid overlay={hasTarget ? data.targetSpark : null} />
-      </div>
+      <Sparkline values={data.spark} w={220} h={48} fill={false} strokeW={2.5} fluid
+        overlay={hasTarget ? data.targetSpark : null} />
       <KpiFoot left={against} title={data.targetNote ? `${against}. ${data.targetNote}` : against}
         asOf={data.asOf} stale={data.stale} />
     </div>

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { BeaconMark } from '../ui/BeaconMark'
 import { Icon, type IconName } from '../ui/Icon'
 import { Popover } from '../ui/Popover'
-import { ALERTS_BOARD_ID } from '../../lib/constants'
-import type { Board, BoardGroup } from '../../types/board'
+import { SettingsPopover } from './SettingsPopover'
+import { ALERTS_BOARD_ID, CHAT_PAGE_ID } from '../../lib/constants'
+import type { Board, BoardGroup, Prefs, PrefsUpdate } from '../../types/board'
 
 interface RailHandlers {
   onSelect: (id: string) => void
@@ -13,6 +15,9 @@ interface RailHandlers {
   onRenameGroup: (id: string, name: string) => void
   onDeleteGroup: (id: string) => void
 }
+
+/** .rail-flyout's width in shell.css. */
+const FLYOUT_W = 232
 
 const DIVIDER = <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />
 
@@ -105,7 +110,11 @@ function GroupRow({ group, boards, activeId, groups, h }: {
   const toggleFlyout = () => {
     if (open) { setOpen(false); return }
     const r = selectRef.current?.getBoundingClientRect()
-    if (r) setPos({ left: r.right + 6, top: r.top })
+    if (r) {
+      // beside the row, or under it where there is no room beside (a phone)
+      const fits = r.right + 6 + FLYOUT_W <= window.innerWidth
+      setPos(fits ? { left: r.right + 6, top: r.top } : { left: r.left, top: r.bottom + 4 })
+    }
     setOpen(true)
   }
 
@@ -166,14 +175,21 @@ function GroupRow({ group, boards, activeId, groups, h }: {
 }
 
 export function LeftRail({
-  boards, groups = [], activeId, open, alertsUnread = 0,
+  boards, groups = [], activeId, open, alertsUnread = 0, prefs, onPrefChange,
+  onShowBoards, onToggleBoards,
   onSelect, onNewBoard, onNewGroup, onExamplesBoard, onQuestionsBoard, onRenameBoard, onDeleteBoard, onMoveBoard, onRenameGroup, onDeleteGroup,
 }: {
   boards: Board[]
   groups?: BoardGroup[]
   activeId: string
+  /** Whether the list of boards under Boards is showing. The menu itself always is. */
   open: boolean
   alertsUnread?: number
+  prefs: Prefs
+  onPrefChange: (patch: PrefsUpdate) => void
+  /** Goes back to the board that was last open. */
+  onShowBoards: () => void
+  onToggleBoards: () => void
   onSelect: (id: string) => void
   onNewBoard: () => void
   onNewGroup: () => void
@@ -187,43 +203,75 @@ export function LeftRail({
   onRenameGroup: (id: string, name: string) => void
   onDeleteGroup: (id: string) => void
 }) {
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsAnchor = useRef<HTMLDivElement>(null)
   const h: RailHandlers = { onSelect, onRenameBoard, onDeleteBoard, onMoveBoard, onRenameGroup, onDeleteGroup }
   const inGroup = (gid: string) => boards.filter((b) => b.group_id === gid)
   const ungrouped = boards.filter((b) => !b.group_id)
+  const onAlerts = activeId === ALERTS_BOARD_ID
+  const onChat = activeId === CHAT_PAGE_ID
+  const onBoards = !onAlerts && !onChat
 
   return (
-    <nav className="rail" data-open={open}>
-      <button
-        type="button"
-        className={'rail-item' + (activeId === ALERTS_BOARD_ID ? ' active' : '')}
-        onClick={() => onSelect(ALERTS_BOARD_ID)}
-      >
-        <Icon name="bell" size={16} />
-        <span style={{ flex: 1, textAlign: 'left' }}>Alerts</span>
-        {alertsUnread > 0 && <span className="rail-alert-badge">{alertsUnread}</span>}
-      </button>
-
-      <div className="rail-section" style={{ marginTop: 6 }}>Boards</div>
-      <div className="rail-list scroll">
-        {groups.map((g) => (
-          <GroupRow key={g.id} group={g} boards={inGroup(g.id)} activeId={activeId} groups={groups} h={h} />
-        ))}
-        {ungrouped.map((b) => <BoardRow key={b.id} board={b} activeId={activeId} groups={groups} h={h} />)}
-        <button type="button" className="rail-add" onClick={onNewBoard}><Icon name="plus" size={15} />New board</button>
-        <button type="button" className="rail-add" onClick={onNewGroup}><Icon name="folder" size={15} />New group</button>
-        {onExamplesBoard && (
-          <button type="button" className="rail-add" onClick={onExamplesBoard}><Icon name="grid" size={15} />Chart examples</button>
-        )}
-        {onQuestionsBoard && (
-          <button type="button" className="rail-add" onClick={onQuestionsBoard}><Icon name="sparkles" size={15} />Question examples</button>
-        )}
+    <nav className="rail" aria-label="Main">
+      <div className="brand">
+        <BeaconMark size={32} decorative />
+        <span className="brand-name">Beacon</span>
       </div>
 
-      <div className="rail-foot">
-        <div className="rail-section">Pinned</div>
-        {/* decorative placeholders (per design 01) */}
-        <button type="button" className="rail-item"><Icon name="star" size={16} />Exec summary</button>
-        <button type="button" className="rail-item"><Icon name="inbox" size={16} />Shared with me</button>
+      <div className="rail-menu">
+        <div className={'nav-item nav-split' + (onBoards ? ' active' : '')}>
+          <button type="button" className="nav-main" onClick={onShowBoards} aria-current={onBoards ? 'page' : undefined}>
+            <Icon name="grid" size={18} /><span>Boards</span>
+          </button>
+          <button type="button" className="nav-expand" onClick={onToggleBoards} aria-expanded={open}
+            aria-label="Board list" title={open ? 'Hide the board list' : 'Show the board list'}>
+            <Icon name={open ? 'chevronDown' : 'chevronRight'} size={16} />
+          </button>
+        </div>
+        {open && (
+          <div className="rail-list scroll">
+            {groups.map((g) => (
+              <GroupRow key={g.id} group={g} boards={inGroup(g.id)} activeId={activeId} groups={groups} h={h} />
+            ))}
+            {ungrouped.map((b) => <BoardRow key={b.id} board={b} activeId={activeId} groups={groups} h={h} />)}
+            <button type="button" className="rail-add" onClick={onNewBoard}><Icon name="plus" size={15} />New board</button>
+            <button type="button" className="rail-add" onClick={onNewGroup}><Icon name="folder" size={15} />New group</button>
+            {onExamplesBoard && (
+              <button type="button" className="rail-add" onClick={onExamplesBoard}><Icon name="bar" size={15} />Chart examples</button>
+            )}
+            {onQuestionsBoard && (
+              <button type="button" className="rail-add" onClick={onQuestionsBoard}><Icon name="sparkles" size={15} />Question examples</button>
+            )}
+          </div>
+        )}
+
+        <button type="button" className={'nav-item' + (onChat ? ' active' : '')} onClick={() => onSelect(CHAT_PAGE_ID)}
+          aria-current={onChat ? 'page' : undefined}>
+          <Icon name="chat" size={18} /><span>Chat</span>
+        </button>
+        <button type="button" className={'nav-item' + (onAlerts ? ' active' : '')} onClick={() => onSelect(ALERTS_BOARD_ID)}
+          aria-current={onAlerts ? 'page' : undefined}
+          aria-label={alertsUnread > 0 ? `Alerts, ${alertsUnread} unread` : 'Alerts'}>
+          <Icon name="bell" size={18} /><span>Alerts</span>
+          {alertsUnread > 0 && <span className="rail-alert-badge">{alertsUnread}</span>}
+        </button>
+        {/* no screen or API yet (step 8) */}
+        <button type="button" className="nav-item" disabled>
+          <Icon name="sparkles" size={18} /><span>AI rules</span><span className="nav-soon">Soon</span>
+        </button>
+      </div>
+
+      <div ref={settingsAnchor} className="rail-foot">
+        <div className="avatar" title="Maya Okafor · Operations Manager">MO</div>
+        <button type="button" className="nav-item" onClick={() => setSettingsOpen((o) => !o)}
+          aria-haspopup="dialog" aria-expanded={settingsOpen}>
+          <Icon name="settings" size={18} /><span>Settings</span>
+        </button>
+        {settingsOpen && (
+          <SettingsPopover prefs={prefs} triggerRef={settingsAnchor}
+            onChange={onPrefChange} onClose={() => setSettingsOpen(false)} />
+        )}
       </div>
     </nav>
   )

@@ -1,4 +1,4 @@
-import type { ChatHistory, StreamEvent } from '../types/chat'
+import type { ChatHistory, ChatSessionSummary, StreamEvent } from '../types/chat'
 import { apiClient } from '../lib/api'
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1'
@@ -119,7 +119,12 @@ export function streamAssistant(
   return streamSse<StreamEvent>('/assistant/stream', body, onEvent)
 }
 
+/** Query key of the reader's chats. */
+export const SESSIONS_KEY = ['assistant-sessions']
+
 export const assistantApi = {
+  /** The reader's 50 most recent chats, newest first. */
+  listSessions: () => apiClient.get<ChatSessionSummary[]>('/assistant/sessions'),
   getHistory: (sessionId: string) =>
     apiClient.get<ChatHistory>(`/assistant/sessions/${sessionId}`),
   deleteSession: (sessionId: string) =>

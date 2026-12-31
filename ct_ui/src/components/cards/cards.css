@@ -1,5 +1,5 @@
 /* ---------- card shell ---------- */
-.opcard { min-width: 0; }
+.opcard { min-width: 0; height: 100%; }  /* cards in a row are as tall as the tallest */
 .opcard-inner {
   background: var(--surface); border: var(--card-border-w) solid var(--border); border-radius: var(--radius);
   padding: var(--card-pad); height: 100%; display: flex; flex-direction: column;
@@ -8,8 +8,8 @@
 }
 .opcard-inner.is-dragging { box-shadow: var(--shadow-drag) !important; }
 .opcard[data-span="1"] .opcard-inner { min-height: 168px; }
-.opcard-head { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
-.opcard-body { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.opcard-head { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 14px; }
+.opcard-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .opcard[data-span="1"] .opcard-body { justify-content: flex-end; }
 .drag-handle {
   /* sits in the card's left padding, so the title lines up with the body */
@@ -28,6 +28,52 @@
   padding: 1px 6px 1px 5px; border-radius: var(--radius-sm); background: var(--gray-100); color: var(--text-soft); flex: none;
 }
 .tr-hover:hover td { background: var(--surface-2); }
+
+/* a chart's title states its finding, so it gets two lines; a number's is a quiet label */
+.opcard-title {
+  margin: 0; font-size: var(--fs-lg); font-weight: 800; letter-spacing: -.01em; line-height: 1.3; color: var(--text);
+  display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
+}
+.opcard[data-type="kpi"] .opcard-title { font-size: var(--fs-md); font-weight: 600; letter-spacing: 0; line-height: 1.45; color: var(--text-soft); }
+
+/* ---------- KPI cards ---------- */
+.kpi { display: flex; flex-direction: column; justify-content: space-between; gap: 12px; height: 100%; min-width: 0; }
+/* wraps: in a narrow card the change drops under the number instead of spilling out */
+.kpi-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+.kpi-number {
+  min-width: 0; max-width: 100%; font-size: var(--fs-kpi); font-weight: 800; letter-spacing: -.03em; line-height: 1.05;
+  color: var(--text); overflow-wrap: anywhere;
+}
+.kpi-unit { margin-left: 3px; font-size: var(--fs-lg); font-weight: 600; letter-spacing: 0; color: var(--text-soft); }
+.kpi-number.is-status[data-rag="red"] { color: var(--neg); }
+.kpi-number.is-status[data-rag="amber"] { color: var(--warn); }
+.kpi-number.is-status[data-rag="green"] { color: var(--pos); }
+.kpi-number.is-status ~ .pill-rag { display: none; }
+.kpi-bar { position: relative; flex: none; height: 12px; margin: 4px 0; border-radius: 6px; background: var(--track); }
+.kpi-fill { height: 12px; border-radius: 6px; background: var(--data-strong); }
+.kpi-fill[data-rag="red"] { background: var(--neg-bar); }
+.kpi-fill[data-rag="amber"] { background: var(--warn-bar); }
+.kpi-fill[data-rag="green"] { background: var(--pos-bar); }
+.kpi-tick { position: absolute; top: -4px; width: 3px; height: 20px; background: var(--data-strong); }
+
+/* ---------- the headline card: the board's first card, when it is a number ----------
+   Everything on it is --on-accent, by resetting the text and chart tokens; the status is a
+   pill, because red, amber or green text could vanish into the user's colour. */
+.is-headline .opcard-inner { background: var(--accent); }
+.is-headline .opcard-title, .is-headline .drag-handle, .is-headline .opcard-menu { color: var(--on-accent) !important; }
+.is-headline .opcard-menu:hover { background: color-mix(in srgb, var(--on-accent) 18%, transparent); }
+.is-headline .opcard-inner :focus-visible { outline-color: var(--on-accent); }
+.is-headline .menu-pop :focus-visible { outline-color: var(--accent); }
+.is-headline .opcard-body {
+  --text: var(--on-accent); --text-soft: var(--on-accent); --text-faint: var(--on-accent); --neg: var(--on-accent); --warn: var(--on-accent);
+  --spark: var(--on-accent); --plan: var(--on-accent); --data-strong: var(--on-accent); --track: color-mix(in srgb, var(--on-accent) 25%, transparent);
+  color: var(--on-accent);
+}
+.is-headline .kpi-number.is-status { color: var(--on-accent); }
+.is-headline .kpi-number.is-status ~ .pill-rag { display: inline-flex; }
+.is-headline .kpi-fill[data-rag] { background: var(--on-accent); }
+.is-headline:not([data-span="1"]) .kpi-number { font-size: var(--fs-headline); letter-spacing: -.04em; line-height: 1; }
+@media (max-width: 720px) { .is-headline:not([data-span="1"]) .kpi-number { font-size: 48px; } }
 
 /* AI question card (InsightCard.tsx). Colour only on the status and severity dots. */
 .insight { display: flex; flex-direction: column; gap: 8px; height: 100%; min-height: 0; justify-content: flex-start; }
@@ -53,7 +99,7 @@
 .insight-foot + .insight-foot { margin-top: 0; }
 .insight-error { color: var(--neg); font-size: var(--fs-sm); }
 .insight-updating { padding: 1px 7px; border-radius: var(--radius-sm); background: var(--gray-100); color: var(--text-soft); }
-.insight-link { border: none; background: transparent; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--accent); cursor: pointer; }
+.insight-link { border: none; background: transparent; padding: 0; font: inherit; font-size: var(--fs-sm); color: var(--accent-strong); cursor: pointer; }
 .insight-link:hover { text-decoration: underline; }
 .insight-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
 .insight-table th, .insight-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }

@@ -3,7 +3,7 @@ import { sparkBarRects } from '../../lib/chartMath'
 /** A sparkline as one small bar per point, from a zero line, so a negative point hangs
  *  below it. `lastPartial`: the last point is the period in progress, drawn lighter. */
 export function SparkBars({
-  values, w = 72, h = 20, color = 'var(--data)', lastPartial = false,
+  values, w = 72, h = 20, color = 'var(--spark)', lastPartial = false,
 }: {
   values: number[]
   w?: number

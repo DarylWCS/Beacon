@@ -17,11 +17,13 @@ import type { StreamEvent } from '../types/chat'
  */
 
 const streamMock = vi.hoisted(() => vi.fn())
+const historyMock = vi.hoisted(() => vi.fn())
 
 vi.mock('../api/assistant', () => ({
+  SESSIONS_KEY: ['assistant-sessions'],
   streamAssistant: streamMock,
   assistantApi: {
-    getHistory: vi.fn(),
+    getHistory: historyMock,
     deleteSession: vi.fn(),
     getSuggestions: vi.fn().mockResolvedValue({ suggestions: [] }),
   },
@@ -174,6 +176,15 @@ describe('useAssistant', () => {
     expect(result.current.sessionId).toBeNull()
   })
 
+  it('can start a new conversation with a question', async () => {
+    script([{ type: 'session', data: { id: 's1' } }, { type: 'done', data: {} }])
+    const { result } = renderHook(() => useAssistant('b1'), { wrapper: wrapper() })
+    await act(async () => { await result.current.send('first') })
+    await act(async () => { await result.current.send('about this alert', true) })
+    expect(streamMock.mock.calls[1][0]).toMatchObject({ session_id: null })
+    expect(result.current.messages.map((m) => m.text)).toEqual(['about this alert', undefined])
+  })
+
   it('stop aborts the in-flight turn', async () => {
     const abort = vi.fn()
     streamMock.mockImplementation(() => ({ abort, done: new Promise<void>(() => {}) }))
@@ -183,5 +194,38 @@ describe('useAssistant', () => {
     act(() => { result.current.stop() })
     expect(abort).toHaveBeenCalled()
     expect(result.current.busy).toBe(false)
+  })
+
+  const stored = (id: string) => ({ id, title: id, board_id: 'b2', messages: [
+    { role: 'user', text: 'late?' }, { role: 'assistant', text: `answer ${id}`, steps: ['Ran a query'], sql: ['SELECT 1'] }] })
+
+  it('opens a stored chat with its queries, and keeps it through the switch to its board', async () => {
+    historyMock.mockImplementation(async (id: string) => stored(id))
+    const { result, rerender } = renderHook(({ id }) => useAssistant(id), { wrapper: wrapper(), initialProps: { id: 'b1' } })
+    await act(async () => {
+      const opening = result.current.loadSession('s1', 'b2')
+      rerender({ id: 'b2' })
+      await opening
+    })
+    expect(result.current.sessionId).toBe('s1')
+    expect(result.current.loading).toBe(false)
+    expect(result.current.messages[1]).toMatchObject({ text: 'answer s1', sql: [{ sql: 'SELECT 1' }] })
+  })
+
+  it('shows the last chat asked for when an earlier one arrives late', async () => {
+    const arrive: Record<string, () => void> = {}
+    historyMock.mockImplementation((id: string) => new Promise((r) => { arrive[id] = () => r(stored(id)) }))
+    const { result } = renderHook(() => useAssistant('b1'), { wrapper: wrapper() })
+    await act(async () => { void result.current.loadSession('s1'); void result.current.loadSession('s2') })
+    await act(async () => { arrive.s2(); arrive.s1() })
+    expect(result.current.sessionId).toBe('s2')
+  })
+
+  it('stops waiting when a chat cannot be opened', async () => {
+    historyMock.mockRejectedValue(new Error('gone'))
+    const { result } = renderHook(() => useAssistant('b1'), { wrapper: wrapper() })
+    await act(async () => { await expect(result.current.loadSession('s1')).rejects.toThrow('gone') })
+    expect(result.current.loading).toBe(false)
+    expect(result.current.sessionId).toBeNull()
   })
 })

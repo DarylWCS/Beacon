@@ -36,7 +36,7 @@ export const STATUS_COLOUR: Record<InsightStatus, string> = {
   red: 'var(--neg)', amber: 'var(--warn)', green: 'var(--pos)', unknown: 'var(--gray-400)',
 }
 
-export const SEVERITY_COLOUR = { high: 'var(--neg)', medium: 'var(--warn)', low: 'var(--gray-400)' } as const
+export const SEVERITY_COLOUR = { high: 'var(--neg-bar)', medium: 'var(--warn-bar)', low: 'var(--gray-400)' } as const
 
 export function clockTime(iso: string | null | undefined): string {
   if (!iso) return ''

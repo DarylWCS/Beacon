@@ -1,14 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { barPath, BREACH_BAR, niceMax } from '../../lib/chartMath'
 import type { Rag } from '../../types/card'
-
-const RAG_COLOR: Record<Rag, string> = { red: 'var(--neg)', amber: 'var(--warn)', green: 'var(--pos)' }
-
-function niceMax(v: number): number {
-  const pow = Math.pow(10, Math.floor(Math.log10(v)))
-  const n = v / pow
-  const step = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10
-  return step * pow
-}
 
 export function BarChart({
   labels, values, yfmt = (v) => String(v), height = 190, target, rag,
@@ -19,7 +11,7 @@ export function BarChart({
   height?: number
   /** One dashed line across every bar, as on the horizontal bar. */
   target?: number | null
-  /** Per-bar threshold colour, when the metric has thresholds. */
+  /** Per-bar threshold status, when the metric has thresholds: a breach is coloured. */
   rag?: (Rag | null)[]
 }) {
   const wrap = useRef<HTMLDivElement>(null)
@@ -44,7 +36,7 @@ export function BarChart({
         {gridY.map((gv, i) => (
           <g key={i}>
             <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border)" strokeWidth="1" />
-            <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="11" fill="var(--text-faint)" fontFamily="var(--font-mono)">{yfmt(Math.round(gv))}</text>
+            <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="12" fill="var(--text-faint)">{yfmt(Math.round(gv))}</text>
           </g>
         ))}
         {values.map((v, i) => {
@@ -54,20 +46,19 @@ export function BarChart({
           return (
             <g key={i} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} style={{ cursor: 'default' }}>
               <rect x={cx - barW / 2} y={padT} width={barW} height={h - padT - padB} fill="transparent" />
-              <rect x={cx - barW / 2} y={top} width={barW} height={Math.max(0, h - padB - top)} rx="3"
-                fill={rag?.[i] ? RAG_COLOR[rag[i]!] : on ? 'var(--data-strong)' : 'var(--data)'}
+              <path data-testid="bar-fill" d={barPath(cx - barW / 2, top, barW, h - padB - top, 10, 'top')}
+                fill={rag?.[i] ? BREACH_BAR[rag[i]!] : on ? 'var(--data-strong)' : 'var(--data)'}
                 opacity={on ? 1 : 0.9} style={{ transition: 'fill .12s' }} />
-              {on && <text x={cx} y={top - 6} textAnchor="middle" fontSize="11" fontWeight="600" fill="var(--text)" fontFamily="var(--font-mono)">{yfmt(v)}</text>}
-              <text x={cx} y={h - 7} textAnchor="middle" fontSize="11" fill="var(--text-soft)">{labels[i]}</text>
+              {on && <text x={cx} y={top - 6} textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--text)">{yfmt(v)}</text>}
+              <text x={cx} y={h - 7} textAnchor="middle" fontSize="12" fill="var(--text-soft)">{labels[i]}</text>
             </g>
           )
         })}
         {target != null && (
           <g data-testid="bar-target">
-            <line x1={padL} x2={w - padR} y1={y(target)} y2={y(target)} stroke="var(--gray-900)"
-              strokeWidth="1.5" strokeDasharray="4 3" />
-            <text x={w - padR} y={y(target) - 4} textAnchor="end" fontSize="11" fill="var(--text-soft)"
-              fontFamily="var(--font-mono)">{yfmt(target)}</text>
+            <line x1={padL} x2={w - padR} y1={y(target)} y2={y(target)} stroke="var(--plan)"
+              strokeWidth="2" strokeDasharray="5 4" />
+            <text x={w - padR} y={y(target) - 4} textAnchor="end" fontSize="12" fill="var(--text-soft)">{yfmt(target)}</text>
           </g>
         )}
       </svg>

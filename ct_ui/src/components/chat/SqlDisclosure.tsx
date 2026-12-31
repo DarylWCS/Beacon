@@ -13,9 +13,7 @@ export function SqlDisclosure({ items }: { items: ChatSql[] }) {
   const [open, setOpen] = useState(false)
   if (!items.length) return null
 
-  const summary = items.length === 1
-    ? describe(items[0])
-    : `${items.length} queries`
+  const summary = items.length === 1 ? describe(items[0]) : ''
 
   return (
     <div className="sql-disclosure">
@@ -26,7 +24,7 @@ export function SqlDisclosure({ items }: { items: ChatSql[] }) {
         onClick={() => setOpen((v) => !v)}
       >
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
-        <span>Show query</span>
+        <span>{open ? 'Hide' : 'Show'} {items.length === 1 ? 'the query' : `the ${items.length} queries`}</span>
         <span className="sql-summary mono">{summary}</span>
       </button>
       {open && (

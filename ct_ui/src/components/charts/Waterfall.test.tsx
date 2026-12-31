@@ -20,8 +20,8 @@ describe('Waterfall', () => {
     expect(kinds).toEqual(['delta', 'delta', 'delta', 'delta', 'delta', 'total'])
     expect(container.querySelectorAll('[data-testid="waterfall-connector"]')).toHaveLength(5)
     const fills = [...container.querySelectorAll('[data-testid="waterfall-bar"]')].map((r) => r.getAttribute('fill'))
-    expect(fills[0]).toBe('var(--gray-600)')            // up
-    expect(fills[3]).toBe('var(--gray-400)')          // down
+    expect(fills[0]).toBe('color-mix(in srgb, var(--accent) 48%, #fff)')   // up
+    expect(fills[3]).toBe('color-mix(in srgb, var(--accent) 20%, #fff)')   // down
     expect(fills[5]).toBe('var(--data-strong)')          // total
   })
 

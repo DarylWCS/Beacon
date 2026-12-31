@@ -1,10 +1,10 @@
 import { useId } from 'react'
 import { gappedPath } from '../../lib/chartMath'
 
-const INK = 'var(--data)'
+const INK = 'var(--spark)'
 
 export function Sparkline({
-  values, w = 96, h = 30, color = INK, fill = true, strokeW = 1.75, fluid = false, overlay, dot,
+  values, w = 96, h = 30, color = INK, fill = true, strokeW = 2, fluid = false, overlay, area: areaFill,
 }: {
   values: number[]
   w?: number
@@ -14,10 +14,10 @@ export function Sparkline({
   strokeW?: number
   /** Stretch to the container's width instead of drawing `w` pixels wide. */
   fluid?: boolean
+  /** A flat colour under the line, in place of the fade of the line's own. */
+  area?: string
   /** A second series (a target) drawn dashed in grey on the same scale; nulls are gaps. */
   overlay?: (number | null)[] | null
-  /** The last point's colour, when it differs from the line (a KPI's RAG colour). */
-  dot?: string
 }) {
   const gid = 'sg' + useId().replace(/:/g, '')
   const width = fluid ? '100%' : w
@@ -49,12 +49,13 @@ export function Sparkline({
           <stop offset="1" stopColor={color} stopOpacity="0" />
         </linearGradient>
       </defs>
-      {fill && <path d={area} fill={`url(#${gid})`} />}
-      {od && <path data-testid="spark-target" d={od} fill="none" stroke="var(--gray-400)" strokeWidth={1.2}
-        strokeDasharray="3 3" vectorEffect={fluid ? 'non-scaling-stroke' : undefined} />}
+      {fill && <path d={area} fill={areaFill ?? `url(#${gid})`} />}
+      {od && <path data-testid="spark-target" d={od} fill="none" stroke="var(--plan)" strokeWidth={1.5}
+        strokeDasharray="5 5" vectorEffect={fluid ? 'non-scaling-stroke' : undefined} />}
       <path d={d} fill="none" stroke={color} strokeWidth={strokeW} strokeLinecap="round" strokeLinejoin="round"
         vectorEffect={fluid ? 'non-scaling-stroke' : undefined} />
-      <circle data-testid="spark-dot" cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.5" fill={dot ?? color} />
+      {/* a stretched drawing would stretch the dot with it */}
+      {!fluid && <circle data-testid="spark-dot" cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.5" fill={color} />}
     </svg>
   )
 }

@@ -151,9 +151,12 @@ async def test_history_hides_tool_results_and_board_context(client, db_session):
         {"type": "text", "text": "Current board: Ops (id b1)\nIt has no cards yet.\n\nhow many tasks?"}]))
     db_session.add(ChatMessage(session_id="s1", seq=1, role="assistant", content=[
         {"type": "text", "text": "Let me check."},
-        {"type": "tool_use", "id": "t1", "name": "run_sql", "input": {"sql": "SELECT 1"}}]))
+        {"type": "tool_use", "id": "t1", "name": "run_sql",
+         "input": {"sql": "SELECT 1", "purpose": "Count tasks"}},
+        {"type": "tool_use", "id": "t0", "name": "run_sql", "input": {"sql": "SELECT nope"}}]))
     db_session.add(ChatMessage(session_id="s1", seq=2, role="user", content=[
-        {"type": "tool_result", "tool_use_id": "t1", "content": "{}", "is_error": False}]))
+        {"type": "tool_result", "tool_use_id": "t1", "content": "{}", "is_error": False},
+        {"type": "tool_result", "tool_use_id": "t0", "content": "{}", "is_error": True}]))
     db_session.add(ChatMessage(session_id="s1", seq=3, role="assistant", content=[
         {"type": "text", "text": "221,851 tasks."}]))
     await db_session.commit()
@@ -162,7 +165,8 @@ async def test_history_hides_tool_results_and_board_context(client, db_session):
     roles = [m["role"] for m in body["messages"]]
     assert roles == ["user", "assistant", "assistant"]
     assert body["messages"][0]["text"] == "how many tasks?"      # context stripped
-    assert body["messages"][1]["steps"] == ["run_sql"]
+    assert body["messages"][1]["steps"] == ["Count tasks", "Ran a query"]   # labels, not tool names
+    assert body["messages"][1]["sql"] == ["SELECT 1"]            # the one that ran
     assert all("tool_result" not in str(m) for m in body["messages"])
 
 
@@ -175,6 +179,32 @@ async def test_sessions_are_listed_for_a_board_and_scoped_to_the_owner(client, d
     ids = {s["id"] for s in (await client.get(
         "/api/v1/assistant/sessions?board_id=b1")).json()}
     assert ids == {"s1"}
+
+
+@pytest.mark.asyncio
+async def test_a_chat_is_titled_by_its_first_question_and_moves_up_when_used(client, use_provider):
+    use_provider([text_turn("a"), text_turn("b"), text_turn("c")])
+    first = parse_sse((await client.post("/api/v1/assistant/stream",
+                                         json={"text": "how many\n tasks?"})).text)[0][1]["id"]
+    await client.post("/api/v1/assistant/stream", json={"text": "second chat"})
+    listed = (await client.get("/api/v1/assistant/sessions")).json()
+    assert [s["title"] for s in listed] == ["second chat", "how many tasks?"]
+
+    await client.post("/api/v1/assistant/stream", json={"text": "and today?", "session_id": first})
+    listed = (await client.get("/api/v1/assistant/sessions")).json()
+    assert [s["title"] for s in listed] == ["how many tasks?", "second chat"]
+
+
+@pytest.mark.asyncio
+async def test_a_chat_from_before_titles_is_named_by_its_first_question(client, db_session):
+    db_session.add(ChatSession(id="s1", owner="maya"))
+    db_session.add(ChatSession(id="s2", owner="maya", title="Kept"))
+    await db_session.flush()
+    db_session.add(ChatMessage(session_id="s1", seq=0, role="user", content=[
+        {"type": "text", "text": "Current board: Ops (id b1)\n\nwhat is late?"}]))
+    await db_session.commit()
+    titles = {s["id"]: s["title"] for s in (await client.get("/api/v1/assistant/sessions")).json()}
+    assert titles == {"s1": "what is late?", "s2": "Kept"}
 
 
 @pytest.mark.asyncio

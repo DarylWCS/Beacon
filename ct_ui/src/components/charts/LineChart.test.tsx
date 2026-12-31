@@ -24,6 +24,22 @@ describe('LineChart', () => {
     expect(texts.some((t) => t?.startsWith('$'))).toBe(true)
   })
 
+  it('marks the period in progress with a hollow point, on the actual only', () => {
+    const series = [{ name: 'Picks', values: [1, 2], accent: true }, { name: 'Budget', values: [2, 2], role: 'target' as const }]
+    const { queryAllByTestId, rerender } = render(<LineChart labels={['a', 'b (so far)']} series={series} partialLast />)
+    expect(queryAllByTestId('line-partial')).toHaveLength(1)
+    rerender(<LineChart labels={['a', 'b']} series={series} />)
+    expect(queryAllByTestId('line-partial')).toHaveLength(0)
+  })
+
+  it('thins labels that would run into each other and always keeps the last', () => {
+    const labels = Array.from({ length: 60 }, (_, i) => `D${i + 10}`)
+    const { container } = render(<LineChart labels={labels} series={[{ name: 'A', values: labels.map(() => 1), accent: true }]} />)
+    const shown = [...container.querySelectorAll('text')].map((t) => t.textContent!).filter((t) => t.startsWith('D'))
+    expect(shown.length).toBeLessThan(20)
+    expect(shown.at(-1)).toBe('D69')
+  })
+
   it('draws a target dashed grey and last year light grey, without area fill', () => {
     const { container } = render(
       <LineChart labels={['a', 'b']} series={[
@@ -33,8 +49,8 @@ describe('LineChart', () => {
       ]} />,
     )
     const stroke = (role: string) => container.querySelector(`g[data-role="${role}"] path`)!
-    expect(stroke('target').getAttribute('stroke')).toBe('var(--gray-400)')
-    expect(stroke('target').getAttribute('stroke-dasharray')).toBe('4 4')
+    expect(stroke('target').getAttribute('stroke')).toBe('var(--plan)')
+    expect(stroke('target').getAttribute('stroke-dasharray')).toBe('6 6')
     expect(stroke('previous').getAttribute('stroke')).toBe('var(--gray-300)')
     expect(container.querySelectorAll('g[data-role="target"] path')).toHaveLength(1)   // no fill
   })

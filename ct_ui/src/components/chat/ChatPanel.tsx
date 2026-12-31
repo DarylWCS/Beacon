@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { assistantApi } from '../../api/assistant'
+import { BeaconMark } from '../ui/BeaconMark'
 import { Icon, type IconName } from '../ui/Icon'
 import { Markdown } from './Markdown'
 import { SqlDisclosure } from './SqlDisclosure'
@@ -17,9 +18,14 @@ const ERROR_COPY: Record<ChatErrorKind, string> = {
   network: 'I lost the connection.',
 }
 
-export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
+/** Sent as the reader's next message: the assistant builds the card, as it would if asked. */
+const PIN_REQUEST = 'Add that answer to this board as a card.'
+
+export function ChatPanel({ messages, busy, loading = false, boardId, onSend, onStop, onNew }: {
   messages: ChatMessage[]
   busy: boolean
+  /** A stored chat is being fetched. */
+  loading?: boolean
   boardId?: string
   onSend: (text: string) => void
   onStop?: () => void
@@ -40,21 +46,26 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
 
   const submit = () => {
     const v = text.trim()
-    if (!v || busy) return
+    if (!v || busy || loading) return
     setText('')
     onSend(v)
   }
 
   const starters = suggestions?.suggestions ?? []
+  const empty = messages.length === 0 && !loading
+  // Only the latest answer can be pinned: "that answer" would mean something else further up.
+  const last = messages.at(-1)
+  const canPin = !busy && last?.role === 'assistant' && !!last.text && !!last.sql?.length && !last.cardTitle && !last.error
 
   return (
     <>
       <div ref={scrollRef} className="chat-scroll scroll">
-        {messages.length === 0 && (
+        {loading && <p className="chat-loading">Loading…</p>}
+        {empty && (
           <div className="chat-empty">
-            <span className="ai-orb lg"><img src="/beacon-ai.png" alt="" /></span>
-            <div style={{ fontWeight: 600, fontSize: 13, marginTop: 12 }}>Ask about your operation</div>
-            <p style={{ fontSize: 13, color: 'var(--text-soft)', lineHeight: 1.55, margin: '6px 0 0', maxWidth: 250 }}>
+            <BeaconMark size={72} decorative />
+            <div style={{ fontWeight: 800, fontSize: 18, marginTop: 12 }}>Ask about your operation</div>
+            <p style={{ fontSize: 14, color: 'var(--text-soft)', lineHeight: 1.55, margin: '6px 0 0', maxWidth: 320 }}>
               I can answer questions from the warehouse data, or build a card on this board.
               I will show you the query behind any number.
             </p>
@@ -66,6 +77,8 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
             {m.role === 'user' ? (
               <div className="bubble-user">{m.text}</div>
             ) : (
+              <>
+              <BeaconMark size={28} />
               <div className="bubble-ai">
                 {m.steps && m.steps.length > 0 && <StepList steps={m.steps} />}
 
@@ -77,6 +90,12 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
                 )}
 
                 {m.sql && m.sql.length > 0 && <SqlDisclosure items={m.sql} />}
+
+                {canPin && i === messages.length - 1 && (
+                  <div className="chat-actions">
+                    <button type="button" className="btn-outline" onClick={() => onSend(PIN_REQUEST)}>Pin to board</button>
+                  </div>
+                )}
 
                 {m.error && (
                   <div className={`chat-error ${m.error.kind}`}>
@@ -92,7 +111,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
 
                 {m.cardTitle && (
                   <div className="added-chip">
-                    <span style={{ width: 26, height: 26, borderRadius: 7, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center', flex: 'none' }}>
+                    <span style={{ width: 26, height: 26, borderRadius: 999, background: 'var(--accent-soft)', color: 'var(--accent-strong)', display: 'grid', placeItems: 'center', flex: 'none' }}>
                       <Icon name={(m.cardIcon ?? 'grid') as IconName} size={14} />
                     </span>
                     <div style={{ minWidth: 0 }}>
@@ -116,13 +135,14 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
                   <span className="dots"><i /><i /><i /></span>
                 )}
               </div>
+              </>
             )}
           </div>
         ))}
       </div>
 
       <div className="chat-foot">
-        {messages.length === 0 && starters.length > 0 && (
+        {empty && starters.length > 0 && (
           <div className="starter-chips scroll">
             {starters.map((s) => (
               <button key={s} type="button" className="chip" onClick={() => onSend(s)}>{s}</button>
@@ -132,7 +152,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
 
         {messages.length > 0 && onNew && !busy && (
           <button type="button" className="chat-new" onClick={onNew}>
-            <Icon name="plus" size={12} /> New conversation
+            <Icon name="plus" size={14} /> New chat
           </button>
         )}
 
@@ -141,6 +161,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
             id="chat-composer"
             rows={1}
             value={text}
+            aria-label="Message"
             placeholder="Ask a question, or describe a card…"
             onChange={(e) => setText(e.target.value)}
             onInput={(e) => {
@@ -157,7 +178,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
               <Icon name="x" size={16} stroke={2} />
             </button>
           ) : (
-            <button type="button" className="send-btn" onClick={submit} disabled={!text.trim() || busy} aria-label="Send" title="Send">
+            <button type="button" className="send-btn" onClick={submit} disabled={!text.trim() || busy || loading} aria-label="Send" title="Send">
               <Icon name="send" size={16} stroke={2} />
             </button>
           )}

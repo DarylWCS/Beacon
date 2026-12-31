@@ -32,6 +32,14 @@ describe('Board', () => {
     expect(screen.getByText(/1 card/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'On-time delivery' })).toBeInTheDocument()
   })
+  it('fills only the first card, and only when it is a number', () => {
+    const kpi = (id: string, position: number) => ({ ...BOARD.cards[0], id, position, title: id })
+    const line = { id: 'l', key: null, type: 'line', title: 'Trend', span: 2, position: 0, data: { labels: ['a', 'b'], series: [{ name: 'A', values: [1, 2] }] } } as unknown as Card
+    const { container, rerender } = render(<Board board={{ ...BOARD, cards: [kpi('one', 0), kpi('two', 1)] }} library={LIB} {...actions()} />)
+    expect([...container.querySelectorAll('.is-headline h3')].map((h) => h.textContent)).toEqual(['one'])
+    rerender(<Board board={{ ...BOARD, cards: [line, kpi('two', 1)] }} library={LIB} {...actions()} />)
+    expect(container.querySelector('.is-headline')).toBeNull()
+  })
   it('says in the toolbar what the board is showing, from its variables', () => {
     const { rerender } = render(<Board board={BOARD} library={LIB} {...actions()} />)
     expect(screen.getByTestId('board-meta')).toHaveTextContent('1 card · today')

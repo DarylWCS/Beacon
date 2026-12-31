@@ -24,15 +24,16 @@ describe('Bullet', () => {
       expect(target).toBeGreaterThan(value)            // drawn last, so it is on top
     }
     expect(container.querySelectorAll('[data-band]')).toHaveLength(6)
-    const [a, b] = [...container.querySelectorAll('[data-testid="bullet-value"]')].map((r) => Number(r.getAttribute('width')))
+    const [a, b] = [...container.querySelectorAll('[data-testid="bullet-value"]')].map((r) => Number(r.getAttribute('data-width')))
     expect(b / a).toBeCloseTo(130 / 80, 1)             // the same scale for both rows
   })
 
-  it('colours only the value bar with RAG; the bands stay grey', () => {
-    const { container } = render(<Bullet data={DATA} />)
+  it('colours only a breached value bar; a good one and the bands are not', () => {
+    const { container } = render(<Bullet data={{ ...DATA, rows: [...DATA.rows, { label: '03', value: 50, rag: 'red' }] }} />)
     const bars = container.querySelectorAll('[data-testid="bullet-value"]')
-    expect(bars[0].getAttribute('fill')).toBe('var(--data)')
-    expect(bars[1].getAttribute('fill')).toBe('var(--pos)')
+    expect(bars[0].getAttribute('fill')).toBe('var(--data-strong)')
+    expect(bars[1].getAttribute('fill')).toBe('var(--data-strong)')
+    expect(bars[2].getAttribute('fill')).toBe('var(--neg-bar)')
     for (const band of container.querySelectorAll('[data-band]')) expect(band.getAttribute('fill')).toMatch(/--band-/)
   })
 

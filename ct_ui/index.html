@@ -3,8 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/png" href="/wcs-globe.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Beacon</title>
+    <!-- the user's colour from the last visit (lib/theme.ts), before the first paint -->
+    <script>
+      try {
+        var c = localStorage.getItem('beacon.accent')
+        if (/^#[0-9a-f]{6}$/i.test(c)) document.documentElement.style.setProperty('--accent', c)
+      } catch (e) { /* storage blocked: the default shows until prefs load */ }
+    </script>
   </head>
   <body>
     <div id="root"></div>

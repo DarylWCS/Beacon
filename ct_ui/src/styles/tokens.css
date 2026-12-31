@@ -1,88 +1,112 @@
 :root {
-  /* cool neutral grays */
+  /* neutral greys, with the design's own values at the steps it names */
   --gray-0: #ffffff;
-  --gray-25: #fbfcfd;
-  --gray-50: #f6f8fa;
-  --gray-100: #eef1f5;
-  --gray-150: #e4e8ee;
-  --gray-200: #d8dee7;
-  --gray-300: #c3ccd8;
-  --gray-400: #97a3b4;
-  --gray-500: #6b7888;
-  --gray-600: #4d5868;
-  --gray-700: #36404e;
-  --gray-800: #232c38;
-  --gray-900: #161d27;
+  --gray-25: #fafafc;
+  --gray-50: #f4f4f8;
+  --gray-100: #ececf2;
+  --gray-150: #e4e4eb;
+  --gray-200: #dcdce4;
+  --gray-300: #b9bac6;
+  --gray-400: #9293a3;
+  --gray-500: #6b6c80;
+  --gray-600: #4f5063;
+  --gray-700: #3a3b4b;
+  --gray-800: #2a2a37;
+  --gray-900: #1b1b25;
 
-  /* accent — cool professional blue (oklch) */
-  --accent: oklch(0.58 0.15 252);
-  --accent-strong: oklch(0.50 0.16 252);
-  --accent-soft: oklch(0.95 0.03 252);
-  --accent-softer: oklch(0.975 0.018 252);
-  --accent-ring: oklch(0.58 0.15 252 / 0.30);
+  /* the user's colour. lib/theme.ts sets --accent and --on-accent on <html> from the
+     saved preference; these are the defaults, and everything below follows --accent.
+     It styles the app and never carries a data meaning. */
+  --accent: #5b5bd6;
+  --on-accent: #fff;                                                   /* text on --accent */
+  --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--gray-900));
+  --accent-strong: color-mix(in srgb, var(--accent) 35%, var(--gray-900)); /* tinted text: 4.5:1 on white and on --accent-soft for any colour */
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, #fff);
+  --accent-softer: color-mix(in srgb, var(--accent) 8%, #fff);
+  --accent-ring: var(--accent);
 
-  /* data with no RAG meaning (a line, bars, a heatmap) is ink, not accent:
-     on a board colour means red, amber or green and nothing else */
-  --data: var(--gray-700);
+  /* actual values in a chart are near-black, not the user's colour: on a board red,
+     amber and green mean status and nothing else does */
+  --data: var(--gray-800);
   --data-strong: var(--gray-900);
 
   /* bullet bands, poor to good: greys, so only the value bar carries RAG colour */
-  --band-track: var(--gray-100);
-  --band-poor: var(--gray-100);
-  --band-mid: var(--gray-200);
-  --band-good: var(--gray-300);
+  --band-track: #f4f4f8;
+  --band-poor: #dcdce4;
+  --band-mid: #e9e9ef;
+  --band-good: #f4f4f8;
 
-  /* semantic: dark enough to read as text on white (4.5:1) */
-  --pos: oklch(0.50 0.12 155);
-  --pos-soft: oklch(0.95 0.04 155);
-  --neg: oklch(0.52 0.19 28);
-  --neg-soft: oklch(0.96 0.035 25);
-  --warn: oklch(0.56 0.13 75);
-  --warn-soft: oklch(0.96 0.05 75);
+  /* status against a threshold: never changes with the user's colour. The plain token is
+     text (4.5:1 on white and on its own -soft fill); -bar is for bars and dots. */
+  --pos: #1a5e36;
+  --pos-soft: #ddf3e4;
+  --pos-bar: #2e9e5b;
+  --neg: #a3211b;
+  --neg-soft: #fbe4e2;
+  --neg-bar: #d0362d;
+  --warn: #7a4b00;
+  --warn-soft: #fcefd2;
+  --warn-bar: #d9930a;
+
+  /* text on the -soft fills. Set here, so a card that recolours its own text (the headline
+     card) still gets the status colour inside its pills. */
+  --on-pos-soft: var(--pos);
+  --on-neg-soft: var(--neg);
+  --on-warn-soft: var(--warn);
+
+  /* charts: a target or plan is dashed --plan, last year --gray-300, "Other" --seg-other */
+  --spark: var(--data-strong);
+  --plan: var(--gray-500);
+  --track: var(--gray-100);
+  --seg-other: #c9cad3;
 
   /* surfaces */
-  --bg: var(--gray-50);
+  --bg: color-mix(in srgb, var(--accent) 10%, #fff);
   --surface: var(--gray-0);
   --surface-2: var(--gray-50);
-  --border: var(--gray-200);
+  --border: var(--gray-100);
   --border-strong: var(--gray-300);
   --text: var(--gray-900);
   --text-soft: var(--gray-600);
-  --text-faint: var(--gray-500);
+  --text-faint: #616276;               /* 4.5:1 on --bg even for a very dark user colour */
 
-  /* shape: two radii, 8px for cards and modals and 6px for everything smaller.
-     Cards are flat; a shadow means something is lifted (menus, dragging). */
-  --radius: 8px;
+  /* shape: 28px for cards and modals, 20px for tiles and popovers, 6px for the small
+     things. Cards have no border and no shadow; a shadow means something is lifted
+     (menus, dragging). */
+  --radius: 28px;
+  --radius-lg: 28px;
+  --radius-tile: 20px;
   --radius-sm: 6px;
-  --radius-lg: 8px;
   --shadow-card: none;
-  --shadow-pop: 0 8px 24px -6px rgba(22,29,39,0.16), 0 2px 6px rgba(22,29,39,0.08);
-  --shadow-drag: 0 18px 40px -8px rgba(22,29,39,0.26);
-  --card-border-w: 1px;
+  --shadow-pop: 0 8px 24px -6px rgba(27,27,37,0.16), 0 2px 6px rgba(27,27,37,0.08);
+  --shadow-drag: 0 18px 40px -8px rgba(27,27,37,0.26);
+  --card-border-w: 0px;
 
-  /* six text sizes and no others: kpi is the only large text; xs is for mono only
-     (axis labels, counts, keys); insight is the AI question card's headline */
+  /* eight text sizes and no others: title is the page's name, kpi the number on a card,
+     headline the number on a board's first card; xs is for counts and keys; insight is
+     the AI question card's headline */
   --fs-xs: 11px;
   --fs-sm: 12px;
-  --fs-md: 13px;
-  --fs-insight: 15px;
-  --fs-lg: 17px;
-  --fs-kpi: 32px;
+  --fs-md: 14px;
+  --fs-insight: 16px;
+  --fs-lg: 18px;
+  --fs-title: 32px;
+  --fs-kpi: 40px;
+  --fs-headline: 60px;
 
-  --font-ui: "Hanken Grotesk", system-ui, -apple-system, sans-serif;
+  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   /* density */
   --space-unit: 1;
   --board-gap: 16px;
-  --card-pad: 16px;
+  --card-pad: 20px;
 
-  --nav-h: 52px;
-  --rail-w: 232px;
+  --rail-w: 210px;
   --chat-w: 360px;
 }
 
 [data-density="compact"] {
   --board-gap: 12px;
-  --card-pad: 13px;
+  --card-pad: 16px;
 }

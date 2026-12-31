@@ -66,8 +66,25 @@ describe('ChatPanel', () => {
     }]
     draw(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
     expect(screen.queryByText(/SELECT count/)).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /Show query/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Show the query/ }))
     expect(screen.getByText(/SELECT count\(\) FROM ct_master\.v_scwt_task/)).toBeInTheDocument()
+  })
+
+  it('offers to pin only the latest answer that came from a query', async () => {
+    const onSend = vi.fn()
+    const answer: ChatMessage = { role: 'assistant', text: '220,353 tasks.', sql: [{ sql: 'SELECT 1' }, { sql: 'SELECT 2' }] }
+    draw(<ChatPanel messages={[answer, { role: 'user', text: 'and?' }, answer]} busy={false} onSend={onSend} />)
+    expect(screen.getAllByRole('button', { name: /Show the 2 queries/ })).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Pin to board' }))
+    expect(onSend).toHaveBeenCalledWith('Add that answer to this board as a card.')
+  })
+
+  it.each([
+    ['no query behind it', { text: 'PR means planned receipt.' }],
+    ['a card already', { text: 'Done.', sql: [{ sql: 'SELECT 1' }], cardTitle: 'Tasks' }],
+  ])('does not offer to pin an answer with %s', (_why, extra) => {
+    draw(<ChatPanel messages={[{ role: 'assistant', ...extra }]} busy={false} onSend={vi.fn()} />)
+    expect(screen.queryByRole('button', { name: 'Pin to board' })).toBeNull()
   })
 
   it('renders markdown in the reply', () => {
@@ -120,7 +137,7 @@ describe('ChatPanel', () => {
   it('offers a new conversation once there is history', async () => {
     const onNew = vi.fn()
     draw(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy={false} onSend={vi.fn()} onNew={onNew} />)
-    await userEvent.click(screen.getByRole('button', { name: /New conversation/ }))
+    await userEvent.click(screen.getByRole('button', { name: /New chat/ }))
     expect(onNew).toHaveBeenCalled()
   })
 })

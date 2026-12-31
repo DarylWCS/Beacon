@@ -56,7 +56,7 @@ describe('StackedBar', () => {
   it('stacks the segments with Other in grey and totals in the tooltip', () => {
     const { container } = render(<StackedBar data={stacked} />)
     expect(container.querySelectorAll('[data-seg]')).toHaveLength(6)
-    expect(container.querySelector('[data-seg="Other"]')!.getAttribute('fill')).toBe('var(--gray-300)')
+    expect(container.querySelector('[data-seg="Other"]')!.getAttribute('fill')).toBe('var(--seg-other)')
     fireEvent.mouseEnter(container.querySelector('[data-stack="Mon"]')!)
     expect(screen.getByRole('tooltip')).toHaveTextContent(/Total\s*10 picks/)
   })
@@ -67,8 +67,9 @@ describe('StackedBar', () => {
     expect(Number(seg.getAttribute('width'))).toBeGreaterThan(Number(seg.getAttribute('height')))
   })
 
-  it('colours segments from the palette and Other grey', () => {
+  it('starts near-black, then shades of the user\'s colour, with Other grey', () => {
     expect(segmentColor({}, 0)).toBe('var(--data-strong)')
-    expect(segmentColor({ other: true }, 3)).toBe('var(--gray-300)')
+    expect(segmentColor({}, 1)).toBe('color-mix(in srgb, var(--accent) 75%, #fff)')
+    expect(segmentColor({ other: true }, 3)).toBe('var(--seg-other)')
   })
 })

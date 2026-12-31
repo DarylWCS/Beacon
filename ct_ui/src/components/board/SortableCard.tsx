@@ -5,10 +5,11 @@ import { CardShell } from '../cards/CardShell'
 import type { Card } from '../../types/card'
 
 export function SortableCard({
-  card, aiBadge, onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
+  card, headline, aiBadge, onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
   onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan, onRunHistory, onOpenChat,
 }: {
   card: Card
+  headline?: boolean
   aiBadge?: boolean
   onExpand: () => void
   onDuplicate: () => void
@@ -30,7 +31,7 @@ export function SortableCard({
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, gridColumn: `span ${card.span}` }}>
       <CardShell
-        card={card} aiBadge={aiBadge} isDragging={isDragging} isDragOver={isOver}
+        card={card} headline={headline} aiBadge={aiBadge} isDragging={isDragging} isDragOver={isOver}
         dragHandleProps={listeners as HTMLAttributes<HTMLButtonElement>}
         onExpand={onExpand} onDuplicate={onDuplicate} onRemove={onRemove} onRefresh={onRefresh}
         onConnect={onConnect} onDisconnect={onDisconnect} onResize={onResize}

@@ -72,6 +72,7 @@ export function bucketLabels(isos: string[], bucket = ''): { axis: string[]; tip
 export function metricValueToLine(mv: MetricValue, bucket?: string): LineData {
   const { axis: labels, tip: tipLabels } = bucketLabels(mv.bucket_labels ?? [], bucket)
   // The window includes the bucket in progress; say so rather than let it read as a drop.
+  const partial = mv.partial_last_bucket && labels.length ? { partialLast: true } : {}
   if (mv.partial_last_bucket && labels.length) {
     labels[labels.length - 1] = `${labels[labels.length - 1]} (so far)`
     tipLabels[tipLabels.length - 1] = `${tipLabels[tipLabels.length - 1]} (so far)`
@@ -80,6 +81,7 @@ export function metricValueToLine(mv: MetricValue, bucket?: string): LineData {
     return {
       labels,
       tipLabels,
+      ...partial,
       series: mv.series.map((s, i) => ({ name: s.name, values: s.values, color: SERIES_COLORS[i % SERIES_COLORS.length] })),
     }
   }
@@ -88,7 +90,7 @@ export function metricValueToLine(mv: MetricValue, bucket?: string): LineData {
     series.push({ name: mv.target_label ?? 'Target', values: mv.target_series, role: 'target' })
   }
   if (mv.series_ly?.length) series.push({ name: 'Last year', values: mv.series_ly, role: 'previous' })
-  return { labels, tipLabels, series }
+  return { labels, tipLabels, series, ...partial }
 }
 
 /** The binding says how a bar is drawn: across and sorted when saved from the dialog;

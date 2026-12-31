@@ -3,18 +3,11 @@ import { Popover } from '../ui/Popover'
 import { Icon } from '../ui/Icon'
 import { getDimensionValues } from '../../api/metrics'
 import { useMetrics } from '../../hooks/useMetrics'
+import { shortDay } from '../../lib/format'
 import { DATE_KEY, VARIABLE_CHOICES, variableLabel } from '../../lib/boardScope'
 import type { BoardVariable } from '../../types/board'
 
 const KEY_RE = /^[a-z][a-z0-9_]*$/
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** "23 Oct" for a board Date (YYYY-MM-DD), read as written. */
-export function shortDay(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
-  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : iso
-}
-
 /** What a variable's button says after its name: the value, or what unset means. */
 function shown(variable: BoardVariable): string {
   if (!variable.value) return variable.key === DATE_KEY ? 'Today' : 'All'

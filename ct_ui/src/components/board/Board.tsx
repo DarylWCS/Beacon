@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable'
 import { Button } from '../ui/Button'
@@ -8,7 +8,8 @@ import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
-import { BoardVariablesBar, shortDay } from './BoardVariablesBar'
+import { BoardVariablesBar } from './BoardVariablesBar'
+import { shortDay } from '../../lib/format'
 import { AskQuestionDialog } from './AskQuestionDialog'
 import { InsightPlanDrawer, InsightRunsDrawer } from '../cards/InsightEvidenceDrawer'
 import { useInsightRequests } from '../../lib/insight'
@@ -25,7 +26,7 @@ export const INSIGHT_CARD_KEY = 'blank_insight'
 
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
-  onResizeCard, onUnbindReport, onSetVariables, onOpenChat,
+  onResizeCard, onUnbindReport, onSetVariables, onOpenChat, search, feed,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -43,6 +44,10 @@ export function Board({
   onSetVariables?: (variables: BoardVariable[]) => void
   /** Opens a chat that starts from an AI question card's last answer. */
   onOpenChat?: (cardId: string) => void
+  /** The search box, shown first among the header's buttons. */
+  search?: ReactNode
+  /** The alerts beside the cards; not given while the chat takes that side. */
+  feed?: ReactNode
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
@@ -100,14 +105,15 @@ export function Board({
     <BoardScopeContext.Provider value={scope}>
     <div className="board-wrap">
       <div className="board-toolbar">
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
-          <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
-          <span data-testid="board-meta" style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</span>
+        <div className="page-head">
+          <h1>{board.name}</h1>
+          <span data-testid="board-meta" className="page-meta">{meta}</span>
         </div>
         <div className="board-tools">
+          {search}
           {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
           <div ref={addAnchor} style={{ position: 'relative' }}>
-            <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
+            <Button onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
             {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
           </div>
         </div>
@@ -129,9 +135,9 @@ export function Board({
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={cards.map((c) => c.id)} strategy={rectSortingStrategy}>
               <div className="board-grid">
-                {cards.map((c) => (
+                {cards.map((c, i) => (
                   <SortableCard
-                    key={c.id} card={c} aiBadge={c.id === justAddedId}
+                    key={c.id} card={c} headline={i === 0 && c.type === 'kpi'} aiBadge={c.id === justAddedId}
                     onExpand={() => setExpand(c)}
                     onDuplicate={() => duplicate(c.id)}
                     onRemove={() => remove(c.id)}
@@ -151,6 +157,7 @@ export function Board({
             </SortableContext>
           </DndContext>
         )}
+        {feed}
       </div>
 
       {expand && <ExpandModal card={expand} onClose={() => setExpand(null)} />}

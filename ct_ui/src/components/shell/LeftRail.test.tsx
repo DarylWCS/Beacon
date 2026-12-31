@@ -2,7 +2,9 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { LeftRail } from './LeftRail'
-import type { Board, BoardGroup } from '../../types/board'
+import type { Board, BoardGroup, Prefs } from '../../types/board'
+
+const PREFS: Prefs = { theme: 'calm', accent: '#5B5BD6', density: 'comfortable', chat_side: 'right', rail_open: true, chat_open: false, dotgrid: false }
 
 const BOARDS: Board[] = [
   { id: 'b1', name: 'Daily operations', icon: 'home', position: 0, cards: [{ id: 'c1' } as never, { id: 'c2' } as never] },
@@ -11,7 +13,8 @@ const BOARDS: Board[] = [
 
 function props(over = {}) {
   return {
-    boards: BOARDS, groups: [] as BoardGroup[], activeId: 'b1', open: true, alertsUnread: 0,
+    boards: BOARDS, groups: [] as BoardGroup[], activeId: 'b1', open: true, alertsUnread: 0, prefs: PREFS,
+    onPrefChange: vi.fn(), onShowBoards: vi.fn(), onToggleBoards: vi.fn(),
     onSelect: vi.fn(), onNewBoard: vi.fn(), onNewGroup: vi.fn(),
     onRenameBoard: vi.fn(), onDeleteBoard: vi.fn(), onMoveBoard: vi.fn(),
     onRenameGroup: vi.fn(), onDeleteGroup: vi.fn(),
@@ -39,12 +42,41 @@ describe('LeftRail', () => {
     expect(p.onNewGroup).toHaveBeenCalled()
   })
 
-  it('reflects collapsed state via data-open', () => {
-    const { container } = render(<LeftRail {...props({ open: false })} />)
-    expect(container.querySelector('.rail')).toHaveAttribute('data-open', 'false')
+  it('has the four items, with AI rules not available yet', () => {
+    render(<LeftRail {...props({ open: false })} />)
+    const names = within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('button').map((b) => b.textContent || b.getAttribute('aria-label'))
+    expect(names).toEqual(['Boards', 'Board list', 'Chat', 'Alerts', 'AI rulesSoon', 'Settings'])
+    expect(screen.getByRole('button', { name: /AI rules/ })).toBeDisabled()
   })
 
-  it('renders the pinned Alerts entry with an unread badge and selects it', async () => {
+  it('hides only the list of boards when closed, and toggles it', async () => {
+    const p = props({ open: false })
+    render(<LeftRail {...p} />)
+    expect(screen.queryByText('Fulfillment')).not.toBeInTheDocument()
+    const toggle = screen.getByRole('button', { name: 'Board list' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(toggle)
+    expect(p.onToggleBoards).toHaveBeenCalled()
+  })
+
+  it('goes back to the boards and opens the chat page', async () => {
+    const p = props({ activeId: '__alerts__' })
+    render(<LeftRail {...p} />)
+    expect(screen.getByRole('button', { name: 'Boards' })).not.toHaveAttribute('aria-current')
+    await userEvent.click(screen.getByRole('button', { name: 'Boards' }))
+    expect(p.onShowBoards).toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Chat' }))
+    expect(p.onSelect).toHaveBeenCalledWith('__chat__')
+  })
+
+  it('opens the settings from the foot of the menu', async () => {
+    render(<LeftRail {...props()} />)
+    expect(screen.queryByRole('button', { name: 'compact' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Settings' }))
+    expect(screen.getByRole('button', { name: 'compact' })).toBeInTheDocument()
+  })
+
+  it('renders Alerts with an unread badge and selects it', async () => {
     const p = props({ alertsUnread: 3 })
     render(<LeftRail {...p} />)
     const alertsBtn = screen.getByRole('button', { name: /Alerts/ })

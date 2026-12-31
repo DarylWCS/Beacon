@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator
 
 from sqlalchemy import func, select
@@ -198,6 +199,9 @@ async def run_turn(*, db, provider, ch_ai, text: str, owner: str = "maya",
 
     session = await load_session(db, session_id, owner, board_id) if persist else None
     if session is not None:
+        # What the chat list shows: the first question, and when it was last used.
+        session.title = session.title or " ".join(text.split())[:200] or None
+        session.last_activity_at = datetime.now(timezone.utc)
         yield Event("session", {"id": session.id})
 
     async def append(role: str, content: list, usage: dict | None = None) -> None:

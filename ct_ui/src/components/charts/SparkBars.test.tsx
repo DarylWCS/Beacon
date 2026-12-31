@@ -9,7 +9,7 @@ describe('SparkBars', () => {
     const { container } = render(<SparkBars values={[3, 5, 2, 8]} />)
     const bars = container.querySelectorAll('rect')
     expect(bars).toHaveLength(4)
-    for (const b of bars) expect(b.getAttribute('fill')).toBe('var(--data)')
+    for (const b of bars) expect(b.getAttribute('fill')).toBe('var(--spark)')
   })
 
   it('stands bars on zero, so a negative point hangs below the zero line', () => {
@@ -37,6 +37,6 @@ describe('table spark columns', () => {
     const line = render(<TableCard data={{ cols: [...cols, { k: 't', label: 'T', type: 'spark' }],
       rows: [{ section: '01', t: [1, 2, 3] }] }} />)
     const path = line.container.querySelector('[data-testid="table-spark"] path:last-of-type')!
-    expect(path.getAttribute('stroke')).toBe('var(--data)')
+    expect(path.getAttribute('stroke')).toBe('var(--spark)')
   })
 })

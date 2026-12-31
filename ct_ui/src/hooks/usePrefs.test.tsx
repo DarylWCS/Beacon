@@ -28,4 +28,26 @@ describe('usePrefs', () => {
     expect(upd).toHaveBeenCalledWith({ density: 'compact' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['prefs'] })
   })
+  it('keeps the last of several quick picks over a read that was already under way', async () => {
+    const client = makeClient()
+    let finishRead: (p: Prefs) => void = () => {}
+    vi.spyOn(atlasApi, 'getPrefs')
+      .mockResolvedValueOnce(PREFS)
+      .mockImplementationOnce(() => new Promise((r) => { finishRead = r }))
+      .mockResolvedValue({ ...PREFS, accent: '#0E8F8A' })
+    vi.spyOn(atlasApi, 'updatePrefs').mockResolvedValue(PREFS)
+    const { result } = renderHook(() => ({ q: usePrefs(), m: useUpdatePrefs() }), { wrapper: wrapper(client) })
+    await waitFor(() => expect(result.current.q.data).toBeDefined())
+    const seen: string[] = []
+    act(() => { void client.invalidateQueries({ queryKey: ['prefs'] }) })
+    await act(async () => {
+      const saved = result.current.m.mutateAsync({ accent: '#0E8F8A' })
+      client.getQueryCache().subscribe(() => seen.push(client.getQueryData<Prefs>(['prefs'])!.accent))
+      finishRead({ ...PREFS, accent: '#D0362D' })
+      await saved
+    })
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(client.getQueryData<Prefs>(['prefs'])!.accent).toBe('#0E8F8A')
+    expect(seen).not.toContain('#D0362D')
+  })
 })

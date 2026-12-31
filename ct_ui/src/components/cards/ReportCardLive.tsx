@@ -109,7 +109,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
         ) : rows.length === 0 ? (
           <div data-testid="report-empty" style={{ ...center, color: 'var(--text-faint)' }}>No rows match these criteria.</div>
         ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
             <thead>
               <tr>
                 {columns.map((c) => {
@@ -118,8 +118,8 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                     return (
                       <th key={c.k} aria-sort="none"
                         style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: 'left',
-                          padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap',
-                          fontSize: 12, color: 'var(--text-faint)', fontWeight: 500 }}>
+                          padding: '0 10px 8px', borderBottom: '2px solid var(--gray-900)', whiteSpace: 'nowrap',
+                          fontSize: 12, color: 'var(--text-faint)', fontWeight: 600 }}>
                         {c.label}
                       </th>
                     )
@@ -127,10 +127,10 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
                   return (
                     <th key={c.k} aria-sort={on ? (sort!.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
                       style={{ position: 'sticky', top: 0, background: 'var(--surface)', textAlign: c.align,
-                        padding: '0 10px 8px', borderBottom: '1px solid var(--border)', whiteSpace: 'nowrap' }}>
+                        padding: '0 10px 8px', borderBottom: '2px solid var(--gray-900)', whiteSpace: 'nowrap' }}>
                       <button type="button" onClick={() => toggleSort(c.k)}
                         style={{ border: 'none', background: 'transparent', padding: 0, cursor: 'pointer', font: 'inherit',
-                          fontSize: 12, color: on ? 'var(--text)' : 'var(--text-faint)', fontWeight: 500 }}>
+                          fontSize: 12, color: on ? 'var(--text)' : 'var(--text-faint)', fontWeight: 600 }}>
                         {c.label}{on ? (sort!.dir === 'asc' ? ' ↑' : ' ↓') : ''}
                       </button>
                     </th>
@@ -142,7 +142,7 @@ function ReportView({ report, binding, scope }: { report: Report; binding: Repor
               {rows.map((r, ri) => (
                 <tr key={ri} className="tr-hover" style={{ borderBottom: '1px solid var(--gray-100)' }}>
                   {columns.map((c, ci) => (
-                    <td key={c.k} style={{ textAlign: c.align, padding: '7px 10px', whiteSpace: 'nowrap',
+                    <td key={c.k} style={{ textAlign: c.align, padding: '10px', whiteSpace: 'nowrap',
                       fontVariantNumeric: c.align === 'right' ? 'tabular-nums' : undefined }}>
                       {c.format === 'spark'
                         ? <SparkCell values={r[ci]} starts={seriesBuckets[c.k]} style={c.spark_style ?? 'line'} />
@@ -193,8 +193,8 @@ function SparkCell({ values, starts, style }: { values: unknown; starts?: string
     <span data-testid="spark-cell" title={sparkTitle(points, starts)} style={{ display: 'inline-block', verticalAlign: 'middle' }}>
       {style === 'bar'
         // A series column's last point is the period in progress (dated buckets); lighter.
-        ? <SparkBars values={points} w={72} h={20} lastPartial={!!starts} />
-        : <Sparkline values={points} w={72} h={20} fill={false} strokeW={1.5} />}
+        ? <SparkBars values={points} w={96} h={24} lastPartial={!!starts} />
+        : <Sparkline values={points} w={96} h={24} fill={false} />}
     </span>
   )
 }

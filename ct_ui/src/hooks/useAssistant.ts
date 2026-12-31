@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { assistantApi, streamAssistant } from '../api/assistant'
+import { assistantApi, SESSIONS_KEY, streamAssistant } from '../api/assistant'
 import type { Board } from '../types/board'
 import type { Card } from '../types/card'
 import type { ChatMessage, ChatStep, StreamEvent } from '../types/chat'
@@ -19,10 +19,15 @@ export function useAssistant(boardId: string | undefined) {
   const qc = useQueryClient()
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [justAddedId, setJustAddedId] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
 
   const inflight = useRef<{ abort: () => void } | null>(null)
+  /** The stored chat being fetched. */
+  const opening = useRef<object | null>(null)
+  /** The board the conversation is about. */
+  const about = useRef(boardId)
   const timers = useRef<ReturnType<typeof setTimeout>[]>([])
 
   useEffect(() => () => {
@@ -30,14 +35,23 @@ export function useAssistant(boardId: string | undefined) {
     timers.current.forEach(clearTimeout)
   }, [])
 
-  // A conversation belongs to a board; switching boards starts a fresh one.
-  useEffect(() => {
+  const newConversation = useCallback(() => {
     inflight.current?.abort()
     inflight.current = null
+    opening.current = null
     setMessages([])
     setSessionId(null)
     setBusy(false)
-  }, [boardId])
+    setLoading(false)
+  }, [])
+
+  // A conversation belongs to a board; switching boards starts a fresh one, unless the
+  // switch was made to open a chat about that board.
+  useEffect(() => {
+    if (about.current === boardId) return
+    about.current = boardId
+    newConversation()
+  }, [boardId, newConversation])
 
   /** Mutate the assistant message currently being streamed (always the last one). */
   const patchLast = useCallback((fn: (m: ChatMessage) => ChatMessage) => {
@@ -116,25 +130,31 @@ export function useAssistant(boardId: string | undefined) {
     }
   }, [applyCard, patchLast])
 
-  const send = useCallback(async (raw: string) => {
+  /** Send a message; `fresh` starts a new conversation with it, ending any under way. */
+  const send = useCallback(async (raw: string, fresh = false) => {
     const text = raw.trim()
-    if (!text || busy) return
+    if (!text || (!fresh && (busy || loading))) return
+    if (fresh) newConversation()
 
     setMessages((m) => [...m, { role: 'user', text },
                         { role: 'assistant', streaming: true, steps: [] }])
     setBusy(true)
 
-    const handle_ = streamAssistant({ text, board_id: boardId ?? null, session_id: sessionId },
+    const handle_ = streamAssistant({ text, board_id: boardId ?? null, session_id: fresh ? null : sessionId },
                                     handle)
     inflight.current = handle_
     try {
       await handle_.done
     } finally {
-      inflight.current = null
-      setBusy(false)
-      patchLast((m) => ({ ...m, streaming: false }))
+      // A turn that was cut short may end after another chat has opened; leave that alone.
+      if (inflight.current === handle_) {
+        inflight.current = null
+        setBusy(false)
+        patchLast((m) => ({ ...m, streaming: false }))
+      }
+      void qc.invalidateQueries({ queryKey: SESSIONS_KEY })
     }
-  }, [boardId, busy, handle, patchLast, sessionId])
+  }, [boardId, busy, handle, loading, newConversation, patchLast, qc, sessionId])
 
   const stop = useCallback(() => {
     inflight.current?.abort()
@@ -143,24 +163,31 @@ export function useAssistant(boardId: string | undefined) {
     patchLast((m) => ({ ...m, streaming: false }))
   }, [patchLast])
 
-  const newConversation = useCallback(() => {
-    inflight.current?.abort()
-    inflight.current = null
-    setMessages([])
-    setSessionId(null)
-    setBusy(false)
-  }, [])
+  /** Open a stored conversation. `forBoard` is the board it is about, when opening it
+   *  switches boards too. The last one asked for wins. */
+  const loadSession = useCallback(async (id: string, forBoard: string | undefined = boardId) => {
+    newConversation()
+    const mine = {}
+    opening.current = mine
+    about.current = forBoard
+    setLoading(true)
+    try {
+      const history = await assistantApi.getHistory(id)
+      if (opening.current !== mine) return
+      setSessionId(history.id)
+      setMessages(history.messages.map((m) => ({
+        role: m.role,
+        text: m.text,
+        steps: (m.steps ?? []).map((label, i) => ({ id: `h${i}`, label, status: 'done' as const })),
+        sql: (m.sql ?? []).map((sql) => ({ sql })),
+      })))
+    } finally {
+      if (opening.current === mine) {
+        opening.current = null
+        setLoading(false)
+      }
+    }
+  }, [boardId, newConversation])
 
-  /** Reload a stored conversation into the panel. */
-  const loadSession = useCallback(async (id: string) => {
-    const history = await assistantApi.getHistory(id)
-    setSessionId(history.id)
-    setMessages(history.messages.map((m) => ({
-      role: m.role,
-      text: m.text,
-      steps: (m.steps ?? []).map((label, i) => ({ id: `h${i}`, label, status: 'done' as const })),
-    })))
-  }, [])
-
-  return { messages, busy, justAddedId, sessionId, send, stop, newConversation, loadSession }
+  return { messages, busy, loading, justAddedId, sessionId, send, stop, newConversation, loadSession }
 }

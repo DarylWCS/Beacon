@@ -10,11 +10,13 @@ import type { Card } from '../../types/card'
 const WIDTHS: Card['span'][] = [1, 2, 3, 4]
 
 export function CardShell({
-  card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
+  card, headline = false, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
   onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
   onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan, onRunHistory, onOpenChat,
 }: {
   card: Card
+  /** The board's first card, when it is a number: filled with the user's colour. */
+  headline?: boolean
   aiBadge?: boolean
   isDragging?: boolean
   isDragOver?: boolean
@@ -50,7 +52,7 @@ export function CardShell({
   }
 
   return (
-    <div className="opcard" data-span={card.span} style={{
+    <div className={'opcard' + (headline ? ' is-headline' : '')} data-type={card.type} data-span={card.span} style={{
       gridColumn: `span ${card.span}`,
       opacity: isDragging ? 0.35 : 1,
       animation: card._new ? 'card-land .45s cubic-bezier(.2,.8,.2,1)' : 'none',
@@ -64,8 +66,8 @@ export function CardShell({
             <Icon name="drag" size={15} />
           </button>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              <h3 style={{ margin: 0, fontSize: 'var(--fs-md)', fontWeight: 600, color: 'var(--gray-700)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.title}</h3>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
+              <h3 className="opcard-title" title={card.title}>{card.title}</h3>
               {aiBadge && <span className="ai-chip"><Icon name="sparkles" size={10} stroke={2} />AI</span>}
             </div>
             {card.subtitle && <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-faint)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.subtitle}</div>}

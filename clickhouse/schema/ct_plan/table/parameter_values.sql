@@ -1,7 +1,8 @@
 -- object: ct_plan.parameter_values
 -- kind: table
+-- source: ct_api/app/parameters/ddl.py
 
-CREATE TABLE ct_plan.parameter_values
+CREATE TABLE IF NOT EXISTS ct_plan.parameter_values
 (
     `tenant_id` UInt16,
     `company_code` LowCardinality(String) DEFAULT '',

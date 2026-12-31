@@ -1,0 +1,48 @@
+/* ---------- briefing: the decisions, and the key figures beside them ---------- */
+.briefing { flex: 1; min-width: 0; display: flex; }
+.briefing .page-heading h1 { max-width: 760px; }
+
+.decision { display: flex; gap: 24px; padding: 24px 0; }
+.decision-number { flex: 0 0 44px; font-family: var(--font-display); font-size: 40px; font-weight: 700; line-height: 1; color: var(--accent-text); }
+.decision-body { flex: 1; min-width: 0; }
+/* 44px to press; the margin takes back what the padding adds */
+.decision-open { display: block; width: 100%; margin: -10px 0; padding: 10px 0; border: none; border-radius: 4px; background: none; text-align: left; }
+.decision-open:hover .statement { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+/* a nightly check's summary can run to many lines; the alert has all of it */
+.decision-meta {
+  margin: 8px 0 14px; color: var(--text-soft); line-height: 1.5; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.briefing-all { align-self: flex-start; padding: 0; }
+
+.follow-up { display: flex; gap: 10px; width: 100%; max-width: 760px; }
+.follow-up input {
+  flex: 1; min-width: 0; height: 52px; padding: 0 20px; border: 1.5px solid var(--text); border-radius: 999px;
+  background: var(--surface); color: var(--text); font: inherit; font-size: 15px;
+}
+.follow-up input::placeholder { color: var(--text-soft); opacity: 1; }
+.follow-up button { height: 52px; padding: 0 24px; font-size: 15px; }
+
+.briefing-side { flex: 0 0 clamp(300px, 20.8vw, 380px); display: flex; flex-direction: column; gap: 28px; }
+.briefing-side h2 {
+  margin: 0 0 6px; font-size: var(--fs-meta); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-soft);
+}
+.briefing-side ul { list-style: none; margin: 0; padding: 0; }
+.briefing-side li + li { border-top: 1px solid var(--border); }
+.briefing-side li > svg { margin-bottom: 14px; }
+.figure-row { display: flex; align-items: baseline; gap: 10px; padding: 14px 0; }
+.figure-title { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.figure-change { font-size: var(--fs-meta); font-weight: 600; white-space: nowrap; }
+.figure-value { font-family: var(--font-display); font-size: 24px; font-weight: 600; white-space: nowrap; }
+
+/* no room beside the list: the figures go under it, and the page scrolls as one */
+@media (max-width: 1100px) {
+  .briefing { flex-direction: column; overflow-y: auto; }
+  .briefing > .page-main, .briefing > .side-panel { flex: none; overflow: visible; }
+  .briefing > .side-panel { padding: 32px 56px 40px 64px; }
+}
+@media (max-width: 640px) {
+  .briefing { flex: none; width: 100%; overflow: visible; }
+  .decision { gap: 8px; }
+  .briefing > .side-panel { padding: 24px 20px; }
+}

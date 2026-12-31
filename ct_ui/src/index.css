@@ -5,3 +5,5 @@
 @import './components/board/board.css';
 @import './components/shell/shell.css';
 @import './components/alerts/alerts.css';
+@import './components/briefing/briefing.css';
+@import './components/rules/rules.css';

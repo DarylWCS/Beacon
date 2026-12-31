@@ -13,7 +13,8 @@ import type { InsightPlan, InsightResult, InsightStepResult } from '../../types/
 export function InsightEvidenceDrawer({ cardId, result, finding, onClose }: {
   cardId: string
   result: InsightResult
-  finding: number
+  /** One finding's data, or every finding's. */
+  finding: number | 'all'
   onClose: () => void
 }) {
   const runQ = useQuery({
@@ -22,8 +23,11 @@ export function InsightEvidenceDrawer({ cardId, result, finding, onClose }: {
     enabled: !!result.run_id,
     staleTime: Infinity,
   })
-  const f = result.findings[finding]
-  const cited = new Map((f?.evidence ?? []).map((e) => [e.step, e.rows ?? []]))
+  const f = finding === 'all' ? null : result.findings[finding]
+  const evidence = f ? f.evidence : result.findings.flatMap((x) => x.evidence)
+  // two findings can cite the same step
+  const cited = new Map<string, number[]>()
+  for (const e of evidence) cited.set(e.step, [...(cited.get(e.step) ?? []), ...(e.rows ?? [])])
   const steps = (runQ.data?.step_results ?? []).filter((s) => cited.has(s.id))
 
   return (
@@ -32,7 +36,7 @@ export function InsightEvidenceDrawer({ cardId, result, finding, onClose }: {
       {!result.run_id && <Muted>This answer has no run to show.</Muted>}
       {runQ.isLoading && <Muted>Loading…</Muted>}
       {runQ.isError && <Muted>Could not load the run.</Muted>}
-      {runQ.data && steps.length === 0 && <Muted>The finding cites no step.</Muted>}
+      {runQ.data && steps.length === 0 && <Muted>{f ? 'The finding cites' : 'The findings cite'} no step.</Muted>}
       {steps.map((s) => <StepTable key={s.id} step={s} rows={cited.get(s.id) ?? []} />)}
     </Drawer>
   )

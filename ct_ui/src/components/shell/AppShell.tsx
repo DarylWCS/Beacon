@@ -1,60 +1,21 @@
 import type { ReactNode } from 'react'
-import { TopNav } from './TopNav'
 import { LeftRail } from './LeftRail'
-import { ChatDock } from './ChatDock'
-import type { Board, BoardGroup, Prefs, PrefsUpdate } from '../../types/board'
+import type { Prefs, PrefsUpdate } from '../../types/board'
 
-const noop = () => {}
-
-export function AppShell({
-  boards, groups = [], activeId, prefs, alertsUnread,
-  onSelectBoard, onNewBoard, onPrefChange, alertsSlot, chatPanel, children,
-  onNewGroup = noop, onExamplesBoard, onQuestionsBoard, onRenameBoard = noop, onDeleteBoard = noop, onMoveBoard = noop, onRenameGroup = noop, onDeleteGroup = noop,
-}: {
-  boards: Board[]
-  groups?: BoardGroup[]
-  activeId: string
+/** The page frame: the menu on the left, the open page beside it. */
+export function AppShell({ page, prefs, alertsUnread, onPrefChange, onOpen, children }: {
+  /** The open page, or null on a board. */
+  page: string | null
   prefs: Prefs
   alertsUnread?: number
-  onSelectBoard: (id: string) => void
-  onNewBoard: () => void
   onPrefChange: (patch: PrefsUpdate) => void
-  alertsSlot?: ReactNode
-  chatPanel?: ReactNode
+  onOpen: (page: string | null) => void
   children: ReactNode
-  onNewGroup?: () => void
-  onExamplesBoard?: () => void
-  onQuestionsBoard?: () => void
-  onRenameBoard?: (id: string, name: string) => void
-  onDeleteBoard?: (id: string) => void
-  onMoveBoard?: (id: string, groupId: string | null) => void
-  onRenameGroup?: (id: string, name: string) => void
-  onDeleteGroup?: (id: string) => void
 }) {
   return (
-    <div className="app-shell" data-chat={prefs.chat_open ? 'open' : 'closed'}
-      data-chatside={prefs.chat_side}>
-      <TopNav
-        prefs={prefs} onPrefChange={onPrefChange} chatOpen={prefs.chat_open}
-        onToggleRail={() => onPrefChange({ rail_open: !prefs.rail_open })}
-        onToggleChat={() => onPrefChange({ chat_open: !prefs.chat_open })}
-        onOpenChat={() => onPrefChange({ chat_open: true })}
-        alertsSlot={alertsSlot}
-      />
-      <div className="app-body">
-        <LeftRail
-          boards={boards} groups={groups} activeId={activeId} open={prefs.rail_open} alertsUnread={alertsUnread}
-          onSelect={onSelectBoard} onNewBoard={onNewBoard} onNewGroup={onNewGroup} onExamplesBoard={onExamplesBoard} onQuestionsBoard={onQuestionsBoard}
-          onRenameBoard={onRenameBoard} onDeleteBoard={onDeleteBoard} onMoveBoard={onMoveBoard}
-          onRenameGroup={onRenameGroup} onDeleteGroup={onDeleteGroup}
-        />
-        <main className="main-area">{children}</main>
-        {prefs.chat_open && (
-          <ChatDock side={prefs.chat_side} onCollapse={() => onPrefChange({ chat_open: false })}>
-            {chatPanel}
-          </ChatDock>
-        )}
-      </div>
+    <div className="app-shell">
+      <LeftRail page={page} alertsUnread={alertsUnread} prefs={prefs} onPrefChange={onPrefChange} onOpen={onOpen} />
+      <main className="main-area">{children}</main>
     </div>
   )
 }

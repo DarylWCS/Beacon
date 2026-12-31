@@ -42,6 +42,8 @@ export interface LineData {
   labels: (string | number)[]; series: SeriesItem[]; yfmt?: string; sparse?: boolean
   /** Fuller labels for the hover tooltip; the axis labels otherwise. */
   tipLabels?: string[]
+  /** The last point is the period in progress: a hollow circle, labelled "so far". */
+  partialLast?: boolean
 }
 export interface BarData {
   labels: string[]; values: number[]; yfmt?: string; accent?: number

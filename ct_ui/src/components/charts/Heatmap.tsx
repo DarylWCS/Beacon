@@ -2,11 +2,11 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { heatLevel } from '../../lib/chartMath'
 import type { HeatmapData } from '../../types/card'
 
-const CELL_H = 22
+const CELL_H = 24
 const LEGEND_STEPS = 5
 
-/** Hour of day x day (or any two axes): one cell per pair in a single-hue ramp from faint to
- *  full ink, a hatched cell where there is no data, and a 5-step legend underneath. */
+/** Hour of day x day (or any two axes): one cell per pair in a ramp from faint to full of
+ *  the user's colour, a hatched cell where there is no data, and a 5-step legend underneath. */
 export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; yfmt?: (v: number) => string }) {
   const wrap = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(520)
@@ -22,7 +22,7 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
   const nums = data.values.flat().filter((v): v is number => v != null)
   const lo = nums.length ? Math.min(...nums) : 0
   const hi = nums.length ? Math.max(...nums) : 0
-  const padL = Math.min(Math.max(4, ...data.rows.map((r) => r.length)) * 6.2 + 8, w * 0.25)
+  const padL = Math.min(Math.max(4, ...data.rows.map((r) => r.length)) * 7 + 8, w * 0.25)
   const padT = 16
   const cw = data.cols.length ? (w - padL) / data.cols.length : 0
   // Past 14 columns, label every few so they do not overlap.
@@ -44,23 +44,23 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
           </pattern>
         </defs>
         {data.cols.map((c, ci) => (ci % every === 0 || ci === data.cols.length - 1) && (
-          <text key={c + ci} x={padL + ci * cw + cw / 2} y={11} textAnchor="middle" fontSize="11"
-            fill="var(--text-faint)" fontFamily="var(--font-mono)">{c}</text>
+          <text key={c + ci} x={padL + ci * cw + cw / 2} y={11} textAnchor="middle" fontSize="12"
+            fill="var(--text-faint)">{c}</text>
         ))}
         {data.rows.map((r, ri) => (
           <g key={r + ri}>
-            <text x={padL - 6} y={padT + ri * CELL_H + CELL_H / 2 + 3} textAnchor="end" fontSize="11"
-              fill="var(--text-soft)" fontFamily="var(--font-mono)">{r}</text>
+            <text x={padL - 6} y={padT + ri * CELL_H + CELL_H / 2 + 3} textAnchor="end" fontSize="12"
+              fill="var(--text-soft)">{r}</text>
             {data.cols.map((c, ci) => {
               const v = data.values[ri]?.[ci] ?? null
               const atTarget = v != null && data.target != null &&
                 (data.lowerIsBetter ? v <= data.target : v >= data.target)
               return (
                 <rect key={c + ci} data-cell={`${ri}:${ci}`} data-null={v == null ? 'true' : undefined}
-                  x={padL + ci * cw + 1} y={padT + ri * CELL_H + 1} width={Math.max(0, cw - 2)} height={CELL_H - 2} rx="2"
-                  fill={v == null ? `url(#${hatch})` : 'var(--data)'}
+                  x={padL + ci * cw + 1.5} y={padT + ri * CELL_H + 1.5} width={Math.max(0, cw - 3)} height={CELL_H - 3} rx="4"
+                  fill={v == null ? `url(#${hatch})` : 'var(--accent)'}
                   fillOpacity={v == null ? 1 : heatLevel(v, lo, hi, data.lowerIsBetter)}
-                  stroke={atTarget ? 'var(--gray-900)' : 'none'} strokeWidth={atTarget ? 1 : 0}
+                  stroke={atTarget ? 'var(--gray-900)' : 'none'} strokeWidth={atTarget ? 1.5 : 0}
                   onMouseEnter={() => setHover({ r: ri, c: ci })} />
               )
             })}
@@ -70,17 +70,17 @@ export function Heatmap({ data, yfmt = (v) => String(v) }: { data: HeatmapData; 
       {hover && (
         <div role="tooltip" style={{ position: 'absolute', zIndex: 2, pointerEvents: 'none',
           left: Math.min(padL + hover.c * cw, w - 130), top: padT + (hover.r + 1) * CELL_H + 2,
-          background: 'var(--gray-900)', color: '#fff', padding: '6px 9px', borderRadius: 8, fontSize: 11,
+          background: 'var(--gray-900)', color: '#fff', padding: '6px 9px', borderRadius: 8, fontSize: 12,
           boxShadow: 'var(--shadow-pop)' }}>
           <div style={{ opacity: 0.7 }}>{data.cols[hover.c]} · {data.rows[hover.r]}</div>
-          <div className="mono">{hv == null ? 'no data' : `${yfmt(hv)} ${data.unit}`}</div>
+          <div className="tnum">{hv == null ? 'no data' : `${yfmt(hv)} ${data.unit}`}</div>
         </div>
       )}
       <div data-testid="heatmap-legend" style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8,
-        paddingLeft: padL, fontSize: 11, color: 'var(--text-faint)', fontFamily: 'var(--font-mono)' }}>
+        paddingLeft: padL, fontSize: 12, color: 'var(--text-faint)' }}>
         <span>{yfmt(data.lowerIsBetter ? hi : lo)}</span>
         {Array.from({ length: LEGEND_STEPS }, (_, i) => (
-          <span key={i} style={{ width: 16, height: 10, borderRadius: 2, background: 'var(--data)',
+          <span key={i} style={{ width: 16, height: 10, borderRadius: 4, background: 'var(--accent)',
             opacity: 0.08 + (0.92 * i) / (LEGEND_STEPS - 1) }} />
         ))}
         <span>{yfmt(data.lowerIsBetter ? lo : hi)}</span>

@@ -1,18 +1,20 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, closestCenter, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { PageHead } from '../ui/PageHead'
 import { SortableCard } from './SortableCard'
 import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
-import { BoardVariablesBar, shortDay } from './BoardVariablesBar'
+import { BoardVariablesBar } from './BoardVariablesBar'
 import { AskQuestionDialog } from './AskQuestionDialog'
 import { InsightPlanDrawer, InsightRunsDrawer } from '../cards/InsightEvidenceDrawer'
 import { useInsightRequests } from '../../lib/insight'
-import { BoardScopeContext, DATE_KEY, scopeOf, variableLabel } from '../../lib/boardScope'
+import { BoardScopeContext, scopeOf, type BoardScope } from '../../lib/boardScope'
+import { useKpiCards } from '../../hooks/useKpiCards'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, BoardVariable, LibraryGroup } from '../../types/board'
@@ -23,9 +25,16 @@ export const REPORT_CARD_KEY = 'blank_report'
 /** The library's "AI question" item (blank_insight). */
 export const INSIGHT_CARD_KEY = 'blank_insight'
 
+/** "Boards · 6 cards · 1 off target". Its own component, so a new reading does not draw the
+ *  whole board again. */
+function BoardLabel({ cards, scope }: { cards: Card[]; scope: BoardScope }) {
+  const off = useKpiCards(cards, scope).filter((k) => k.data?.rag === 'red' || k.data?.rag === 'amber').length
+  return <>Boards · {cards.length} card{cards.length !== 1 && 's'}{off > 0 && ` · ${off} off target`}</>
+}
+
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
-  onResizeCard, onUnbindReport, onSetVariables, onOpenChat,
+  onResizeCard, onUnbindReport, onSetVariables, onOpenChat, onAsk, nav,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -43,6 +52,10 @@ export function Board({
   onSetVariables?: (variables: BoardVariable[]) => void
   /** Opens a chat that starts from an AI question card's last answer. */
   onOpenChat?: (cardId: string) => void
+  /** Opens a new chat about this board. */
+  onAsk?: () => void
+  /** The names of the boards, on the left of the bar under the heading. */
+  nav?: ReactNode
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
@@ -57,15 +70,6 @@ export function Board({
   const cards = board.cards
   const variables = useMemo(() => board.variables ?? [], [board.variables])
   const scope = useMemo(() => scopeOf(variables), [variables])
-  // "6 cards · Facility 1 · today": what the board is showing. Each card carries its own time.
-  const meta = useMemo(() => {
-    const date = variables.find((v) => v.key === DATE_KEY)?.value
-    return [
-      `${cards.length} card${cards.length !== 1 ? 's' : ''}`,
-      ...variables.filter((v) => v.key !== DATE_KEY && v.value).map((v) => `${variableLabel(v)} ${v.value}`),
-      date ? shortDay(date) : 'today',
-    ].join(' · ')
-  }, [cards.length, variables])
   const metricIds = useMemo(
     () => [...new Set(cards.map((c) => c.metric_binding?.metric_id).filter((m): m is string => !!m))], [cards])
 
@@ -98,22 +102,22 @@ export function Board({
 
   return (
     <BoardScopeContext.Provider value={scope}>
-    <div className="board-wrap">
-      <div className="board-toolbar">
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
-          <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{board.name}</h1>
-          <span data-testid="board-meta" style={{ fontSize: 12, color: 'var(--text-faint)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{meta}</span>
+    <div className="page-main board-page scroll">
+      <PageHead label={<BoardLabel cards={cards} scope={scope} />} title={board.name}>
+        {onAsk && <Button variant="outline" onClick={onAsk}>Ask about this board</Button>}
+        <div ref={addAnchor} style={{ position: 'relative' }}>
+          <Button onClick={() => setAddOpen((o) => !o)}>Add card</Button>
+          {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
         </div>
-        <div className="board-tools">
+      </PageHead>
+      {(nav || onSetVariables) && (
+        <div className="boards-bar">
+          {nav}
           {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
-          <div ref={addAnchor} style={{ position: 'relative' }}>
-            <Button size="sm" onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
-            {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
-          </div>
         </div>
-      </div>
+      )}
 
-      <div className="board-scroll scroll">
+      <div>
         {cards.length === 0 ? (
           <div className="board-empty">
             <div style={{ width: 54, height: 54, borderRadius: 'var(--radius)', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center' }}>

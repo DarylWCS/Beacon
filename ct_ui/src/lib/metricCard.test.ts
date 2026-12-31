@@ -101,6 +101,7 @@ describe('bucketLabels', () => {
   it('marks the bucket in progress on the axis and in the tooltip', () => {
     const line = metricValueToLine({ metric: 'm', display_name: 'M', unit: '', partial_last_bucket: true,
       bucket_labels: ['2026-10-08T00:00:00', '2026-10-09T00:00:00'], spark: [1, 2] }, '1d')
+    expect(line.partialLast).toBe(true)
     expect(line.labels).toEqual(['8 Oct', '9 (so far)'])
     expect(line.tipLabels).toEqual(['Thu 8 Oct', 'Fri 9 Oct (so far)'])
   })

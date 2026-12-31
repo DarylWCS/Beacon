@@ -13,9 +13,7 @@ export function SqlDisclosure({ items }: { items: ChatSql[] }) {
   const [open, setOpen] = useState(false)
   if (!items.length) return null
 
-  const summary = items.length === 1
-    ? describe(items[0])
-    : `${items.length} queries`
+  const summary = items.length === 1 ? describe(items[0]) : ''
 
   return (
     <div className="sql-disclosure">
@@ -26,28 +24,33 @@ export function SqlDisclosure({ items }: { items: ChatSql[] }) {
         onClick={() => setOpen((v) => !v)}
       >
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={12} />
-        <span>Show query</span>
+        <span>{open ? 'Hide' : 'Show'} {items.length === 1 ? 'the query' : `the ${items.length} queries`}</span>
         <span className="sql-summary mono">{summary}</span>
       </button>
-      {open && (
-        <div className="sql-bodies">
-          {items.map((item, i) => (
-            <div key={i} className="sql-body">
-              <div className="sql-body-head">
-                <span className="mono">{describe(item)}</span>
-                <button
-                  type="button"
-                  className="sql-copy"
-                  onClick={() => { void navigator.clipboard?.writeText(item.sql) }}
-                >
-                  Copy
-                </button>
-              </div>
-              <pre className="mono">{item.sql}</pre>
-            </div>
-          ))}
+      {open && <SqlBodies items={items} />}
+    </div>
+  )
+}
+
+/** The queries themselves, each with a Copy button. */
+export function SqlBodies({ items }: { items: ChatSql[] }) {
+  return (
+    <div className="sql-bodies">
+      {items.map((item, i) => (
+        <div key={i} className="sql-body">
+          <div className="sql-body-head">
+            <span className="mono">{describe(item)}</span>
+            <button
+              type="button"
+              className="sql-copy"
+              onClick={() => { void navigator.clipboard?.writeText(item.sql) }}
+            >
+              Copy
+            </button>
+          </div>
+          <pre className="mono">{item.sql}</pre>
         </div>
-      )}
+      ))}
     </div>
   )
 }

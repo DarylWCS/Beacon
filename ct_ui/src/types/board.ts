@@ -22,8 +22,10 @@ export interface LibraryGroup { group: string; items: LibraryItem[] }
 export interface ReorderItem { id: string; position: number }
 
 export interface Prefs {
-  /** Still stored by the API, no longer applied: Beacon has one theme and accent. */
+  /** Still stored by the API, no longer applied: Beacon has one theme. */
   theme: 'calm' | 'precise' | 'soft'
+  /** The user's colour, #rrggbb. Rows from before the picker hold an oklch() default,
+   *  which reads as "not chosen" (lib/theme.ts). */
   accent: string
   density: 'comfortable' | 'compact'
   chat_side: 'right' | 'left'

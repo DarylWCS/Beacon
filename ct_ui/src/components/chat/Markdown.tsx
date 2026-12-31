@@ -42,7 +42,11 @@ function inline(text: string, keyPrefix: string): ReactNode[] {
   return out
 }
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, lead = false }: {
+  text: string
+  /** Draw a first paragraph as a statement: the answer, before its explanation. */
+  lead?: boolean
+}) {
   if (!text) return null
   const lines = text.split('\n')
   const blocks: ReactNode[] = []
@@ -137,7 +141,7 @@ export function Markdown({ text }: { text: string }) {
       i += 1
     }
     blocks.push(
-      <p key={`k${key++}`} className="md-p">{inline(para.join(' '), `k${key}`)}</p>,
+      <p key={`k${key++}`} className={lead && !blocks.length ? 'statement md-lead' : 'md-p'}>{inline(para.join(' '), `k${key}`)}</p>,
     )
   }
 

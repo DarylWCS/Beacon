@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { assistantApi } from '../../api/assistant'
+import { BeaconMark } from '../ui/BeaconMark'
+import { Button } from '../ui/Button'
 import { Icon, type IconName } from '../ui/Icon'
+import { AnswerMeta } from './AnswerMeta'
 import { Markdown } from './Markdown'
-import { SqlDisclosure } from './SqlDisclosure'
-import { StepList } from './StepList'
-import type { ChatErrorKind, ChatMessage } from '../../types/chat'
+import { SqlBodies } from './SqlDisclosure'
+import type { ChatErrorKind, ChatMessage, ChatSql } from '../../types/chat'
 
 /** What each failure means, in the user's terms rather than the system's. */
 const ERROR_COPY: Record<ChatErrorKind, string> = {
@@ -17,9 +19,14 @@ const ERROR_COPY: Record<ChatErrorKind, string> = {
   network: 'I lost the connection.',
 }
 
-export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
+/** Sent as the reader's next message: the assistant builds the card, as it would if asked. */
+const ADD_REQUEST = 'Add that answer to this board as a card.'
+
+export function ChatPanel({ messages, busy, loading = false, boardId, onSend, onStop, onNew }: {
   messages: ChatMessage[]
   busy: boolean
+  /** A stored chat is being fetched. */
+  loading?: boolean
   boardId?: string
   onSend: (text: string) => void
   onStop?: () => void
@@ -27,6 +34,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
 }) {
   const [text, setText] = useState('')
   const scrollRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const { data: suggestions } = useQuery({
     queryKey: ['assistant-suggestions', boardId ?? null],
@@ -40,21 +48,27 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
 
   const submit = () => {
     const v = text.trim()
-    if (!v || busy) return
+    if (!v || busy || loading) return
     setText('')
+    if (inputRef.current) inputRef.current.style.height = 'auto'
     onSend(v)
   }
 
   const starters = suggestions?.suggestions ?? []
+  const empty = messages.length === 0 && !loading
+  // Only the latest answer can become a card: "that answer" would mean something else further up.
+  const last = messages.at(-1)
+  const canAdd = !busy && last?.role === 'assistant' && !!last.text && !!last.sql?.length && !last.cardTitle && !last.error
 
   return (
     <>
       <div ref={scrollRef} className="chat-scroll scroll">
-        {messages.length === 0 && (
+        {loading && <p className="chat-loading">Loading…</p>}
+        {empty && (
           <div className="chat-empty">
-            <span className="ai-orb lg"><img src="/beacon-ai.png" alt="" /></span>
-            <div style={{ fontWeight: 600, fontSize: 13, marginTop: 12 }}>Ask about your operation</div>
-            <p style={{ fontSize: 13, color: 'var(--text-soft)', lineHeight: 1.55, margin: '6px 0 0', maxWidth: 250 }}>
+            <BeaconMark size={56} decorative />
+            <p className="statement">Ask about your operation</p>
+            <p>
               I can answer questions from the warehouse data, or build a card on this board.
               I will show you the query behind any number.
             </p>
@@ -62,49 +76,46 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
         )}
 
         {messages.map((m, i) => (
-          <div key={i} className={'msg ' + m.role} style={{ animation: 'slide-in-right .22s ease' }}>
+          <div key={`${i}-${messages[i - 1]?.text ?? ''}`} className={'msg ' + m.role} style={{ animation: 'slide-in-right .22s ease' }}>
             {m.role === 'user' ? (
               <div className="bubble-user">{m.text}</div>
             ) : (
               <div className="bubble-ai">
-                {m.steps && m.steps.length > 0 && <StepList steps={m.steps} />}
+                <AnswerMeta message={m} />
 
                 {m.text && (
                   <div className="chat-body">
-                    <Markdown text={m.text} />
+                    <Markdown text={m.text} lead />
                     {m.streaming && <span className="caret" />}
                   </div>
                 )}
 
-                {m.sql && m.sql.length > 0 && <SqlDisclosure items={m.sql} />}
+                {m.cardTitle && (
+                  <div className="added-card">
+                    <Icon name={(m.cardIcon ?? 'grid') as IconName} size={18} />
+                    <div>
+                      <div className="added-card-title">{m.cardTitle}</div>
+                      <div>Added to board</div>
+                    </div>
+                    <Icon name="check" size={16} stroke={2.4} style={{ color: 'var(--pos)', marginLeft: 'auto', flex: 'none' }} />
+                  </div>
+                )}
 
                 {m.error && (
                   <div className={`chat-error ${m.error.kind}`}>
-                    <Icon name="alert" size={13} />
+                    <Icon name="alert" size={16} />
                     <div>
-                      <div style={{ fontWeight: 600 }}>{ERROR_COPY[m.error.kind] ?? 'Something went wrong.'}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-faint)', marginTop: 2 }}>
-                        {m.error.message}
-                      </div>
+                      <strong>{ERROR_COPY[m.error.kind] ?? 'Something went wrong.'}</strong>
+                      <div className="chat-error-detail">{m.error.message}</div>
                     </div>
                   </div>
                 )}
 
-                {m.cardTitle && (
-                  <div className="added-chip">
-                    <span style={{ width: 26, height: 26, borderRadius: 7, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center', flex: 'none' }}>
-                      <Icon name={(m.cardIcon ?? 'grid') as IconName} size={14} />
-                    </span>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{m.cardTitle}</div>
-                      <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>Added to board</div>
-                    </div>
-                    <Icon name="check" size={14} stroke={2.4} style={{ color: 'var(--pos)', marginLeft: 'auto' }} />
-                  </div>
-                )}
+                <AnswerActions sql={m.sql ?? []}
+                  onAdd={canAdd && i === messages.length - 1 ? () => onSend(ADD_REQUEST) : undefined} />
 
                 {m.chips && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                  <div className="action-row">
                     {m.chips.map((c) => (
                       <button key={c} type="button" className="chip" onClick={() => onSend(c)}>{c}</button>
                     ))}
@@ -122,7 +133,7 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
       </div>
 
       <div className="chat-foot">
-        {messages.length === 0 && starters.length > 0 && (
+        {empty && starters.length > 0 && (
           <div className="starter-chips scroll">
             {starters.map((s) => (
               <button key={s} type="button" className="chip" onClick={() => onSend(s)}>{s}</button>
@@ -132,16 +143,18 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
 
         {messages.length > 0 && onNew && !busy && (
           <button type="button" className="chat-new" onClick={onNew}>
-            <Icon name="plus" size={12} /> New conversation
+            <Icon name="plus" size={14} /> New chat
           </button>
         )}
 
         <div className="chat-input">
           <textarea
+            ref={inputRef}
             id="chat-composer"
             rows={1}
             value={text}
-            placeholder="Ask a question, or describe a card…"
+            aria-label="Message"
+            placeholder={messages.length ? 'Ask a follow-up' : 'Ask a question, or describe a card…'}
             onChange={(e) => setText(e.target.value)}
             onInput={(e) => {
               const el = e.currentTarget
@@ -153,19 +166,32 @@ export function ChatPanel({ messages, busy, boardId, onSend, onStop, onNew }: {
             }}
           />
           {busy && onStop ? (
-            <button type="button" className="send-btn stop" onClick={onStop} aria-label="Stop" title="Stop">
-              <Icon name="x" size={16} stroke={2} />
-            </button>
+            <Button variant="outline" onClick={onStop}>Stop</Button>
           ) : (
-            <button type="button" className="send-btn" onClick={submit} disabled={!text.trim() || busy} aria-label="Send" title="Send">
-              <Icon name="send" size={16} stroke={2} />
-            </button>
+            <Button variant="dark" onClick={submit} disabled={!text.trim() || busy || loading}>Send</Button>
           )}
         </div>
-        <div style={{ fontSize: 12, color: 'var(--text-faint)', textAlign: 'center', marginTop: 7 }}>
+        <p className="chat-hint">
           Answers come from your warehouse data · check the query on anything that matters
-        </div>
+        </p>
       </div>
     </>
+  )
+}
+
+/** The buttons under an answer, and its queries once asked for. */
+function AnswerActions({ sql, onAdd }: { sql: ChatSql[]; onAdd?: () => void }) {
+  const [open, setOpen] = useState(false)
+  if (!onAdd && !sql.length) return null
+  return (
+    <div>
+      <div className="action-row">
+        {onAdd && <Button variant="outline" onClick={onAdd}>Add as card</Button>}
+        {sql.length > 0 && (
+          <Button variant="text" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? 'Hide' : 'Show'} the SQL</Button>
+        )}
+      </div>
+      {open && <SqlBodies items={sql} />}
+    </div>
   )
 }

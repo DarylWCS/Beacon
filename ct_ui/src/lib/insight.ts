@@ -36,13 +36,24 @@ export const STATUS_COLOUR: Record<InsightStatus, string> = {
   red: 'var(--neg)', amber: 'var(--warn)', green: 'var(--pos)', unknown: 'var(--gray-400)',
 }
 
-export const SEVERITY_COLOUR = { high: 'var(--neg)', medium: 'var(--warn)', low: 'var(--gray-400)' } as const
+export const SEVERITY_COLOUR = { high: 'var(--neg-bar)', medium: 'var(--warn-bar)', low: 'var(--gray-400)' } as const
 
 export function clockTime(iso: string | null | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+/** How long ago an answer was worked out: "just now", "2 min ago", "3 h ago", then the day. */
+export function checkedAgo(iso: string | null | undefined, now = Date.now()): string {
+  const at = iso ? Date.parse(iso) : NaN
+  if (Number.isNaN(at)) return ''
+  const min = Math.floor((now - at) / 60_000)
+  if (min < 1) return 'just now'
+  if (min < 60) return `${min} min ago`
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`
+  return new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
 export const REFRESH_CHOICES: { label: string; value: number }[] = [

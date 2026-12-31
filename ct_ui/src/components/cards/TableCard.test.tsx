@@ -23,11 +23,12 @@ describe('TableCard', () => {
     expect(screen.getByText('SKU-4821')).toBeInTheDocument()
     expect(screen.getByText('Cordless Drill')).toBeInTheDocument()
   })
-  it('renders status cells as a dot and plain text, and spark cells as svg', () => {
+  it('renders status cells as a pale pill, and spark cells as svg', () => {
     const { container } = render(<TableCard data={DATA} />)
     expect(screen.getByText('In stock').closest('[data-status="ok"]')).toBeInTheDocument()
     expect(screen.getByText('Backorder').closest('[data-status="out"]')).toBeInTheDocument()
-    expect(container.querySelector('.pill')).toBeNull()
+    expect(screen.getByText('In stock')).toHaveClass('pill-pos')
+    expect(screen.getByText('Backorder')).toHaveClass('pill-neg')
     expect(container.querySelectorAll('svg').length).toBe(2)
   })
 })

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { apiClient } from '../lib/api'
 import { useBoardScope, type BoardScope } from '../lib/boardScope'
 import type { CardData, QueryBinding } from '../types/card'
@@ -21,14 +21,17 @@ function boardQuery(scope: BoardScope, only?: string): string {
  * same static component an unbound card uses. The board's variables go along for the
  * query's {name:Type} placeholders (ct_api board_query_params).
  */
-/** `only`: the viewer's breached / all toggle on an exception table; not saved. */
-export function useCardQuery(cardId: string, binding: QueryBinding, only?: 'breached' | 'all') {
+export function cardQueryOptions(cardId: string, binding: QueryBinding, scope: BoardScope, only?: 'breached' | 'all') {
   const refreshMs = (binding.refresh_s ?? 300) * 1000
-  const scope = useBoardScope()
-  return useQuery({
+  return queryOptions({
     queryKey: ['card-query', cardId, scope, only ?? null],
     queryFn: () => apiClient.get<CardData>(`/cards/${cardId}/query${boardQuery(scope, only)}`),
     refetchInterval: refreshMs,
     staleTime: refreshMs / 2,
   })
+}
+
+/** `only`: the viewer's breached / all toggle on an exception table; not saved. */
+export function useCardQuery(cardId: string, binding: QueryBinding, only?: 'breached' | 'all') {
+  return useQuery(cardQueryOptions(cardId, binding, useBoardScope(), only))
 }

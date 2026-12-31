@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.agent import run_turn
+from app.ai.agent import _label_for, run_turn
 from app.ai.ch_ai import get_ch_ai_query
 from app.ai.config import ai_settings
 from app.ai.runtime import provider_unavailable_message, resolve_provider
@@ -118,6 +118,16 @@ class _Failure:
 
 # --------------------------------------------------------------------- sessions
 
+def _asked(content: list | None) -> str:
+    """What the user typed. The board context is prepended to a stored user turn; strip
+    it back off."""
+    text = "\n".join(b.get("text", "") for b in content or [] if b.get("type") == "text")
+    if text.startswith("Current board:"):
+        parts = text.split("\n\n", 1)
+        text = parts[1] if len(parts) > 1 else ""
+    return text.strip()
+
+
 @router.get("/assistant/sessions")
 async def list_sessions(board_id: str | None = None,
                         db: AsyncSession = Depends(get_db),
@@ -127,7 +137,14 @@ async def list_sessions(board_id: str | None = None,
         stmt = stmt.where(ChatSession.board_id == board_id)
     rows = (await db.execute(stmt.order_by(ChatSession.last_activity_at.desc())
                              .limit(50))).scalars().all()
-    return [{"id": s.id, "title": s.title, "board_id": s.board_id,
+    # Chats from before titles were kept are named by their first question.
+    untitled = [s.id for s in rows if not s.title]
+    first = {}
+    if untitled:
+        first = {m.session_id: " ".join(_asked(m.content).split())[:200] for m in (await db.execute(
+            select(ChatMessage).where(ChatMessage.session_id.in_(untitled),
+                                      ChatMessage.seq == 0))).scalars()}
+    return [{"id": s.id, "title": s.title or first.get(s.id) or None, "board_id": s.board_id,
              "last_activity_at": s.last_activity_at} for s in rows]
 
 
@@ -138,7 +155,8 @@ async def get_session(session_id: str, db: AsyncSession = Depends(get_db),
 
     The transcript stores content blocks so a turn can be replayed to the model; the UI
     wants messages. Tool results are dropped entirely -- they are large, they are not
-    addressed to the reader, and the step labels already say what happened.
+    addressed to the reader, and the step labels already say what happened. The queries
+    that ran come back with the message, so an old answer can still be checked.
     """
     session = (await db.execute(select(ChatSession).where(
         ChatSession.id == session_id, ChatSession.owner == owner))).scalar_one_or_none()
@@ -149,25 +167,27 @@ async def get_session(session_id: str, db: AsyncSession = Depends(get_db),
         select(ChatMessage).where(ChatMessage.session_id == session_id)
         .order_by(ChatMessage.seq))).scalars().all()
 
+    failed = {b.get("tool_use_id") for m in rows for b in m.content or []
+              if b.get("type") == "tool_result" and b.get("is_error")}
     messages = []
     for m in rows:
         blocks = m.content or []
         if m.role == "user":
             if all(b.get("type") == "tool_result" for b in blocks) and blocks:
                 continue                                 # tool results, not a user turn
-            text = "\n".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-            # The board context is prepended to the first user turn; strip it back off.
-            if text.startswith("Current board:"):
-                parts = text.split("\n\n", 1)
-                text = parts[1] if len(parts) > 1 else ""
-            if text.strip():
-                messages.append({"role": "user", "text": text.strip()})
+            text = _asked(blocks)
+            if text:
+                messages.append({"role": "user", "text": text})
         else:
             text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-            steps = [b.get("name", "") for b in blocks if b.get("type") == "tool_use"]
+            calls = [b for b in blocks if b.get("type") == "tool_use"]
+            steps = [_label_for(b.get("name", ""), b.get("input") or {}) for b in calls]
+            sql = [b["input"]["sql"] for b in calls
+                   if b.get("name") in ("run_sql", "create_table_card")
+                   and b.get("id") not in failed and (b.get("input") or {}).get("sql")]
             if text.strip() or steps:
                 messages.append({"role": "assistant", "text": text.strip(),
-                                 "steps": steps})
+                                 "steps": steps, "sql": sql})
     return {"id": session.id, "title": session.title, "board_id": session.board_id,
             "messages": messages}
 

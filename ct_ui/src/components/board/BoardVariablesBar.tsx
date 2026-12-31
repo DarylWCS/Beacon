@@ -3,18 +3,11 @@ import { Popover } from '../ui/Popover'
 import { Icon } from '../ui/Icon'
 import { getDimensionValues } from '../../api/metrics'
 import { useMetrics } from '../../hooks/useMetrics'
+import { shortDay } from '../../lib/format'
 import { DATE_KEY, VARIABLE_CHOICES, variableLabel } from '../../lib/boardScope'
 import type { BoardVariable } from '../../types/board'
 
 const KEY_RE = /^[a-z][a-z0-9_]*$/
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-
-/** "23 Oct" for a board Date (YYYY-MM-DD), read as written. */
-export function shortDay(iso: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
-  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]}` : iso
-}
-
 /** What a variable's button says after its name: the value, or what unset means. */
 function shown(variable: BoardVariable): string {
   if (!variable.value) return variable.key === DATE_KEY ? 'Today' : 'All'
@@ -78,7 +71,7 @@ function VariableField({ variable, suggest, onChange, onRemove }: {
   )
 }
 
-/** One variable in the toolbar: an outlined button (`Facility · 1`) that opens its field. */
+/** One variable in the bar: an outlined chip (`Facility 1`) that opens its field. */
 function VariableButton({ variable, suggest, onChange, onRemove }: {
   variable: BoardVariable
   suggest?: (key: string) => Promise<string[]>
@@ -93,7 +86,7 @@ function VariableButton({ variable, suggest, onChange, onRemove }: {
     <div ref={anchor} style={{ position: 'relative' }}>
       <button type="button" className="bv-btn" data-set={variable.value ? 'true' : undefined}
         aria-expanded={open} aria-label={`${label}: ${shown(variable)}`} onClick={() => setOpen((o) => !o)}>
-        <span className="bv-btn-name">{label}</span> · {shown(variable)}
+        {label} <strong>{shown(variable)}</strong>
       </button>
       {open && (
         <Popover onClose={close} triggerRef={anchor} className="menu-pop bv-pop">

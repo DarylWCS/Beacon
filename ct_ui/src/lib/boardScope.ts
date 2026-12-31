@@ -69,6 +69,24 @@ export function writeUrl(boardId: string, variables: BoardVariable[] | undefined
   }
 }
 
+/** Off a board the address names none, so a reload or a copied link opens on the Briefing. */
+export function clearUrl() {
+  const q = new URLSearchParams(window.location.search)
+  for (const k of [...q.keys()]) if (k === 'board' || k.startsWith(PREFIX)) q.delete(k)
+  const s = q.toString()
+  window.history.replaceState(window.history.state, '', window.location.pathname + (s ? `?${s}` : '') + window.location.hash)
+}
+
+const LAST_BOARD_KEY = 'beacon.board'
+
+/** The board this browser had open last: the Briefing shows its key figures. */
+export function lastBoard(): string | null {
+  try { return localStorage.getItem(LAST_BOARD_KEY) } catch { return null /* storage blocked */ }
+}
+export function rememberBoard(id: string) {
+  try { localStorage.setItem(LAST_BOARD_KEY, id) } catch { /* storage blocked */ }
+}
+
 /** The board's variables with any values the link carries in place of the saved ones. */
 export function withUrlValues(variables: BoardVariable[] | undefined, url: Record<string, string>): BoardVariable[] {
   return (variables ?? []).map((v) => (v.key in url ? { ...v, value: url[v.key] } : v))

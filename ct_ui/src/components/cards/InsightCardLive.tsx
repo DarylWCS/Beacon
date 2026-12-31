@@ -26,7 +26,7 @@ function todayLocal(): string {
  * Re-plan is chosen. The server applies the same freshness rule and serves a cached
  * answer to a second tab, so two viewers never pay for the same run.
  */
-export function InsightCardLive({ card }: { card: Card }) {
+export function InsightCardLive({ card, onOpenChat }: { card: Card; onOpenChat?: () => void }) {
   const binding = card.insight_binding as InsightBinding
   const scope = useBoardScope()
   const key = scopeKey(scope)
@@ -37,7 +37,7 @@ export function InsightCardLive({ card }: { card: Card }) {
   const [running, setRunning] = useState(false)
   const [steps, setSteps] = useState<ChatStep[]>([])
   const [error, setError] = useState<string | null>(binding.plan_status === 'failed' ? binding.plan_error ?? null : null)
-  const [evidence, setEvidence] = useState<number | null>(null)
+  const [evidence, setEvidence] = useState<number | 'all' | null>(null)
   const stream = useRef<{ abort: () => void } | null>(null)
   const runningRef = useRef(false)
 
@@ -129,7 +129,8 @@ export function InsightCardLive({ card }: { card: Card }) {
         onRefresh={binding.plan_status === 'ok' ? () => start('run', true) : undefined}
         onReplan={() => start('plan', true)}
         onPlan={() => start('plan', true)}
-        onEvidence={(i) => setEvidence(i)}
+        onEvidence={setEvidence}
+        onOpenChat={onOpenChat}
       />
       {evidence !== null && result && (
         <InsightEvidenceDrawer cardId={card.id} result={result} finding={evidence}

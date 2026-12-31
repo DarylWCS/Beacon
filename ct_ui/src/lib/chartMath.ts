@@ -1,4 +1,3 @@
-import { SERIES_COLORS } from '../components/charts/palette'
 import type { BulletData, Rag } from '../types/card'
 
 /** Shared chart arithmetic (kept out of the component files for fast refresh). */
@@ -18,6 +17,11 @@ export function gappedPath(values: (number | null)[], x: (i: number) => number, 
 
 /** Poor to good. Greys, not red-amber-green: only the value bar carries the RAG colour. */
 export const BAND_FILLS = ['var(--band-poor)', 'var(--band-mid)', 'var(--band-good)']
+
+/** The room a chart keeps on its left for the value labels ("$500K"), in px. */
+export function axisWidth(labels: string[]): number {
+  return Math.max(40, Math.max(0, ...labels.map((l) => l.length)) * 7.5 + 10)
+}
 
 export function niceMax(v: number): number {
   if (!(v > 0)) return 1
@@ -62,11 +66,14 @@ export function heatLevel(v: number, lo: number, hi: number, lowerIsBetter = fal
   return 0.08 + 0.92 * (lowerIsBetter ? 1 - t : t)
 }
 
-/** A stacked segment's colour: its own, grey for "Other", else the series palette. */
+const SEGMENTS = ['var(--data-strong)', ...[75, 48, 26, 12].map((p) => `color-mix(in srgb, var(--accent) ${p}%, #fff)`)]
+
+/** A stacked segment's colour: its own, grey for "Other", else near-black at the bottom and
+ *  then paler shades of the user's colour. */
 export function segmentColor(s: { color?: string; other?: boolean }, i: number): string {
   if (s.color) return s.color
-  if (s.other) return 'var(--gray-300)'
-  return SERIES_COLORS[i % SERIES_COLORS.length]
+  if (s.other) return 'var(--seg-other)'
+  return SEGMENTS[i % SEGMENTS.length]
 }
 
 /** A waterfall's bars: a delta floats from the running total to the total plus it, a
@@ -103,3 +110,20 @@ export function sparkBarRects(values: number[], w: number, h: number) {
     }),
   }
 }
+
+/** A bar's outline, square where it starts and rounded where it ends: the right end of a
+ *  bar drawn across, the top of an upright one. */
+export function barPath(x: number, y: number, w: number, h: number, r: number, end: 'right' | 'top'): string {
+  if (w <= 0 || h <= 0) return ''
+  if (end === 'right') {
+    const k = Math.min(r, h / 2, w)
+    return `M${x} ${y}h${w - k}a${k} ${k} 0 0 1 ${k} ${k}v${h - 2 * k}a${k} ${k} 0 0 1 ${-k} ${k}h${k - w}z`
+  }
+  const k = Math.min(r, w / 2, h)
+  return `M${x} ${y + h}v${k - h}a${k} ${k} 0 0 1 ${k} ${-k}h${w - 2 * k}a${k} ${k} 0 0 1 ${k} ${k}v${h - k}z`
+}
+
+/** The colours of a value measured against a threshold in a chart of many: only a breach is
+ *  coloured. A row that is fine stays near-black, so the eye goes to the ones that are not. */
+export const BREACH_BAR: Record<Rag, string> = { red: 'var(--neg-bar)', amber: 'var(--warn-bar)', green: 'var(--data-strong)' }
+export const BREACH_TEXT: Record<Rag, string> = { red: 'var(--neg)', amber: 'var(--warn)', green: 'var(--text)' }

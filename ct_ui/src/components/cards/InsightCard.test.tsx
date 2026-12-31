@@ -31,6 +31,21 @@ describe('InsightCard', () => {
     expect(screen.getByText(/Checked 2 sources \(1 failed\)/)).toBeInTheDocument()
   })
 
+  it('says it is an AI question, when it was checked, and what was asked', () => {
+    render(<InsightCard result={{ ...RESULT, computed_at: new Date(Date.now() - 130_000).toISOString() }} binding={BINDING} />)
+    expect(screen.getByText('AI question · checked 2 min ago')).toBeInTheDocument()
+    expect(screen.getByText('How is picking going?')).toBeInTheDocument()
+  })
+
+  it('shows all the evidence, or opens a chat', () => {
+    const onEvidence = vi.fn(); const onOpenChat = vi.fn()
+    render(<InsightCard result={RESULT} binding={BINDING} onEvidence={onEvidence} onOpenChat={onOpenChat} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Show evidence' }))
+    expect(onEvidence).toHaveBeenCalledWith('all')
+    fireEvent.click(screen.getByRole('button', { name: 'Open in chat' }))
+    expect(onOpenChat).toHaveBeenCalledOnce()
+  })
+
   it('dims a figure that is not in the data and says so', () => {
     render(<InsightCard result={RESULT} binding={BINDING} />)
     const fig = screen.getByText('999')

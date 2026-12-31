@@ -17,17 +17,16 @@ describe('KpiCard', () => {
     expect(screen.getByTitle('12,840 shipments')).toBeInTheDocument()
     expect(screen.getByText('vs last wk')).toBeInTheDocument()
   })
-  it('shows the change as plain coloured text with an arrow, not a pill', () => {
-    const { container } = render(<KpiCard data={OTD} />)
-    expect(container.querySelector('.pill')).toBeNull()
-    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('▲ 1.8pp')
-    expect(screen.getByTestId('kpi-badge').style.color).toBe('var(--pos)')
+  it('shows the change with its sign in the status colour', () => {
+    render(<KpiCard data={OTD} />)
+    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('+1.8pp')
+    expect(screen.getByTestId('kpi-badge')).toHaveStyle({ color: 'var(--pos)' })
   })
   it('a "down-is-good" metric going up is red', () => {
     const back: KpiData = { ...OTD, value: '312', unit: '', delta: 14, good: 'down', foot: '$1.2M value' }
     render(<KpiCard data={back} />)
-    expect(screen.getByTestId('kpi-badge').style.color).toBe('var(--neg)')
-    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('▲ 14')
+    expect(screen.getByTestId('kpi-badge')).toHaveStyle({ color: 'var(--neg)' })
+    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('+14')
   })
   it('puts the time on the right of the one footer line, and says when it is stale', () => {
     const { rerender } = render(<KpiCard data={{ ...OTD, asOf: '2026-10-23T10:42:00' }} />)
@@ -43,10 +42,22 @@ describe('KpiCard with a target', () => {
 
   it('shows the variance to target and says what it is against', () => {
     const { container } = render(<KpiCard data={withTarget} />)
-    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('▼ 7.7%')
-    expect(screen.getByTestId('kpi-badge').style.color).toBe('var(--neg)')   // under budget, good is up
+    expect(screen.getByTestId('kpi-badge')).toHaveTextContent('−7.7%')
+    expect(screen.getByTestId('kpi-badge')).toHaveStyle({ color: 'var(--neg)' })   // under budget, good is up
     expect(screen.getByText('vs budget picks')).toBeInTheDocument()
     expect(container.querySelector('[data-testid="spark-target"]')).toBeInTheDocument()
+  })
+
+  it('the gap takes the threshold status when there is one: amber is not red', () => {
+    render(<KpiCard data={{ ...withTarget, rag: 'amber' }} />)
+    expect(screen.getByTestId('kpi-badge')).toHaveStyle({ color: 'var(--warn)' })
+    expect(screen.getByText('Amber')).toHaveClass('pill-warn')   // the tint is never the only sign
+  })
+
+  it('without a target the status is said in words, apart from the change', () => {
+    render(<KpiCard data={{ ...OTD, rag: 'red' }} />)
+    expect(screen.getByText('Red')).toHaveClass('pill-neg')
+    expect(screen.getByTestId('kpi-badge')).toHaveStyle({ color: 'var(--pos)' })   // still improving
   })
 
   it('a percentage metric shows the variance in points', () => {
@@ -62,12 +73,10 @@ describe('KpiCard with a target', () => {
 })
 
 describe('KpiCard fit', () => {
-  it('keeps one headline size and lets the change wrap under a long value', () => {
+  it('shows a long value with its change', () => {
     const long: KpiData = { ...OTD, value: '1,600.7', unit: 'units / hr', delta: 4.25 }
-    const { container } = render(<KpiCard data={long} />)
-    const value = container.querySelector('.tnum') as HTMLElement
-    expect(value.style.fontSize).toBe('var(--fs-kpi)')
-    expect((value.parentElement as HTMLElement).style.flexWrap).toBe('wrap')
+    render(<KpiCard data={long} />)
+    expect(screen.getByText('1,600.7')).toHaveClass('kpi-number')
     expect(screen.getByText(/4\.3/)).toBeInTheDocument()
   })
 })

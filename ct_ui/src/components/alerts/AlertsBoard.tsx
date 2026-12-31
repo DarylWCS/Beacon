@@ -1,86 +1,103 @@
 import { useState } from 'react'
 import { useAlerts, useMarkAllRead, useMarkRead } from '../../hooks/useAlerts'
-import { useToastStore } from '../../store/toast'
-import { Icon, type IconName } from '../ui/Icon'
+import { useMediaQuery } from '../../hooks/useMediaQuery'
+import { countWord } from '../../lib/countWord'
 import { Button } from '../ui/Button'
-import { AlertDetailDrawer } from './AlertDetailDrawer'
-import { sevOf } from './severity'
+import { Chip } from '../ui/Chip'
+import { PageHead } from '../ui/PageHead'
+import { Pill } from '../ui/Pill'
+import { RuleList } from '../ui/RuleList'
+import { SidePanel } from '../ui/SidePanel'
+import { AlertDetail } from './AlertDetail'
+import type { AskAboutAlert } from './ask'
+import { SEV, needsDecision, sevOf } from './severity'
 import type { Alert } from '../../types/alert'
 
-function AlertCard({ alert, onOpen }: { alert: Alert; onOpen: () => void }) {
-  const s = sevOf(alert.sev)
-  return (
-    <button type="button" className="alert-card" onClick={onOpen}>
-      <div className="alert-card-head">
-        <span className="alert-card-chip" style={{ background: s.bg, color: s.fg }}>
-          <Icon name={alert.icon as IconName} size={18} />
-        </span>
-        <span className="alert-sev-pill" style={{ background: s.bg, color: s.fg }}>
-          <span style={{ width: 6, height: 6, borderRadius: 999, background: s.dot }} />{s.label}
-        </span>
-        {alert.unread && <span className="alert-card-dot" />}
-      </div>
-      <div className="alert-card-title">{alert.title}</div>
-      <div className="alert-card-summary">{alert.detail.summary}</div>
-      <div className="alert-card-meta">
-        <span style={{ width: 5, height: 5, borderRadius: 999, background: s.dot, flex: 'none' }} />
-        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{alert.meta}</span>
-        <span>·</span><span className="mono">{alert.time}</span>
-      </div>
-    </button>
-  )
-}
+const FILTERS = [
+  { key: 'all', label: 'All' },
+  ...(['high', 'med', 'low'] as const).map((key) => ({ key, label: SEV[key].label })),
+] as const
 
-export function AlertsBoard() {
-  const { data: alerts = [] } = useAlerts()
-  const markAllRead = useMarkAllRead()
+export function AlertsBoard({ onAsk, initialId = null }: {
+  onAsk: AskAboutAlert
+  /** The alert to open on, when another page linked to one. */
+  initialId?: string | null
+}) {
+  const { data, isError } = useAlerts()
   const markRead = useMarkRead()
-  const push = useToastStore((s) => s.push)
-  const [openId, setOpenId] = useState<string | null>(null)
+  const markAllRead = useMarkAllRead()
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('all')
+  const [openId, setOpenId] = useState(initialId)
+  // Below this the detail is a drawer (SidePanel), so nothing is open until it is picked.
+  const narrow = useMediaQuery('(max-width: 1100px)')
 
-  const unread = alerts.filter((a) => a.unread).length
-  const active = alerts.find((a) => a.id === openId) ?? null
+  if (!data) {
+    return (
+      <div className="page-main scroll">
+        <PageHead label="Alerts" title={isError ? 'Alerts are unavailable.' : 'Loading…'} />
+        {isError && <p className="page-note">Try again in a moment.</p>}
+      </div>
+    )
+  }
 
-  const openAlert = (id: string) => { setOpenId(id); markRead.mutate(id) }
-  const onAction = (label: string, primary: boolean) => {
-    push(label + (primary ? ' — initiated' : ' ✓'), 'ok')
-    if (!primary) setOpenId(null)
+  const unread = data.filter((a) => a.unread).length
+  const waiting = data.filter(needsDecision).length
+  const shown = data.filter((a) => filter === 'all' || (a.sev in SEV ? a.sev : 'low') === filter)
+  const picked = shown.find((a) => a.id === openId)
+  // Beside the list there is always one to read. Only picking an alert marks it read.
+  const open = narrow ? picked : picked ?? shown[0]
+
+  const pick = (a: Alert) => {
+    setOpenId(a.id)
+    if (a.unread) markRead.mutate(a.id)
   }
 
   return (
-    <div className="board-wrap">
-      <div className="board-toolbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-          <span style={{ width: 30, height: 30, borderRadius: 9, background: 'var(--accent-soft)', color: 'var(--accent)', display: 'grid', placeItems: 'center', flex: 'none' }}>
-            <Icon name="bell" size={16} />
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <h1 style={{ margin: 0, fontSize: 17, fontWeight: 700, letterSpacing: '-0.015em' }}>Alerts</h1>
-            <div style={{ fontSize: 12, color: 'var(--text-faint)' }}>{`${alerts.length} alert${alerts.length !== 1 ? 's' : ''} · ${unread} unread`}</div>
-          </div>
-        </div>
-        <Button variant="outline" size="sm" onClick={() => markAllRead.mutate()} disabled={unread === 0}>Mark all read</Button>
-      </div>
-
-      <div className="board-scroll scroll">
-        {alerts.length === 0 ? (
-          <div className="board-empty">
-            <div style={{ width: 54, height: 54, borderRadius: 15, background: 'var(--accent-softer)', color: 'var(--accent)', display: 'grid', placeItems: 'center' }}>
-              <Icon name="bell" size={26} stroke={1.6} />
+    <>
+      <div className="page-main scroll">
+        <PageHead
+          label={`Alerts · ${data.length} alert${data.length !== 1 ? 's' : ''} · ${unread} unread`}
+          title={`${countWord(waiting)} ${waiting === 1 ? 'alert needs' : 'alerts need'} a decision.`}
+        />
+        {data.length === 0 ? <p className="page-note">Alerts from your operation will appear here.</p> : (
+          <>
+            <div className="alerts-filters" role="group" aria-label="Show">
+              {FILTERS.map((f) => (
+                <Chip key={f.key} pressed={filter === f.key} onClick={() => setFilter(f.key)}>{f.label}</Chip>
+              ))}
+              <Button variant="text" onClick={() => markAllRead.mutate()} disabled={unread === 0}>Mark all read</Button>
             </div>
-            <div style={{ fontWeight: 700, fontSize: 17, marginTop: 14 }}>No alerts</div>
-            <p style={{ fontSize: 13, color: 'var(--text-soft)', maxWidth: 300, lineHeight: 1.5, margin: '6px 0 0' }}>
-              You're all caught up. Operational alerts will appear here for review.
-            </p>
-          </div>
-        ) : (
-          <div className="alerts-board-grid">
-            {alerts.map((a) => <AlertCard key={a.id} alert={a} onOpen={() => openAlert(a.id)} />)}
-          </div>
+            {shown.length === 0
+              ? <p className="page-note">No {FILTERS.find((f) => f.key === filter)?.label.toLowerCase()} alerts.</p>
+              : (
+                <RuleList>
+                  {shown.map((a) => {
+                    const s = sevOf(a.sev)
+                    return (
+                      <li key={a.id}>
+                        <button type="button" className={'alert-row' + (a.unread ? ' is-unread' : '')}
+                          aria-current={a.id === open?.id ? 'true' : undefined} onClick={() => pick(a)}>
+                          <span className="alert-row-sev"><Pill tone={s.tone}>{s.label}</Pill></span>
+                          <span className="alert-row-text">
+                            <span className="alert-row-title">{a.title}</span>
+                            <span className="alert-row-meta">{a.time} · {a.meta}</span>
+                          </span>
+                          {a.unread && <span className="alert-row-new">New</span>}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </RuleList>
+              )}
+          </>
         )}
       </div>
-
-      <AlertDetailDrawer alert={active} onClose={() => setOpenId(null)} onAction={onAction} />
-    </div>
+      {open && (
+        // keyed, so another alert starts at the top of the panel
+        <SidePanel key={open.id} label="Alert detail" className="alerts-side" open onClose={() => setOpenId(null)}>
+          <AlertDetail alert={open} onAsk={onAsk} />
+        </SidePanel>
+      )}
+    </>
   )
 }

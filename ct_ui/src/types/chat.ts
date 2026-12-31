@@ -64,6 +64,15 @@ export interface ChatHistoryMessage {
   role: 'user' | 'assistant'
   text: string
   steps?: string[]
+  sql?: string[]
+}
+
+/** One of the reader's chats, as the list shows it. */
+export interface ChatSessionSummary {
+  id: string
+  title: string | null
+  board_id: string | null
+  last_activity_at: string
 }
 
 export interface ChatHistory {

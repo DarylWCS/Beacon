@@ -10,21 +10,21 @@ describe('vertical bars: target line and RAG colours', () => {
     const { container, getByTestId } = render(
       <BarChart labels={['a', 'b', 'c']} values={[5, 8, 2]} target={6} rag={['amber', null, 'red']} />)
     expect(getByTestId('bar-target')).toBeInTheDocument()
-    const fills = [...container.querySelectorAll('rect[rx="3"]')].map((r) => r.getAttribute('fill'))
-    expect(fills).toEqual(['var(--warn)', 'var(--data)', 'var(--neg)'])
+    const fills = [...container.querySelectorAll('[data-testid="bar-fill"]')].map((r) => r.getAttribute('fill'))
+    expect(fills).toEqual(['var(--warn-bar)', 'var(--data)', 'var(--neg-bar)'])
   })
 
   it('keeps each bar\'s colour with it when sorted', () => {
     const { container } = render(<BarCard data={{ labels: ['a', 'b'], values: [1, 9], sort: 'desc', rag: ['red', 'green'], target: 4 }} />)
-    const bars = [...container.querySelectorAll('rect[rx="3"]')].map((r) => r.getAttribute('fill'))
-    expect(bars).toEqual(['var(--pos)', 'var(--neg)'])          // b (green) first, then a (red)
+    const bars = [...container.querySelectorAll('[data-testid="bar-fill"]')].map((r) => r.getAttribute('fill'))
+    expect(bars).toEqual(['var(--data-strong)', 'var(--neg-bar)'])          // b (green) first, then a (red)
     expect(container.querySelector('[data-testid="bar-target"]')).toBeInTheDocument()
   })
 
   it('without a target or RAG it is drawn as before', () => {
     const { container } = render(<BarChart labels={['a']} values={[3]} />)
     expect(container.querySelector('[data-testid="bar-target"]')).toBeNull()
-    expect(container.querySelector('rect[rx="3"]')!.getAttribute('fill')).toBe('var(--data)')
+    expect(container.querySelector('[data-testid="bar-fill"]')!.getAttribute('fill')).toBe('var(--data)')
   })
 })
 
@@ -41,7 +41,7 @@ describe('KPI says why there is no target', () => {
       variance_pct: 25, target_label: 'Budget picks', target_note: 'Budget picks covers 4 of 7 buckets in the window.' })
     render(<KpiCard data={k} />)
     expect(screen.getByText('vs budget picks')).toBeInTheDocument()
-    expect(screen.getByText('vs budget picks')).toHaveAttribute('title', expect.stringContaining('covers 4 of 7'))
+    expect(screen.getByTitle(/covers 4 of 7/)).toHaveTextContent('vs budget picks')
   })
 
   it('no note without a target asked for', () => {

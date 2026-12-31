@@ -41,7 +41,7 @@ describe('exception table', () => {
     rows: [{ id: '3', status: 'red' }, { id: '2', status: 'amber' }], only: 'breached', hiddenCount: 188,
   }
 
-  it('draws the RAG column as a dot and counts what is hidden', () => {
+  it('draws the RAG column as a pill and counts what is hidden', () => {
     const onToggle = vi.fn()
     const { container } = render(<TableCard data={data} onToggleOnly={onToggle} />)
     expect(container.querySelector('[data-rag="red"]')).toHaveTextContent('red')

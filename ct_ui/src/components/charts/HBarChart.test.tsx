@@ -11,8 +11,8 @@ describe('HBarChart', () => {
     const bars = [...container.querySelectorAll('[data-bar]')]
     expect(bars.map((g) => g.getAttribute('data-bar'))).toEqual(['A rather long trader name', 'Short'])
     expect(getByTestId('bar-target')).toBeInTheDocument()
-    const fill = (g: Element) => g.querySelectorAll('rect')[1].getAttribute('fill')
-    expect(fill(bars[1])).toBe('var(--neg)')         // "Short" keeps its red after sorting
+    const fill = (g: Element) => g.querySelector('[data-testid="bar-fill"]')!.getAttribute('fill')
+    expect(fill(bars[1])).toBe('var(--neg-bar)')         // "Short" keeps its red after sorting
     expect(fill(bars[0])).toBe('var(--data)')
   })
 })

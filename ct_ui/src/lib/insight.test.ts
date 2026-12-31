@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasAnswer, isStale, scopeKey } from './insight'
+import { checkedAgo, hasAnswer, isStale, scopeKey } from './insight'
 import type { InsightResult } from '../types/card'
 
 const at = (iso: string): InsightResult => ({
@@ -30,5 +30,16 @@ describe('hasAnswer', () => {
   it('tells a result from the empty data of a new card', () => {
     expect(hasAnswer({})).toBe(false)
     expect(hasAnswer(at('2026-10-18T09:50:00Z'))).toBe(true)
+  })
+})
+
+describe('checkedAgo', () => {
+  const now = Date.parse('2026-12-31T12:00:00Z')
+  it('says how long ago in minutes, then hours, then the day', () => {
+    expect(checkedAgo('2026-12-31T11:59:40Z', now)).toBe('just now')
+    expect(checkedAgo('2026-12-31T11:58:00Z', now)).toBe('2 min ago')
+    expect(checkedAgo('2026-12-31T09:10:00Z', now)).toBe('2 h ago')
+    expect(checkedAgo('2026-12-18T12:00:00Z', now)).toBe('18 Dec')
+    expect(checkedAgo(null, now)).toBe('')
   })
 })

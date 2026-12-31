@@ -14,6 +14,13 @@ describe('Button', () => {
     const btn = screen.getByRole('button', { name: 'x' })
     expect(btn).toHaveClass('btn-ghost', 'sm')
   })
+  it('has the dark and text variants and the large size', () => {
+    render(<><Button variant="dark" size="lg">Send</Button><Button variant="text">Show the SQL</Button></>)
+    expect(screen.getByRole('button', { name: 'Send' })).toHaveClass('btn-dark', 'lg')
+    const text = screen.getByRole('button', { name: 'Show the SQL' })
+    expect(text).toHaveClass('btn-text')
+    expect(text).not.toHaveClass('md')
+  })
   it('fires onClick', async () => {
     const onClick = vi.fn()
     render(<Button onClick={onClick}>go</Button>)

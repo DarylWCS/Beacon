@@ -28,7 +28,7 @@ describe('AlertsBoard', () => {
     expect(screen.getByRole('heading', { name: 'Stockout risk' })).toBeInTheDocument()
     expect(markRead).not.toHaveBeenCalled()   // shown, but nobody has read it yet
     expect(screen.getByText('Lane delay')).toBeInTheDocument()
-    expect(screen.getByText('2 alerts · 1 unread')).toBeInTheDocument()
+    expect(screen.getByText('Alerts · 2 alerts · 1 unread')).toBeInTheDocument()
   })
   it('opens the alert that is picked and marks it read', async () => {
     vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([A('a1', 'Stockout risk', true)])
@@ -37,6 +37,11 @@ describe('AlertsBoard', () => {
     await userEvent.click(await screen.findByRole('button', { name: /Stockout risk/ }))
     await waitFor(() => expect(markRead).toHaveBeenCalledWith('a1'))
     expect(screen.getByRole('heading', { name: /Stockout risk/ })).toBeInTheDocument()
+  })
+  it('opens on the alert another page linked to', async () => {
+    vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([A('a1', 'Stockout risk', false), A('a2', 'Lane delay', false)])
+    renderWithClient(<AlertsBoard onAsk={vi.fn()} initialId="a2" />)
+    expect(await screen.findByRole('heading', { name: 'Lane delay' })).toBeInTheDocument()
   })
   it('marks all read from the toolbar', async () => {
     vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([A('a1', 'Stockout risk', true)])
@@ -49,17 +54,18 @@ describe('AlertsBoard', () => {
   it('shows an empty state when there are no alerts', async () => {
     vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([])
     renderWithClient(<AlertsBoard onAsk={vi.fn()} />)
-    expect(await screen.findByText('No alerts')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'No alerts need a decision.' })).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Show' })).toBeNull()
   })
   it('filters by severity, and shows the detail of one that is still listed', async () => {
     vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([A('a1', 'Stockout risk', true), { ...A('a2', 'Lane delay', false), sev: 'med' }])
     renderWithClient(<AlertsBoard onAsk={vi.fn()} />)
-    await userEvent.click(await screen.findByRole('button', { name: 'Amber' }))
-    expect(screen.getByRole('button', { name: 'Amber' })).toHaveAttribute('aria-pressed', 'true')
+    await userEvent.click(await screen.findByRole('button', { name: 'Medium' }))
+    expect(screen.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByText('Stockout risk')).toBeNull()
     expect(screen.getByRole('heading', { name: 'Lane delay' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Info' }))
-    expect(screen.getByText('No info alerts.')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Low' }))
+    expect(screen.getByText('No low alerts.')).toBeInTheDocument()
     expect(screen.queryByRole('complementary')).toBeNull()
   })
   it('opens the detail in a drawer where there is no room beside the list', async () => {
@@ -71,10 +77,25 @@ describe('AlertsBoard', () => {
     await userEvent.click(row)
     expect(screen.getByRole('dialog', { name: 'Alert detail' })).toBeInTheDocument()
   })
+  it('counts the unread high and medium alerts in the heading, whatever is filtered', async () => {
+    vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([
+      A('a1', 'One', true), { ...A('a2', 'Two', true), sev: 'med' }, { ...A('a3', 'Three', true), sev: 'low' }, A('a4', 'Four', false),
+    ])
+    renderWithClient(<AlertsBoard onAsk={vi.fn()} />)
+    expect(await screen.findByRole('heading', { name: 'Two alerts need a decision.' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Low' }))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Two alerts need a decision.')
+    expect(screen.getAllByRole('listitem')).toHaveLength(1)
+  })
+  it('says one alert in the singular', async () => {
+    vi.spyOn(atlasApi, 'listAlerts').mockResolvedValue([A('a1', 'Stockout risk', true)])
+    renderWithClient(<AlertsBoard onAsk={vi.fn()} />)
+    expect(await screen.findByRole('heading', { name: 'One alert needs a decision.' })).toBeInTheDocument()
+  })
   it('does not say there are no alerts when it cannot tell', async () => {
     vi.spyOn(atlasApi, 'listAlerts').mockRejectedValue(new Error('down'))
     renderWithClient(<AlertsBoard onAsk={vi.fn()} />)
-    expect(await screen.findByText('Alerts are unavailable')).toBeInTheDocument()
-    expect(screen.queryByText('No alerts')).toBeNull()
+    expect(await screen.findByText('Alerts are unavailable.')).toBeInTheDocument()
+    expect(screen.queryByText(/No alerts/)).toBeNull()
   })
 })

@@ -5,13 +5,17 @@ export interface ThemeOptions {
   accent: string
 }
 
-export const DEFAULT_ACCENT = '#5B5BD6'
+export const DEFAULT_ACCENT = '#1D4ED8'
 export const ACCENT_PRESETS = [
-  { name: 'Indigo', hex: DEFAULT_ACCENT },
-  { name: 'Teal', hex: '#0D827E' },
+  { name: 'Blue', hex: DEFAULT_ACCENT },
+  { name: 'Ocean', hex: '#0B5CAD' },
+  { name: 'Indigo', hex: '#3730A3' },
+  { name: 'Teal', hex: '#0E6B8C' },
+  { name: 'Violet', hex: '#5B5BD6' },
+  { name: 'Sea green', hex: '#0D827E' },
   { name: 'Pink', hex: '#C93C95' },
   { name: 'Orange', hex: '#E5700F' },
-  { name: 'Blue', hex: '#2B7FFF' },
+  { name: 'Sky', hex: '#2B7FFF' },
 ] as const
 
 /** Where the last colour is kept so index.html can set it before the first paint. */
@@ -24,14 +28,24 @@ export function accentOf(stored: string | null | undefined): string {
   return m ? '#' + m[1].toUpperCase() : DEFAULT_ACCENT
 }
 
-/** Text colour for the user's colour: white, or near-black when that colour is bright. */
-export function onAccent(hex: string): string {
+/** WCAG relative luminance, 0 to 1, or null when the value is not a 6-digit hex. */
+function luminance(hex: string): number | null {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex ?? '')
-  if (!m) return '#fff'
+  if (!m) return null
   const n = parseInt(m[1], 16)
   const f = (v: number) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
-  const L = 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255)
-  return L > 0.22 ? '#1B1B25' : '#fff'
+  return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255)
+}
+
+/** Text colour for the user's colour: white, or near-black when that colour is bright. */
+export function onAccent(hex: string): string {
+  return (luminance(hex) ?? 0) > 0.22 ? '#1B1B25' : '#fff'
+}
+
+/** The user's colour as text on white: itself at 4.5:1 or better, else the darker shade
+ *  tokens.css mixes from it. */
+export function accentText(hex: string): string {
+  return 1.05 / ((luminance(hex) ?? 0) + 0.05) >= 4.5 ? 'var(--accent)' : 'var(--accent-strong)'
 }
 
 /** Whether a colour could be taken for the red or amber status colours: a strong hue from
@@ -52,6 +66,7 @@ export function applyAccent(stored: string | null | undefined): void {
   const style = document.documentElement.style
   style.setProperty('--accent', accent)
   style.setProperty('--on-accent', onAccent(accent))
+  style.setProperty('--accent-text', accentText(accent))
 }
 
 /** Apply the saved density and colour on <html>, and remember the colour for the next load.

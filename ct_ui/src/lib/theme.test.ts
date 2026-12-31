@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { ACCENT_PRESETS, ACCENT_STORAGE_KEY, DEFAULT_ACCENT, accentOf, applyTheme, looksLikeWarning, onAccent } from './theme'
+import { ACCENT_PRESETS, ACCENT_STORAGE_KEY, DEFAULT_ACCENT, accentOf, accentText, applyTheme, looksLikeWarning, onAccent } from './theme'
 
 const root = document.documentElement
 
@@ -19,6 +19,7 @@ describe('applyTheme', () => {
     applyTheme({ density: 'comfortable', accent: '#FFE600' })
     expect(root.style.getPropertyValue('--accent')).toBe('#FFE600')
     expect(root.style.getPropertyValue('--on-accent')).toBe('#1B1B25')
+    expect(root.style.getPropertyValue('--accent-text')).toBe('var(--accent-strong)')
     expect(localStorage.getItem(ACCENT_STORAGE_KEY)).toBe('#FFE600')
   })
 
@@ -39,6 +40,14 @@ describe('colour helpers', () => {
     expect(onAccent('#0A0A2A')).toBe('#fff')
     expect(onAccent('#E5700F')).toBe('#1B1B25')
     expect(onAccent('nonsense')).toBe('#fff')
+  })
+  it('uses the colour itself as text only when it reads on white', () => {
+    for (const c of [DEFAULT_ACCENT, '#0A0A2A', '#767676']) expect(accentText(c)).toBe('var(--accent)')
+    for (const c of ['#777777', '#F5C400', '#2B7FFF']) expect(accentText(c)).toBe('var(--accent-strong)')
+  })
+  it('names every preset once and starts with the default', () => {
+    expect(ACCENT_PRESETS[0].hex).toBe(DEFAULT_ACCENT)
+    expect(new Set(ACCENT_PRESETS.map((p) => p.name)).size).toBe(ACCENT_PRESETS.length)
   })
   it('gives every preset at least 4.5:1 for the text on it', () => {
     const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)

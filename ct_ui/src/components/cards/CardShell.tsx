@@ -10,13 +10,11 @@ import type { Card } from '../../types/card'
 const WIDTHS: Card['span'][] = [1, 2, 3, 4]
 
 export function CardShell({
-  card, headline = false, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
+  card, aiBadge = false, isDragging = false, isDragOver = false, dragHandleProps,
   onExpand, onDuplicate, onRemove, onRefresh, onConnect, onDisconnect, onResize,
   onConnectReport, onDisconnectReport, onEditQuestion, onShowPlan, onRunHistory, onOpenChat,
 }: {
   card: Card
-  /** The board's first card, when it is a number: filled with the user's colour. */
-  headline?: boolean
   aiBadge?: boolean
   isDragging?: boolean
   isDragOver?: boolean
@@ -52,7 +50,7 @@ export function CardShell({
   }
 
   return (
-    <div className={'opcard' + (headline ? ' is-headline' : '')} data-type={card.type} data-span={card.span} style={{
+    <div className="opcard" data-type={card.type} data-span={card.span} style={{
       gridColumn: `span ${card.span}`,
       opacity: isDragging ? 0.35 : 1,
       animation: card._new ? 'card-land .45s cubic-bezier(.2,.8,.2,1)' : 'none',
@@ -65,12 +63,11 @@ export function CardShell({
           <button type="button" className="drag-handle" aria-label="Drag to reorder" title="Drag to reorder" {...dragHandleProps}>
             <Icon name="drag" size={15} />
           </button>
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: 7 }}>
-              <h3 className="opcard-title" title={card.title}>{card.title}</h3>
-              {aiBadge && <span className="ai-chip"><Icon name="sparkles" size={10} stroke={2} />AI</span>}
-            </div>
-            {card.subtitle && <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-faint)', marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{card.subtitle}</div>}
+          {/* an AI question card says its question itself: its title is for screen readers */}
+          <div className={isInsight ? 'sr-only' : 'opcard-heading'}>
+            <h3 className="opcard-title" title={card.title}>{card.title}</h3>
+            {aiBadge && <span className="ai-chip"><Icon name="sparkles" size={10} stroke={2} />AI</span>}
+            {card.subtitle && <span className="opcard-subtitle">{card.subtitle}</span>}
           </div>
           <div ref={menuAnchor} style={{ position: 'relative', flex: 'none' }}>
             <IconButton name="more" label="Card options" size={14} className="opcard-menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} />
@@ -120,7 +117,7 @@ export function CardShell({
             )}
           </div>
         </div>
-        <div className="opcard-body"><CardBody card={card} /></div>
+        <div className="opcard-body"><CardBody card={card} onOpenChat={onOpenChat} /></div>
       </div>
     </div>
   )

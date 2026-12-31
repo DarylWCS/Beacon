@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { AlertDetail, alertQuestion } from './AlertDetail'
+import { AlertDetail } from './AlertDetail'
+import { alertQuestion } from './ask'
 import type { Alert } from '../../types/alert'
 
 const ALERT: Alert = {
@@ -19,7 +20,7 @@ describe('AlertDetail', () => {
   it('leads with the number and its trend', () => {
     const { container } = render(<AlertDetail alert={ALERT} onAsk={vi.fn()} />)
     expect(screen.getByRole('heading', { name: 'Stockout risk on SKU-1182' })).toBeInTheDocument()
-    expect(screen.getByText('Red')).toBeInTheDocument()
+    expect(screen.getByText('High')).toBeInTheDocument()
     expect(screen.getByText('1,204')).toHaveClass('alert-number')
     expect(container.querySelector('figure svg')).not.toBeNull()
     expect(screen.getByText('410')).toBeInTheDocument()
@@ -30,10 +31,19 @@ describe('AlertDetail', () => {
     expect(container.querySelector('.alert-number')).toBeNull()
     expect(screen.getByText('1,204')).toBeInTheDocument()
   })
-  it('lists the suggested steps as text: Beacon cannot carry them out', () => {
-    render(<AlertDetail alert={ALERT} onAsk={vi.fn()} />)
-    expect(screen.getByRole('listitem')).toHaveTextContent('Expedite PO #44120')
-    expect(screen.getAllByRole('button')).toHaveLength(1)
+  it('has a button per step, which asks Beacon to help with it', async () => {
+    const onAsk = vi.fn()
+    render(<AlertDetail alert={ALERT} onAsk={onAsk} />)
+    // Acknowledge and Dismiss are not steps: reading the alert does them
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Expedite PO #44120', 'Ask Beacon about this'])
+    await userEvent.click(screen.getByRole('button', { name: 'Expedite PO #44120' }))
+    expect(onAsk).toHaveBeenCalledWith(ALERT, 'Expedite PO #44120')
+    expect(alertQuestion(ALERT, 'Expedite PO #44120')).toContain('Help me with this next step: “Expedite PO #44120”.')
+  })
+  it('offers no next step where there is none', () => {
+    render(<AlertDetail alert={{ ...ALERT, detail: { ...ALERT.detail, actions: ['Dismiss'] } }} onAsk={vi.fn()} />)
+    expect(screen.queryByText('Choose a next step')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ask Beacon about this' })).toBeInTheDocument()
   })
   it('asks Beacon about the alert', async () => {
     const onAsk = vi.fn()

@@ -1,14 +1,20 @@
 import type { Alert } from '../../types/alert'
+import type { PillTone } from '../ui/Pill'
 
-export interface Sev { label: string; fg: string; bg: string }
+/** `color` is the severity as text: the lead figure in an alert. */
+export interface Sev { label: string; tone: PillTone; color: string }
 
-/** Severities in the words and colours the boards use. */
 export const SEV: Record<Alert['sev'], Sev> = {
-  high: { label: 'Red', fg: 'var(--on-neg-soft)', bg: 'var(--neg-soft)' },
-  med: { label: 'Amber', fg: 'var(--on-warn-soft)', bg: 'var(--warn-soft)' },
-  low: { label: 'Info', fg: 'var(--text-soft)', bg: 'var(--gray-100)' },
+  high: { label: 'High', tone: 'neg', color: 'var(--neg)' },
+  med: { label: 'Medium', tone: 'warn', color: 'var(--warn)' },
+  low: { label: 'Low', tone: 'neutral', color: 'var(--text-body)' },
 }
 
 export function sevOf(sev: string): Sev {
   return SEV[sev as keyof typeof SEV] ?? SEV.low
+}
+
+/** An alert nobody has read yet that is more than information. */
+export function needsDecision(a: Alert): boolean {
+  return a.unread && (a.sev === 'high' || a.sev === 'med')
 }

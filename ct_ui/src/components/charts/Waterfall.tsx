@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { niceMax, waterfallBars } from '../../lib/chartMath'
+import { axisWidth, niceMax, waterfallBars } from '../../lib/chartMath'
 import type { WaterfallData } from '../../types/card'
 
 const FILL = {
@@ -21,8 +21,9 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
   }, [])
   const [hover, setHover] = useState<number | null>(null)
   const bars = waterfallBars(data.steps)
-  const padL = 40, padR = 8, padT = 14, padB = 34
+  const padR = 8, padT = 14, padB = 34
   const max = niceMax(Math.max(0, ...bars.map((b) => Math.max(b.from, b.to))) * 1.05)
+  const padL = axisWidth([0, 0.5, 1].map((t) => yfmt(Math.round(t * max * 10) / 10)))
   const n = Math.max(1, bars.length)
   const band = (w - padL - padR) / n
   const barW = Math.min(band * 0.6, 56)
@@ -35,7 +36,7 @@ export function Waterfall({ data, yfmt = (v) => String(v), height = 200 }: {
         onMouseLeave={() => setHover(null)}>
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
-            <line x1={padL} x2={w - padR} y1={y(t * max)} y2={y(t * max)} stroke="var(--border)" strokeWidth="1" />
+            <line x1={padL} x2={w - padR} y1={y(t * max)} y2={y(t * max)} stroke="var(--border-soft)" strokeWidth="1" />
             <text x={padL - 8} y={y(t * max) + 3} textAnchor="end" fontSize="12" fill="var(--text-faint)">{yfmt(Math.round(t * max * 10) / 10)}</text>
           </g>
         ))}

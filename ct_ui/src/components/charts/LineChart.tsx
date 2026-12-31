@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SeriesItem } from '../../types/card'
-import { gappedPath } from '../../lib/chartMath'
+import { axisWidth, gappedPath } from '../../lib/chartMath'
 
 const INK = 'var(--data-strong)'
 
@@ -41,10 +41,11 @@ export function LineChart({
     ro.observe(wrap.current)
     return () => ro.disconnect()
   }, [])
-  const padL = 40, padR = 12, padT = 12, padB = 24
+  const padR = 12, padT = 12, padB = 24
   const h = height
   const allVals = series.flatMap((s) => s.values).filter((v): v is number => v != null)
   const max = niceMax(Math.max(...allVals) * 1.08)
+  const padL = axisWidth([0.25, 0.5, 0.75, 1].map((t) => yfmt(Math.round(t * max))))
   const min = 0
   const n = labels.length
   const x = (i: number) => padL + (i / Math.max(1, n - 1)) * (w - padL - padR)
@@ -73,7 +74,7 @@ export function LineChart({
         }}>
         {gridY.map((gv, i) => (
           <g key={i}>
-            <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border)" strokeWidth="1" />
+            <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border-soft)" strokeWidth="1" />
             <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="12" fill="var(--text-faint)">{yfmt(Math.round(gv))}</text>
           </g>
         ))}

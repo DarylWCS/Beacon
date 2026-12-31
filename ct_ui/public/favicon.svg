@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- components/ui/BeaconMark.tsx in the default colour, #5B5BD6 -->
-  <rect x="1" y="1" width="62" height="62" rx="17" fill="#37377E"/>
-  <path d="M21 10a15 15 0 000 20M43 10a15 15 0 010 20M15 5a23 23 0 000 30M49 5a23 23 0 010 30" fill="none" stroke="#A5A5E8" stroke-width="3" stroke-linecap="round"/>
+  <!-- components/ui/BeaconMark.tsx in the default colour, #1D4ED8 -->
+  <rect x="1" y="1" width="62" height="62" rx="17" fill="#142F7F"/>
+  <path d="M21 10a15 15 0 000 20M43 10a15 15 0 010 20M15 5a23 23 0 000 30M49 5a23 23 0 010 30" fill="none" stroke="#839EEA" stroke-width="3" stroke-linecap="round"/>
   <path d="M25.5 16L32 9l6.5 7zM27 16h10v8H27zM24 24h16v3H24zM27 27h10l4 27H23zM19 54h26v3.5H19z" fill="#fff"/>
-  <circle cx="32" cy="20" r="2.4" fill="#A5A5E8"/>
+  <circle cx="32" cy="20" r="2.4" fill="#839EEA"/>
 </svg>

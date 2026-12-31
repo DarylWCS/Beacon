@@ -7,8 +7,8 @@ describe('Pill', () => {
     render(<Pill>In stock</Pill>)
     expect(screen.getByText('In stock')).toHaveClass('pill', 'pill-neutral')
   })
-  it('applies the requested tone', () => {
-    render(<Pill tone="pos">Up</Pill>)
-    expect(screen.getByText('Up')).toHaveClass('pill', 'pill-pos')
+  it.each(['neg', 'warn', 'pos', 'neutral'] as const)('applies the %s tone', (tone) => {
+    render(<Pill tone={tone}>Up</Pill>)
+    expect(screen.getByText('Up')).toHaveClass('pill', `pill-${tone}`)
   })
 })

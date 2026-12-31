@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { barPath, BREACH_BAR, niceMax } from '../../lib/chartMath'
+import { barPath, BREACH_BAR, axisWidth, niceMax } from '../../lib/chartMath'
 import type { Rag } from '../../types/card'
 
 export function BarChart({
@@ -22,8 +22,9 @@ export function BarChart({
     ro.observe(wrap.current)
     return () => ro.disconnect()
   }, [])
-  const padL = 40, padR = 8, padT = 12, padB = 24, h = height
+  const padR = 8, padT = 12, padB = 24, h = height
   const max = niceMax(Math.max(...values, target ?? 0) * 1.1)
+  const padL = axisWidth([0, 0.5, 1].map((t) => yfmt(Math.round(t * max))))
   const n = values.length
   const bw = (w - padL - padR) / n
   const barW = Math.min(bw * 0.56, 54)
@@ -35,7 +36,7 @@ export function BarChart({
       <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} style={{ display: 'block' }}>
         {gridY.map((gv, i) => (
           <g key={i}>
-            <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border)" strokeWidth="1" />
+            <line x1={padL} x2={w - padR} y1={y(gv)} y2={y(gv)} stroke="var(--border-soft)" strokeWidth="1" />
             <text x={padL - 8} y={y(gv) + 3} textAnchor="end" fontSize="12" fill="var(--text-faint)">{yfmt(Math.round(gv))}</text>
           </g>
         ))}

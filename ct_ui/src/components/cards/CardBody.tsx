@@ -21,11 +21,15 @@ import { InsightCardLive } from './InsightCardLive'
 import { CardComingSoon } from './CardComingSoon'
 import type { Card, KpiData, LineData, BarData, BulletData, DonutData, HeatmapData, StackedBarData, TableData, FormData, WaterfallData } from '../../types/card'
 
-export function CardBody({ card }: { card: Card }) {
+export function CardBody({ card, onOpenChat }: {
+  card: Card
+  /** An AI question card's "Open in chat" button. */
+  onOpenChat?: () => void
+}) {
   // An AI question answers itself from its own plan; no other binding applies.
   if (card.type === 'insight') {
     if (!card.insight_binding) return <NoQuestionYet />
-    return <InsightCardLive card={card} />
+    return <InsightCardLive card={card} onOpenChat={onOpenChat} />
   }
   // A stored report is the most specific binding a table card can have.
   if (card.report_binding && card.type === 'table') return <ReportCardLive binding={card.report_binding} />

@@ -17,12 +17,14 @@
   /* the user's colour. lib/theme.ts sets --accent and --on-accent on <html> from the
      saved preference; these are the defaults, and everything below follows --accent.
      It styles the app and never carries a data meaning. */
-  --accent: #5b5bd6;
+  --accent: #1d4ed8;
   --on-accent: #fff;                                                   /* text on --accent */
+  --accent-text: var(--accent);         /* the user's colour as text on white: lib/theme.ts swaps in --accent-strong when it is too light to read */
   --accent-hover: color-mix(in srgb, var(--accent) 88%, var(--gray-900));
   --accent-strong: color-mix(in srgb, var(--accent) 35%, var(--gray-900)); /* tinted text: 4.5:1 on white and on --accent-soft for any colour */
   --accent-soft: color-mix(in srgb, var(--accent) 14%, #fff);
   --accent-softer: color-mix(in srgb, var(--accent) 8%, #fff);
+  --wash: color-mix(in srgb, var(--accent) 7%, #fff);                  /* side panels, the selected row, AI answers */
   --accent-ring: var(--accent);
 
   /* actual values in a chart are near-black, not the user's colour: on a board red,
@@ -56,45 +58,51 @@
 
   /* charts: a target or plan is dashed --plan, last year --gray-300, "Other" --seg-other */
   --spark: var(--data-strong);
-  --plan: var(--gray-500);
+  --plan: #6b7691;
   --track: var(--gray-100);
   --seg-other: #c9cad3;
 
   /* surfaces */
-  --bg: color-mix(in srgb, var(--accent) 10%, #fff);
+  --bg: #ffffff;
   --surface: var(--gray-0);
   --surface-2: var(--gray-50);
-  --border: var(--gray-100);
-  --border-strong: var(--gray-300);
-  --text: var(--gray-900);
-  --text-soft: var(--gray-600);
-  --text-faint: #616276;               /* 4.5:1 on --bg even for a very dark user colour */
+  --border: #cfd6e6;                   /* card borders, rules between list rows */
+  --border-soft: #e4e9f3;              /* table row lines, chart grid lines, the neutral pill */
+  --border-strong: #b9c3da;            /* inputs, selects, filter chips */
+  --text: #0c1a3d;
+  --text-body: #2a3757;                /* long body text */
+  --text-soft: #4a5676;                /* the lightest text colour allowed: 4.5:1 on white and on --wash */
+  --text-faint: #4a5676;
 
-  /* shape: 28px for cards and modals, 20px for tiles and popovers, 6px for the small
-     things. Cards have no border and no shadow; a shadow means something is lifted
+  /* shape: 20px for cards and modals, 14px for tiles and popovers, 6px for the small
+     things. Cards have a 1px border and no shadow; a shadow means something is lifted
      (menus, dragging). */
-  --radius: 28px;
-  --radius-lg: 28px;
-  --radius-tile: 20px;
+  --radius: 20px;
+  --radius-lg: 20px;
+  --radius-tile: 14px;
   --radius-sm: 6px;
   --shadow-card: none;
   --shadow-pop: 0 8px 24px -6px rgba(27,27,37,0.16), 0 2px 6px rgba(27,27,37,0.08);
   --shadow-drag: 0 18px 40px -8px rgba(27,27,37,0.26);
-  --card-border-w: 0px;
+  --card-border-w: 1px;
 
-  /* eight text sizes and no others: title is the page's name, kpi the number on a card,
-     headline the number on a board's first card; xs is for counts and keys; insight is
-     the AI question card's headline */
+  /* title is the page's name, kpi the number on a card, headline a page's lead figure,
+     lg a card's title; xs is for counts and keys; insight is the AI question card's
+     headline, statement a finding written as a sentence; meta is for label lines, pills
+     and times */
   --fs-xs: 11px;
   --fs-sm: 12px;
+  --fs-meta: 13px;
   --fs-md: 14px;
   --fs-insight: 16px;
   --fs-lg: 18px;
-  --fs-title: 32px;
-  --fs-kpi: 40px;
+  --fs-statement: 22px;
+  --fs-title: 40px;
+  --fs-kpi: 36px;
   --fs-headline: 60px;
 
-  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;   /* headings, numbers, statements */
+  --font-ui: Inter, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   /* density */
@@ -102,7 +110,7 @@
   --board-gap: 16px;
   --card-pad: 20px;
 
-  --rail-w: 210px;
+  --rail-w: 104px;
   --chat-w: 360px;
 }
 

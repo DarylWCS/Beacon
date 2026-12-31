@@ -70,8 +70,8 @@ describe('BoardVariablesBar', () => {
 
   it('shows each variable as a button saying its value, or what unset means', () => {
     setup([{ key: 'date', value: null }, { key: 'facility', value: '1' }, { key: 'warehouse', value: null }])
-    expect(screen.getByRole('button', { name: 'Date: Today' })).toHaveTextContent('Date · Today')
-    expect(screen.getByRole('button', { name: 'Facility: 1' })).toHaveTextContent('Facility · 1')
+    expect(screen.getByRole('button', { name: 'Date: Today' })).toHaveTextContent('Date Today')
+    expect(screen.getByRole('button', { name: 'Facility: 1' })).toHaveTextContent('Facility 1')
     expect(screen.getByRole('button', { name: 'Warehouse: All' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Warehouse')).toBeNull()   // the field opens on click
   })

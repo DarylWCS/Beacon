@@ -3,17 +3,18 @@ import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, close
 import { SortableContext, sortableKeyboardCoordinates, rectSortingStrategy } from '@dnd-kit/sortable'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { PageHead } from '../ui/PageHead'
 import { SortableCard } from './SortableCard'
 import { AddCardMenu } from './AddCardMenu'
 import { ExpandModal } from './ExpandModal'
 import { BindMetricDialogContainer } from './BindMetricDialogContainer'
 import { ConnectReportDialogContainer } from './ConnectReportDialogContainer'
 import { BoardVariablesBar } from './BoardVariablesBar'
-import { shortDay } from '../../lib/format'
 import { AskQuestionDialog } from './AskQuestionDialog'
 import { InsightPlanDrawer, InsightRunsDrawer } from '../cards/InsightEvidenceDrawer'
 import { useInsightRequests } from '../../lib/insight'
-import { BoardScopeContext, DATE_KEY, scopeOf, variableLabel } from '../../lib/boardScope'
+import { BoardScopeContext, scopeOf, type BoardScope } from '../../lib/boardScope'
+import { useKpiCards } from '../../hooks/useKpiCards'
 import { reorderCards } from '../../lib/reorder'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT, BoardVariable, LibraryGroup } from '../../types/board'
@@ -24,9 +25,16 @@ export const REPORT_CARD_KEY = 'blank_report'
 /** The library's "AI question" item (blank_insight). */
 export const INSIGHT_CARD_KEY = 'blank_insight'
 
+/** "Boards · 6 cards · 1 off target". Its own component, so a new reading does not draw the
+ *  whole board again. */
+function BoardLabel({ cards, scope }: { cards: Card[]; scope: BoardScope }) {
+  const off = useKpiCards(cards, scope).filter((k) => k.data?.rag === 'red' || k.data?.rag === 'amber').length
+  return <>Boards · {cards.length} card{cards.length !== 1 && 's'}{off > 0 && ` · ${off} off target`}</>
+}
+
 export function Board({
   board, library, justAddedId, onAddCard, onRemoveCard, onDuplicateCard, onRefreshCard, onReorder, onUnbindCard,
-  onResizeCard, onUnbindReport, onSetVariables, onOpenChat, search, feed,
+  onResizeCard, onUnbindReport, onSetVariables, onOpenChat, onAsk, nav,
 }: {
   board: BoardT
   library: LibraryGroup[]
@@ -44,10 +52,10 @@ export function Board({
   onSetVariables?: (variables: BoardVariable[]) => void
   /** Opens a chat that starts from an AI question card's last answer. */
   onOpenChat?: (cardId: string) => void
-  /** The search box, shown first among the header's buttons. */
-  search?: ReactNode
-  /** The alerts beside the cards; not given while the chat takes that side. */
-  feed?: ReactNode
+  /** Opens a new chat about this board. */
+  onAsk?: () => void
+  /** The names of the boards, on the left of the bar under the heading. */
+  nav?: ReactNode
 }) {
   const [addOpen, setAddOpen] = useState(false)
   const [expand, setExpand] = useState<Card | null>(null)
@@ -62,15 +70,6 @@ export function Board({
   const cards = board.cards
   const variables = useMemo(() => board.variables ?? [], [board.variables])
   const scope = useMemo(() => scopeOf(variables), [variables])
-  // "6 cards · Facility 1 · today": what the board is showing. Each card carries its own time.
-  const meta = useMemo(() => {
-    const date = variables.find((v) => v.key === DATE_KEY)?.value
-    return [
-      `${cards.length} card${cards.length !== 1 ? 's' : ''}`,
-      ...variables.filter((v) => v.key !== DATE_KEY && v.value).map((v) => `${variableLabel(v)} ${v.value}`),
-      date ? shortDay(date) : 'today',
-    ].join(' · ')
-  }, [cards.length, variables])
   const metricIds = useMemo(
     () => [...new Set(cards.map((c) => c.metric_binding?.metric_id).filter((m): m is string => !!m))], [cards])
 
@@ -103,23 +102,22 @@ export function Board({
 
   return (
     <BoardScopeContext.Provider value={scope}>
-    <div className="board-wrap">
-      <div className="board-toolbar">
-        <div className="page-head">
-          <h1>{board.name}</h1>
-          <span data-testid="board-meta" className="page-meta">{meta}</span>
+    <div className="page-main board-page scroll">
+      <PageHead label={<BoardLabel cards={cards} scope={scope} />} title={board.name}>
+        {onAsk && <Button variant="outline" onClick={onAsk}>Ask about this board</Button>}
+        <div ref={addAnchor} style={{ position: 'relative' }}>
+          <Button onClick={() => setAddOpen((o) => !o)}>Add card</Button>
+          {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
         </div>
-        <div className="board-tools">
-          {search}
+      </PageHead>
+      {(nav || onSetVariables) && (
+        <div className="boards-bar">
+          {nav}
           {onSetVariables && <BoardVariablesBar variables={variables} onChange={onSetVariables} metricIds={metricIds} />}
-          <div ref={addAnchor} style={{ position: 'relative' }}>
-            <Button onClick={() => setAddOpen((o) => !o)}><Icon name="plus" size={15} stroke={2.2} />Add card</Button>
-            {addOpen && <AddCardMenu library={library} triggerRef={addAnchor} onAdd={add} onClose={() => setAddOpen(false)} />}
-          </div>
         </div>
-      </div>
+      )}
 
-      <div className="board-scroll scroll">
+      <div>
         {cards.length === 0 ? (
           <div className="board-empty">
             <div style={{ width: 54, height: 54, borderRadius: 'var(--radius)', background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-soft)', display: 'grid', placeItems: 'center' }}>
@@ -135,9 +133,9 @@ export function Board({
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
             <SortableContext items={cards.map((c) => c.id)} strategy={rectSortingStrategy}>
               <div className="board-grid">
-                {cards.map((c, i) => (
+                {cards.map((c) => (
                   <SortableCard
-                    key={c.id} card={c} headline={i === 0 && c.type === 'kpi'} aiBadge={c.id === justAddedId}
+                    key={c.id} card={c} aiBadge={c.id === justAddedId}
                     onExpand={() => setExpand(c)}
                     onDuplicate={() => duplicate(c.id)}
                     onRemove={() => remove(c.id)}
@@ -157,7 +155,6 @@ export function Board({
             </SortableContext>
           </DndContext>
         )}
-        {feed}
       </div>
 
       {expand && <ExpandModal card={expand} onClose={() => setExpand(null)} />}

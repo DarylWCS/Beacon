@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { cx } from '../../lib/cx'
 import type { Rag } from '../../types/card'
 
-export type PillTone = 'pos' | 'neg' | 'warn' | 'neutral' | 'accent'
+export type PillTone = 'pos' | 'neg' | 'warn' | 'neutral'
 
 /** A threshold status as a pill tone. */
 // eslint-disable-next-line react-refresh/only-export-components

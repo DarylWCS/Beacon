@@ -18,6 +18,11 @@ export function gappedPath(values: (number | null)[], x: (i: number) => number, 
 /** Poor to good. Greys, not red-amber-green: only the value bar carries the RAG colour. */
 export const BAND_FILLS = ['var(--band-poor)', 'var(--band-mid)', 'var(--band-good)']
 
+/** The room a chart keeps on its left for the value labels ("$500K"), in px. */
+export function axisWidth(labels: string[]): number {
+  return Math.max(40, Math.max(0, ...labels.map((l) => l.length)) * 7.5 + 10)
+}
+
 export function niceMax(v: number): number {
   if (!(v > 0)) return 1
   const pow = Math.pow(10, Math.floor(Math.log10(v)))

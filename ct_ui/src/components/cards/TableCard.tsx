@@ -72,9 +72,9 @@ export function TableCard({ data, onToggleOnly }: {
           <tr>
             {data.cols.map((c) => (
               <th key={c.k} style={{
-                textAlign: c.align || 'left', padding: '0 10px 9px', fontSize: 12,
-                color: 'var(--text-soft)', fontWeight: 600, whiteSpace: 'nowrap',
-                borderBottom: '2px solid var(--gray-900)',
+                textAlign: c.align || 'left', padding: '0 10px 8px', fontSize: 'var(--fs-meta)',
+                color: 'var(--text-soft)', fontWeight: 500, whiteSpace: 'nowrap',
+                borderBottom: '1px solid var(--border)',
               }}>{c.label}</th>
             ))}
           </tr>
@@ -82,7 +82,7 @@ export function TableCard({ data, onToggleOnly }: {
         <tbody>
           {data.rows.map((row, ri) => (
             <tr key={ri} className="tr-hover"
-              style={{ borderBottom: ri < data.rows.length - 1 ? '1px solid var(--gray-100)' : 'none' }}>
+              style={{ borderBottom: ri < data.rows.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
               {data.cols.map((c) => (
                 <td key={c.k} style={{
                   textAlign: c.align || 'left', padding: '10px', whiteSpace: 'nowrap',

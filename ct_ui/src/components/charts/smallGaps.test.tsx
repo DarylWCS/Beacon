@@ -41,7 +41,7 @@ describe('KPI says why there is no target', () => {
       variance_pct: 25, target_label: 'Budget picks', target_note: 'Budget picks covers 4 of 7 buckets in the window.' })
     render(<KpiCard data={k} />)
     expect(screen.getByText('vs budget picks')).toBeInTheDocument()
-    expect(screen.getByText('vs budget picks')).toHaveAttribute('title', expect.stringContaining('covers 4 of 7'))
+    expect(screen.getByTitle(/covers 4 of 7/)).toHaveTextContent('vs budget picks')
   })
 
   it('no note without a target asked for', () => {

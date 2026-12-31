@@ -6,7 +6,7 @@ import { assistantApi } from '../../api/assistant'
 import { ChatPage } from './ChatPage'
 import type { Board } from '../../types/board'
 
-const BOARD: Board = { id: 'b1', name: 'Operations', icon: 'home', position: 0, cards: [], variables: [{ key: 'facility', value: '1' }, { key: 'section', value: null }] }
+const BOARD: Board = { id: 'b1', name: 'Operations', icon: 'home', position: 0, cards: [], variables: [{ key: 'date', value: null }, { key: 'facility', value: '1' }, { key: 'section', value: null }] }
 const BOARDS = [BOARD, { ...BOARD, id: 'b2', name: 'Receiving' }]
 const now = new Date().toISOString()
 const CHATS = [
@@ -41,10 +41,12 @@ describe('ChatPage', () => {
   it('names the open chat, its board and the variables that are set', async () => {
     vi.spyOn(assistantApi, 'listSessions').mockResolvedValue(CHATS)
     renderWithClient(<ChatPage {...props({ sessionId: 's1' })} />)
-    expect(await screen.findByRole('heading', { name: 'Why is scratch up?' })).toBeInTheDocument()
-    expect(screen.getByText('Board: Operations')).toBeInTheDocument()
-    expect(screen.getByText('Facility 1')).toBeInTheDocument()
-    expect(screen.queryByText(/^Section/)).toBeNull()
+    expect(await screen.findByRole('heading', { level: 1, name: 'Why is scratch up?' })).toBeInTheDocument()
+    const head = within(screen.getByRole('banner'))
+    expect(head.getByText('Operations').parentElement).toHaveTextContent('Board Operations')
+    expect(head.getByText('Today').parentElement).toHaveTextContent('Date Today')
+    expect(head.getByText('1').parentElement).toHaveTextContent('Facility 1')
+    expect(head.queryByText(/^Section/)).toBeNull()
   })
   it('starts a new chat with the cursor in the box', async () => {
     vi.spyOn(assistantApi, 'listSessions').mockResolvedValue([])

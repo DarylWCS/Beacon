@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { assistantApi, SESSIONS_KEY } from '../../api/assistant'
 import { chatWhen, isToday } from '../../lib/chatTime'
+import { Button } from '../ui/Button'
 import { ChatPanel } from './ChatPanel'
 import { DATE_KEY, variableLabel } from '../../lib/boardScope'
 import { shortDay } from '../../lib/format'
@@ -11,8 +12,7 @@ import type { ChatMessage, ChatSessionSummary } from '../../types/chat'
 const UNTITLED = 'Untitled chat'
 
 /**
- * The chat as a page: the reader's chats on the left, the open one beside it. It is the
- * same conversation the docked chat shows, so moving between the two loses nothing.
+ * The chat page: the reader's chats on the left, the open one beside it.
  */
 export function ChatPage({ board, boards, messages, busy, loading, sessionId, onSend, onStop, onNew, onOpen }: {
   /** The board the open chat is about: its cards land there and its variables apply. */
@@ -49,14 +49,14 @@ export function ChatPage({ board, boards, messages, busy, loading, sessionId, on
   return (
     <div className="chat-page">
       <aside className="chat-list" aria-label="Chats">
-        <div className="page-head"><h1>Chat</h1></div>
-        <button type="button" className="btn-primary" onClick={startNew}>New chat</button>
-        <button type="button" className="btn-outline chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}>
+        <p className="label-line">Chat</p>
+        <Button size="lg" onClick={startNew}>New chat</Button>
+        <Button variant="outline" size="lg" className="chat-list-toggle" aria-expanded={listOpen} onClick={() => setListOpen((o) => !o)}>
           {listOpen ? 'Hide chats' : 'Show chats'}
-        </button>
+        </Button>
         <div className={'chat-list-items scroll' + (listOpen ? ' is-open' : '')}>
-          {isError && !chats && <p className="feed-note">Your chats are unavailable.</p>}
-          {chats?.length === 0 && <p className="feed-note">No chats yet.</p>}
+          {isError && !chats && <p className="page-note">Your chats are unavailable.</p>}
+          {chats?.length === 0 && <p className="page-note">No chats yet.</p>}
           {groups.map((g) => (
             <section key={g.name} aria-label={g.name}>
               <h2>{g.name}</h2>
@@ -75,15 +75,18 @@ export function ChatPage({ board, boards, messages, busy, loading, sessionId, on
       </aside>
 
       <section className="chat-main" aria-label="Conversation">
-        <div className="chat-main-head">
-          <h2 title={title}>{title}</h2>
-          <span className="chat-scope">Board: {board.name}</span>
-          {(board.variables ?? []).filter((v) => v.value).map((v) => (
-            <span key={v.key} className="chat-scope">
-              {variableLabel(v)} {v.key === DATE_KEY ? shortDay(v.value!) : v.value}
-            </span>
-          ))}
-        </div>
+        <header className="chat-main-head">
+          <h1 title={title}>{title}</h1>
+          <div className="chat-scopes">
+            <span>Board <strong>{board.name}</strong></span>
+            {/* the Date always applies; any other variable only once it is set */}
+            {(board.variables ?? []).filter((v) => v.value || v.key === DATE_KEY).map((v) => (
+              <span key={v.key}>
+                {variableLabel(v)} <strong>{v.key !== DATE_KEY ? v.value : v.value ? shortDay(v.value) : 'Today'}</strong>
+              </span>
+            ))}
+          </div>
+        </header>
         <ChatPanel messages={messages} busy={busy} loading={loading} boardId={board.id} onSend={onSend} onStop={onStop} />
       </section>
     </div>

@@ -58,6 +58,35 @@ describe('ChatPanel', () => {
     expect(container.querySelector('.chat-step.running')).toBeTruthy()
   })
 
+  it('sums the steps up in a line once there is an answer, and opens them', async () => {
+    const step = (id: string, label: string) => ({ id, label, status: 'done' as const })
+    draw(<ChatPanel busy={false} onSend={vi.fn()} messages={[{
+      role: 'assistant', text: 'Fill rate fell to **97.6%**.\n\nShort-picks in aisle 12 are the cause.', sql: [{ sql: 'SELECT 1' }],
+      steps: [step('1', 'Previewed fill_rate over 14d'), step('2', 'Previewed scratches over 14d'), step('3', 'Ran a query')],
+    }]} />)
+    expect(screen.queryByText('Ran a query')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Beacon · ran 2 measures and 1 query' }))
+    expect(screen.getByText('Ran a query')).toBeInTheDocument()
+    expect(screen.getByText('97.6%').closest('p')).toHaveClass('statement')
+    expect(screen.getByText(/aisle 12/).closest('p')).not.toHaveClass('statement')
+  })
+
+  it('says how long an answer took once it has arrived', () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(1000)
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const ui = (streaming: boolean) => (
+      <QueryClientProvider client={qc}>
+        <ChatPanel messages={[{ role: 'assistant', text: 'Yes.', streaming }]} busy={streaming} onSend={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(ui(true))
+    expect(screen.getByText('Beacon')).toBeInTheDocument()
+    now.mockReturnValue(4100)
+    rerender(ui(false))
+    expect(screen.getByText('Beacon · 3.1 s')).toBeInTheDocument()
+    now.mockRestore()
+  })
+
   it('shows the query behind an answer, collapsed', async () => {
     const messages: ChatMessage[] = [{
       role: 'assistant',
@@ -66,25 +95,25 @@ describe('ChatPanel', () => {
     }]
     draw(<ChatPanel messages={messages} busy={false} onSend={vi.fn()} />)
     expect(screen.queryByText(/SELECT count/)).toBeNull()
-    await userEvent.click(screen.getByRole('button', { name: /Show the query/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Show the SQL' }))
     expect(screen.getByText(/SELECT count\(\) FROM ct_master\.v_scwt_task/)).toBeInTheDocument()
   })
 
-  it('offers to pin only the latest answer that came from a query', async () => {
+  it('offers to add only the latest answer that came from a query', async () => {
     const onSend = vi.fn()
     const answer: ChatMessage = { role: 'assistant', text: '220,353 tasks.', sql: [{ sql: 'SELECT 1' }, { sql: 'SELECT 2' }] }
     draw(<ChatPanel messages={[answer, { role: 'user', text: 'and?' }, answer]} busy={false} onSend={onSend} />)
-    expect(screen.getAllByRole('button', { name: /Show the 2 queries/ })).toHaveLength(2)
-    await userEvent.click(screen.getByRole('button', { name: 'Pin to board' }))
+    expect(screen.getAllByRole('button', { name: 'Show the SQL' })).toHaveLength(2)
+    await userEvent.click(screen.getByRole('button', { name: 'Add as card' }))
     expect(onSend).toHaveBeenCalledWith('Add that answer to this board as a card.')
   })
 
   it.each([
     ['no query behind it', { text: 'PR means planned receipt.' }],
     ['a card already', { text: 'Done.', sql: [{ sql: 'SELECT 1' }], cardTitle: 'Tasks' }],
-  ])('does not offer to pin an answer with %s', (_why, extra) => {
+  ])('does not offer to add an answer with %s', (_why, extra) => {
     draw(<ChatPanel messages={[{ role: 'assistant', ...extra }]} busy={false} onSend={vi.fn()} />)
-    expect(screen.queryByRole('button', { name: 'Pin to board' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add as card' })).toBeNull()
   })
 
   it('renders markdown in the reply', () => {
@@ -112,7 +141,7 @@ describe('ChatPanel', () => {
     const onSend = vi.fn()
     draw(<ChatPanel messages={[{ role: 'user', text: 'x' }]} busy={false} onSend={onSend} />)
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
-    await userEvent.type(screen.getByPlaceholderText(/Ask a question/), 'fill rate{Enter}')
+    await userEvent.type(screen.getByPlaceholderText('Ask a follow-up'), 'fill rate{Enter}')
     expect(onSend).toHaveBeenCalledWith('fill rate')
   })
 

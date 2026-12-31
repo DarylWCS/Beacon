@@ -9,7 +9,11 @@
     <script>
       try {
         var c = localStorage.getItem('beacon.accent')
-        if (/^#[0-9a-f]{6}$/i.test(c)) document.documentElement.style.setProperty('--accent', c)
+        if (/^#[0-9a-f]{6}$/i.test(c)) {
+          document.documentElement.style.setProperty('--accent', c)
+          // safe on any colour until lib/theme.ts works out whether the colour itself reads on white
+          document.documentElement.style.setProperty('--accent-text', 'var(--accent-strong)')
+        }
       } catch (e) { /* storage blocked: the default shows until prefs load */ }
     </script>
   </head>

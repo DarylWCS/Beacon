@@ -1,4 +1,5 @@
 import { formatKpiValue } from '../../lib/format'
+import { kpiNumber } from '../../lib/kpiChange'
 import { RagPill } from '../ui/Pill'
 import { KpiFoot } from './KpiFoot'
 import type { KpiData } from '../../types/card'
@@ -23,18 +24,18 @@ export function KpiValueCard({ data }: { data: KpiData }) {
   const pct = ratio != null ? Math.round(ratio * 100) : null
   const over = ratio != null && ratio > OVER
   const showPercent = (data.show ?? 'percent') === 'percent' && hasTarget
+  const number = kpiNumber(data)
   const cut = data.targetFull != null && data.targetFull !== target
   const label = (data.targetLabel ?? 'target').toLowerCase() + (cut ? ' so far' : '')
 
   return (
-    <div data-testid="kpi-value" className="kpi">
+    <div data-testid="kpi-value" className="kpi" data-rag={hasTarget ? data.rag ?? undefined : undefined}>
       <div className="kpi-top">
-        <div className="kpi-number is-status tnum" data-rag={hasTarget ? data.rag ?? undefined : undefined}>
-          {showPercent ? pct : data.value}
-          <span className="kpi-unit">{showPercent ? '%' : data.unit}</span>
+        <div className="kpi-number tnum">
+          {number.value}
+          <span className="kpi-unit" data-unit={number.unit}>{number.unit}</span>
           {over && <span data-testid="kpi-value-over" className="kpi-unit">▸</span>}
         </div>
-        {/* only on the headline card, whose number cannot take the status colour */}
         {hasTarget && data.rag && <RagPill rag={data.rag} />}
       </div>
       {hasTarget && (

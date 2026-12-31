@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { barPath, niceMax, segmentColor } from '../../lib/chartMath'
+import { barPath, axisWidth, niceMax, segmentColor } from '../../lib/chartMath'
 import type { StackedBarData } from '../../types/card'
 
 /** Composition: each bar is a stack of segments, bottom to top in the order given, with
@@ -21,7 +21,8 @@ export function StackedBar({ data, yfmt = (v) => String(v), height = 190 }: {
   const totals = data.labels.map((_, i) => data.series.reduce((t, s) => t + (s.values[i] ?? 0), 0))
   const max = niceMax(Math.max(0, ...totals) * 1.05)
   const across = !!data.horizontal
-  const padL = across ? Math.min(Math.max(4, ...data.labels.map((l) => l.length)) * 7 + 8, w * 0.3) : 40
+  const padL = across ? Math.min(Math.max(4, ...data.labels.map((l) => l.length)) * 7 + 8, w * 0.3)
+    : axisWidth([0, 0.5, 1].map((t) => yfmt(Math.round(t * max))))
   const padR = 8, padT = 10, padB = across ? 4 : 24
   const rowH = 32
   const h = across ? padT + n * rowH + padB : height
@@ -37,7 +38,7 @@ export function StackedBar({ data, yfmt = (v) => String(v), height = 190 }: {
         {!across && [0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={padL} x2={w - padR} y1={h - padB - scale(t * max)} y2={h - padB - scale(t * max)}
-              stroke="var(--border)" strokeWidth="1" />
+              stroke="var(--border-soft)" strokeWidth="1" />
             <text x={padL - 8} y={h - padB - scale(t * max) + 3} textAnchor="end" fontSize="12"
               fill="var(--text-faint)">{yfmt(Math.round(t * max))}</text>
           </g>

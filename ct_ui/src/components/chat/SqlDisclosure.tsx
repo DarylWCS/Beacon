@@ -27,25 +27,30 @@ export function SqlDisclosure({ items }: { items: ChatSql[] }) {
         <span>{open ? 'Hide' : 'Show'} {items.length === 1 ? 'the query' : `the ${items.length} queries`}</span>
         <span className="sql-summary mono">{summary}</span>
       </button>
-      {open && (
-        <div className="sql-bodies">
-          {items.map((item, i) => (
-            <div key={i} className="sql-body">
-              <div className="sql-body-head">
-                <span className="mono">{describe(item)}</span>
-                <button
-                  type="button"
-                  className="sql-copy"
-                  onClick={() => { void navigator.clipboard?.writeText(item.sql) }}
-                >
-                  Copy
-                </button>
-              </div>
-              <pre className="mono">{item.sql}</pre>
-            </div>
-          ))}
+      {open && <SqlBodies items={items} />}
+    </div>
+  )
+}
+
+/** The queries themselves, each with a Copy button. */
+export function SqlBodies({ items }: { items: ChatSql[] }) {
+  return (
+    <div className="sql-bodies">
+      {items.map((item, i) => (
+        <div key={i} className="sql-body">
+          <div className="sql-body-head">
+            <span className="mono">{describe(item)}</span>
+            <button
+              type="button"
+              className="sql-copy"
+              onClick={() => { void navigator.clipboard?.writeText(item.sql) }}
+            >
+              Copy
+            </button>
+          </div>
+          <pre className="mono">{item.sql}</pre>
         </div>
-      )}
+      ))}
     </div>
   )
 }

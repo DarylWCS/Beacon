@@ -71,7 +71,7 @@ function VariableField({ variable, suggest, onChange, onRemove }: {
   )
 }
 
-/** One variable in the toolbar: an outlined button (`Facility · 1`) that opens its field. */
+/** One variable in the bar: an outlined chip (`Facility 1`) that opens its field. */
 function VariableButton({ variable, suggest, onChange, onRemove }: {
   variable: BoardVariable
   suggest?: (key: string) => Promise<string[]>
@@ -86,7 +86,7 @@ function VariableButton({ variable, suggest, onChange, onRemove }: {
     <div ref={anchor} style={{ position: 'relative' }}>
       <button type="button" className="bv-btn" data-set={variable.value ? 'true' : undefined}
         aria-expanded={open} aria-label={`${label}: ${shown(variable)}`} onClick={() => setOpen((o) => !o)}>
-        <span className="bv-btn-name">{label}</span> · {shown(variable)}
+        {label} <strong>{shown(variable)}</strong>
       </button>
       {open && (
         <Popover onClose={close} triggerRef={anchor} className="menu-pop bv-pop">

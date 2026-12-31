@@ -30,10 +30,6 @@ export function SettingsPopover({ prefs, onChange, onClose, triggerRef }: {
         <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>Density</span>
         <Seg value={prefs.density} options={['comfortable', 'compact']} onPick={(density) => onChange({ density })} />
       </div>
-      <div className="set-row">
-        <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--text-faint)' }}>Chat side</span>
-        <Seg value={prefs.chat_side} options={['right', 'left']} onPick={(chat_side) => onChange({ chat_side })} />
-      </div>
     </Popover>
   )
 }

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Board } from './Board'
+import { renderWithClient as render } from '../../test/queryWrapper'
 import type { Card } from '../../types/card'
 import { useToastStore } from '../../store/toast'
 import type { Board as BoardT } from '../../types/board'
@@ -32,20 +33,18 @@ describe('Board', () => {
     expect(screen.getByText(/1 card/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'On-time delivery' })).toBeInTheDocument()
   })
-  it('fills only the first card, and only when it is a number', () => {
-    const kpi = (id: string, position: number) => ({ ...BOARD.cards[0], id, position, title: id })
-    const line = { id: 'l', key: null, type: 'line', title: 'Trend', span: 2, position: 0, data: { labels: ['a', 'b'], series: [{ name: 'A', values: [1, 2] }] } } as unknown as Card
-    const { container, rerender } = render(<Board board={{ ...BOARD, cards: [kpi('one', 0), kpi('two', 1)] }} library={LIB} {...actions()} />)
-    expect([...container.querySelectorAll('.is-headline h3')].map((h) => h.textContent)).toEqual(['one'])
-    rerender(<Board board={{ ...BOARD, cards: [line, kpi('two', 1)] }} library={LIB} {...actions()} />)
-    expect(container.querySelector('.is-headline')).toBeNull()
+  it('counts the cards that are red or amber, and says nothing when none is', () => {
+    const kpi = (id: string, rag?: 'red' | 'amber' | 'green') => ({ ...BOARD.cards[0], id, title: id, data: { ...BOARD.cards[0].data, rag } }) as Card
+    const { rerender } = render(<Board board={{ ...BOARD, cards: [kpi('a', 'red'), kpi('b', 'amber'), kpi('c', 'green')] }} library={LIB} {...actions()} />)
+    expect(screen.getByText('Boards · 3 cards · 2 off target')).toBeInTheDocument()
+    rerender(<Board board={{ ...BOARD, cards: [kpi('c', 'green'), kpi('d')] }} library={LIB} {...actions()} />)
+    expect(screen.getByText('Boards · 2 cards')).toBeInTheDocument()
   })
-  it('says in the toolbar what the board is showing, from its variables', () => {
-    const { rerender } = render(<Board board={BOARD} library={LIB} {...actions()} />)
-    expect(screen.getByTestId('board-meta')).toHaveTextContent('1 card · today')
-    const scoped = { ...BOARD, variables: [{ key: 'date', value: '2026-10-23' }, { key: 'facility', value: '1' }, { key: 'warehouse', value: null }] }
-    rerender(<Board board={scoped} library={LIB} {...actions()} />)
-    expect(screen.getByTestId('board-meta')).toHaveTextContent('1 card · Facility 1 · 23 Oct')
+  it('asks about the board', async () => {
+    const onAsk = vi.fn()
+    render(<Board board={BOARD} library={LIB} {...actions()} onAsk={onAsk} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Ask about this board' }))
+    expect(onAsk).toHaveBeenCalledOnce()
   })
   it('opens AddCardMenu and adds a card', async () => {
     const a = actions()

@@ -3,7 +3,7 @@ from app.connections_spec import CONN_SPECS, CONN_TYPES, split_fields, secret_fi
 
 
 def test_known_types():
-    assert set(CONN_TYPES) == {"db2", "postgres", "snowflake", "clickhouse"}
+    assert set(CONN_TYPES) == {"db2", "postgres", "snowflake", "clickhouse", "csv"}
 
 
 def test_split_fields_db2():
